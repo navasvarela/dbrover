@@ -24,6 +24,19 @@ repository's
 [`examples/cookbook`](https://github.com/navasvarela/dbrover/tree/main/examples/cookbook)
 folder, and DbRover's tests run those files, so the text on the page is the text that was run.
 
+## The recipes
+
+- [Configuration](configuration.md): an SSH tunnel, a password manager, a production data source
+  that is hard to change by accident, and data sources shared without their passwords.
+- [Querying](querying.md): a question turned into a chart, a query that asks for its values, a
+  slow query made fast from its plan, and a value found wherever it lives.
+- [Reports](reports.md): a monthly Excel file run by cron, one report over a database and a
+  bucket, and a report tested in CI.
+- [Cloud](cloud.md): RDS and Aurora with IAM sign-in, Parquet files in S3, and BigQuery,
+  Snowflake and Databricks without a surprise bill.
+- [Operations](operations.md): last night's dump restored beside today's data, and the session
+  that blocks everyone found and stopped.
+
 ## Loading the sample shop
 
 From a clone of the [repository](https://github.com/navasvarela/dbrover), with Docker running:

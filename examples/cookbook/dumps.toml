@@ -1,0 +1,22 @@
+# The cookbook's "Last night's dump, restored into a scratch database": the saved dump that
+# **Save…** in the Dump dialog writes to dumps.toml in the settings folder, for the shop's
+# schema on shop-postgres, every night at 2:00, keeping the last seven. data_source is
+# shop-postgres's id in examples/cookbook/data_sources.toml. DbRover's tests load this file.
+
+# ANCHOR: dump
+format_version = 1
+
+[[dump]]
+id = "nightly-shop"
+name = "Nightly shop"
+data_source = "e953f2e7-f703-451f-85eb-aff791035015"
+database = "dbrover"
+schemas = ["shop"]
+format = "custom"
+folder = "/home/me/dumps/shop"
+keep = 7
+
+[dump.schedule]
+every = "day"
+at = "02:00"
+# ANCHOR_END: dump

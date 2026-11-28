@@ -847,6 +847,25 @@ fn the_cookbook_configuration_data_sources_load() {
     );
 }
 
+/// The dump recipe's saved dump loads, for the shop's schema of the cookbook's shop-postgres.
+#[test]
+fn the_cookbook_saved_dump_loads() {
+    let dumps = dbrover_store::SavedDumpsFile::new(cookbook().join("dumps.toml"))
+        .load()
+        .unwrap();
+    let [dump] = dumps.as_slice() else {
+        panic!("not one saved dump: {dumps:?}");
+    };
+    let shop_postgres = dbrover_store::DataSourceFile::new(cookbook().join("data_sources.toml"))
+        .load()
+        .unwrap()
+        .into_iter()
+        .find(|source| source.name == "shop-postgres")
+        .unwrap();
+    assert_eq!(dump.data_source, shop_postgres.id);
+    assert_eq!(dump.schemas, ["shop"]);
+}
+
 /// The cloud recipes' data sources load as the recipes describe them.
 #[test]
 fn the_cookbook_cloud_data_sources_load() {

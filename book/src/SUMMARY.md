@@ -29,6 +29,9 @@
   - [Query Parquet files in S3](cookbook/parquet-in-s3.md)
   - [BigQuery without a surprise bill](cookbook/bigquery-cost.md)
   - [Snowflake and Databricks without a surprise bill](cookbook/warehouses.md)
+- [Operations](cookbook/operations.md)
+  - [Last night's dump, restored into a scratch database](cookbook/nightly-dump.md)
+  - [Find the session that blocks everyone, and stop it](cookbook/blocking-session.md)
 
 # Data sources
 

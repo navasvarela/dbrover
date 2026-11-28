@@ -1,7 +1,8 @@
 # A cookbook of worked examples
 
-Status: **planned on 2026-11-28** (D10a), its twelve open questions answered the same day as
-proposed. The [roadmap](roadmap.md#design-and-documentation-track) tracks it
+Status: **built on 2026-11-28**, in one stack, #738 and the layers above it; the manual's part
+is [The cookbook](../book/src/cookbook/README.md), and the departures are in the roadmap's demo
+note. Planned the same day (D10a), its twelve open questions answered as proposed. The [roadmap](roadmap.md#design-and-documentation-track) tracks it
 as D10 in the design and documentation track.
 
 The manual is a reference: one chapter per feature, each saying what the feature does, every

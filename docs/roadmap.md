@@ -4075,3 +4075,29 @@ answered on 2026-11-28 as proposed. In layers, one PR each:
 DbRover opens with every data source connecting; `mdbook build` passes with the Cookbook part;
 the checks pass on CI's Linux runner; every recipe is dated as walked through on that data, or
 says what wasn't tried against the real service.
+
+**Demo note:** built on 2026-11-28 in #738 and the six layers stacked on it, the seventeen
+recipes as planned. Load the shop with `just shop`, open DbRover on it with
+`just run --config-dir "$PWD/target/cookbook/settings"`, and follow any recipe from **The
+cookbook**. The departures, and what walking the recipes through found:
+
+- **How the recipes were walked through.** Screen control wasn't available, so each recipe was
+  clicked through headlessly instead: the whole app driven by egui_kittest against the compose
+  servers, step by step as its page says, from a scratch test module that isn't committed. The
+  reports, dump and CI recipes were run from the command line, the crontab lines in an empty
+  environment as cron runs them. Each recipe's last line says what was tried, and what wasn't.
+- **What the walk-throughs corrected in the drafts:** **Test connection** doesn't offer to trust
+  an unknown SSH server, it fails with the fingerprint, and the question comes when the saved
+  data source first connects; the import dialog ends with **Close**; after the slow query's
+  index PostgreSQL uses a bitmap index scan and still sorts; Search data reads four tables and
+  stops counting at *100+*; History writes a statement's values on one comment line; a schema
+  is dumped from its own menu, and **Save…** saves a dump without running it.
+- **No pictures of the cookbook's own:** the recipes link to the chapters' pictures, which
+  question 9 allowed.
+- **`just shop`** copies only the example reports that run on the shop, so **Reports** lists no
+  report that can't run.
+- **Seen in passing, not fixed here:** the archive report says it read *0 bytes from its bucket
+  in 0 requests* from MinIO although it read the archive; under cron's `PATH`, DbRover doesn't
+  find Homebrew's `pg_dump` 18 for a PostgreSQL 17 server and suggests `postgresql@17`; and the
+  cookbook's tests leave their `dbrover_cookbook_*` databases on the compose PostgreSQL, where
+  the explorer lists them, until the next run drops them.
