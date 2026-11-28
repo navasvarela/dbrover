@@ -6,6 +6,11 @@
 
 - [Install and first launch](install.md)
 
+# Cookbook
+
+- [The cookbook](cookbook/README.md)
+- [The sample shop](cookbook/shop.md)
+
 # Data sources
 
 - [Data sources](data-sources.md)

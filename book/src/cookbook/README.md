@@ -1,0 +1,51 @@
+# The cookbook
+
+The rest of this manual describes one feature per chapter. The cookbook starts from a goal
+instead, such as last month's sales in an Excel file every month, or a slow query made fast,
+and walks you through to a result you can check. Every recipe runs on the same made-up data,
+[the sample shop](shop.md), so its numbers are the ones you should see.
+
+## A recipe
+
+Each recipe has the same sections, in this order:
+
+- **The goal**, in a sentence or two under the title.
+- **You need**: the data sources, programs or accounts the steps use.
+- **Steps**, numbered, each one something to click, type or run.
+- **What you should see**, with the numbers the sample shop gives.
+- **Variations**: the same goal on another engine, or a step done another way.
+- **See also**: the chapters that describe each step in full.
+
+A recipe on a cloud service says under its title what it was tried on. Some couldn't be tried
+without an account on the service; they say so there, and end with what to check first.
+
+What a recipe asks you to copy, a query, a report or a line of settings, is a file in the
+repository's
+[`examples/cookbook`](https://github.com/navasvarela/dbrover/tree/main/examples/cookbook)
+folder, and DbRover's tests run those files, so the text on the page is the text that was run.
+
+## Loading the sample shop
+
+From a clone of the [repository](https://github.com/navasvarela/dbrover), with Docker running:
+
+```bash
+just shop
+```
+
+It starts the PostgreSQL, MongoDB, MinIO and SSH test servers of the repository's
+`docker-compose.yml`, loads the shop onto them and into a SQLite file, and writes a settings
+folder with a data source for each. Then open DbRover on that folder, apart from your own data
+sources:
+
+```bash
+just run --config-dir "$PWD/target/cookbook/settings"
+```
+
+The first time each data source connects, it asks for its password: `dbrover` for every one,
+and `dbrover-test` for the bucket's secret key. **Save to keychain** keeps them for the next
+time, and running `just shop` again keeps them too, since its data sources keep their IDs.
+`just shop` needs the `sqlite3` program, which macOS and most Linux systems have; on Windows,
+run it from Git Bash.
+
+Without the repository's servers, [The sample shop](shop.md) says how to make each part of the
+shop in DbRover's own consoles.

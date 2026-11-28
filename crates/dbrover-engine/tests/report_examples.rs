@@ -6,6 +6,10 @@
 //! the sales-by-category chart's SVG, are compared with the ones checked in beside them,
 //! so the manual's examples keep working. Set `DBROVER_UPDATE_EXPECTED=1` to write the
 //! checked-in files from this run instead, after a change that is meant to change them.
+//!
+//! The cookbook's checks are here too (`docs/cookbook.md`, D10): its PostgreSQL shop gives the
+//! SQLite shop's report, its files load, and every include on its pages names a file and anchor
+//! that exist.
 
 // Helpers panic on failure like assertions do; clippy's test exemption covers only `#[test]`
 // functions themselves.
@@ -66,7 +70,12 @@ fn shop(folder: &Path) -> DataSource {
 /// Runs every command of the example script `name` on `connection`, split as `language`
 /// splits a console's script.
 async fn run_script(connection: &mut dyn Connection, name: &str, language: QueryLanguage) {
-    let script = std::fs::read_to_string(examples().join(name)).unwrap();
+    run_script_file(connection, &examples().join(name), language).await;
+}
+
+/// Runs every command of the script at `path` on `connection`, as [`run_script`] does.
+async fn run_script_file(connection: &mut dyn Connection, path: &Path, language: QueryLanguage) {
+    let script = std::fs::read_to_string(path).unwrap();
     for range in language.split(&script) {
         let command = script[range].trim();
         if command.is_empty() {
@@ -558,4 +567,178 @@ async fn the_order_history_writes_past_a_million_rows() {
     let book: calamine::Xlsx<_> =
         calamine::open_workbook(folder.path().join("order-history-2026-10.xlsx")).unwrap();
     assert_eq!(book.sheet_names(), ["Order history", "Order history 2"]);
+}
+
+// The cookbook in the manual (`docs/cookbook.md`, D10): its sample shop on PostgreSQL, the
+// files its recipes copy from `examples/cookbook/`, and the includes that put those files on
+// its pages.
+
+fn cookbook() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cookbook")
+}
+
+/// The test's own database for the cookbook's PostgreSQL shop, so the schema `shop` that
+/// `just shop` loads into the `dbrover` database is never touched. Dropped first, in case an
+/// earlier run stopped halfway.
+const COOKBOOK_DATABASE: &str = "dbrover_cookbook";
+
+/// The data source `shop`, on a database of the PostgreSQL test server made afresh by
+/// `shop-postgres.sql`, whose search path starts at the schema `shop`, so the example reports'
+/// unqualified `products` and `order_lines` read it. Its password is saved in `secrets`.
+async fn cookbook_shop(secrets: &MemorySecrets) -> Option<DataSource> {
+    let server = postgres_test_server()?;
+    let mut admin =
+        dbrover_driver_postgres::connect(&server.config, Some(&server.password), Route::Direct)
+            .await
+            .unwrap();
+    for statement in [
+        format!("DROP DATABASE IF EXISTS {COOKBOOK_DATABASE} WITH (FORCE)"),
+        format!("CREATE DATABASE {COOKBOOK_DATABASE}"),
+        format!("ALTER DATABASE {COOKBOOK_DATABASE} SET search_path = shop, public"),
+    ] {
+        admin
+            .execute(&statement)
+            .await
+            .unwrap()
+            .finish()
+            .await
+            .unwrap();
+    }
+    let mut config = server.config.clone();
+    COOKBOOK_DATABASE.clone_into(&mut config.server.database);
+    let mut shop = dbrover_driver_postgres::connect(&config, Some(&server.password), Route::Direct)
+        .await
+        .unwrap();
+    run_script_file(
+        &mut shop,
+        &cookbook().join("shop-postgres.sql"),
+        QueryLanguage::Sql(Dialect::Postgres),
+    )
+    .await;
+    let shop = data_source("shop", ConnectionConfig::Postgres(config));
+    secrets
+        .set(shop.id, Secret::Database, &server.password)
+        .unwrap();
+    Some(shop)
+}
+
+/// Needs the PostgreSQL test server. The cookbook's PostgreSQL shop holds the SQLite shop's
+/// rows, so a report gives the same file on either.
+#[tokio::test]
+async fn the_cookbook_postgres_shop_gives_the_sqlite_shops_sales() {
+    let secrets = Arc::new(MemorySecrets::default());
+    let Some(shop) = cookbook_shop(&secrets).await else {
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    run_example(
+        "sales-by-category",
+        OCTOBER,
+        &[shop],
+        secrets,
+        folder.path(),
+    )
+    .await;
+    compare(folder.path(), "sales-by-category-2026-10.csv");
+}
+
+#[test]
+fn the_cookbook_data_sources_load() {
+    let data_sources = dbrover_store::DataSourceFile::new(cookbook().join("data_sources.toml"))
+        .load()
+        .unwrap();
+    let names: Vec<&str> = data_sources
+        .iter()
+        .map(|source| source.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["shop", "shop-postgres", "shop-via-ssh", "crm", "lake"]
+    );
+}
+
+/// An include on one of the cookbook's pages: `{{#include path}}` or
+/// `{{#include path:anchor}}`, with `path` relative to the page.
+struct Include {
+    page: PathBuf,
+    path: PathBuf,
+    anchor: Option<String>,
+}
+
+/// The `{{#include …}}`s on `page`. A line range (`:3:7`) isn't an anchor; the cookbook uses
+/// anchors only, so a range is read as one and fails, which is meant.
+fn includes(page: &Path) -> Vec<Include> {
+    const OPEN: &str = "{{#include ";
+    let text = std::fs::read_to_string(page).unwrap();
+    let folder = page.parent().unwrap();
+    let mut found = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(OPEN) {
+        let after = &rest[start + OPEN.len()..];
+        let end = after
+            .find("}}")
+            .unwrap_or_else(|| panic!("{}: an include isn't closed", page.display()));
+        let target = after[..end].trim();
+        let (path, anchor) = match target.split_once(':') {
+            Some((path, anchor)) => (path, Some(anchor.to_owned())),
+            None => (target, None),
+        };
+        found.push(Include {
+            page: page.to_owned(),
+            path: folder.join(path),
+            anchor,
+        });
+        rest = &after[end..];
+    }
+    found
+}
+
+/// Every Markdown page under `folder`, however deep.
+fn pages(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = VecDeque::from([folder.to_owned()]);
+    while let Some(folder) = folders.pop_front() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push_back(path);
+            } else if path.extension().is_some_and(|extension| extension == "md") {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// mdBook 0.5 builds a page whose include names a missing file, logging an error, and includes
+/// nothing for an anchor the file doesn't have, silently; this test fails instead.
+#[test]
+fn every_include_in_the_cookbook_resolves() {
+    let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../book/src/cookbook");
+    for include in pages(&book).iter().flat_map(|page| includes(page)) {
+        let page = include.page.display();
+        let text = std::fs::read_to_string(&include.path)
+            .unwrap_or_else(|error| panic!("{page}: {}: {error}", include.path.display()));
+        let Some(anchor) = include.anchor else {
+            continue;
+        };
+        let begin = format!("ANCHOR: {anchor}");
+        let end = format!("ANCHOR_END: {anchor}");
+        let inside = text
+            .split_once(&begin)
+            .and_then(|(_, after)| after.split_once(&end))
+            .map(|(inside, _)| inside)
+            .unwrap_or_else(|| panic!("{page}: no anchor {anchor} in {}", include.path.display()));
+        // `inside` starts with the rest of the ANCHOR line and ends with the comment marker
+        // before ANCHOR_END; what mdBook includes is the whole lines between.
+        let lines: Vec<&str> = inside.lines().collect();
+        let included = lines
+            .get(1..lines.len().saturating_sub(1))
+            .unwrap_or_default();
+        assert!(
+            included.iter().any(|line| !line.trim().is_empty()),
+            "{page}: the anchor {anchor} in {} is empty",
+            include.path.display()
+        );
+    }
 }

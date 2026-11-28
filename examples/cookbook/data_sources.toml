@@ -1,0 +1,74 @@
+# The cookbook's data sources, on the bike shop that `just shop` loads onto the test servers of
+# docker-compose.yml. `just shop` copies this file into a settings folder of its own,
+# target/cookbook/settings/, and DbRover opens it with
+# `just run --config-dir "$PWD/target/cookbook/settings"`.
+#
+# The ids are fixed, so the passwords you save the first time stay with these data sources
+# after the next `just shop`. Every password is the test servers' own: `dbrover`, and
+# `dbrover-test` for the bucket's secret key.
+#
+# ${DBROVER_COOKBOOK} is a placeholder: the folder that holds shop.db, which `just run` sets
+# to target/cookbook. On your own machine, set it, or write the path.
+
+[[data_source]]
+id = "c434517f-38d5-4a39-896b-08da1064a313"
+name = "shop"
+driver = "sqlite"
+path = "${DBROVER_COOKBOOK}/shop.db"
+
+# ANCHOR: shop-postgres
+[[data_source]]
+id = "e953f2e7-f703-451f-85eb-aff791035015"
+name = "shop-postgres"
+color = "teal"
+driver = "postgres"
+host = "localhost"
+port = 55432
+database = "dbrover"
+user = "dbrover"
+# ANCHOR_END: shop-postgres
+
+# The same database, through the SSH server: `postgres` is the database's host as the SSH
+# server sees it, on the compose network.
+# ANCHOR: shop-via-ssh
+[[data_source]]
+id = "c2ef1361-40ba-4411-9de9-501725b56268"
+name = "shop-via-ssh"
+color = "teal"
+driver = "postgres"
+host = "postgres"
+port = 5432
+database = "dbrover"
+user = "dbrover"
+
+[data_source.ssh]
+host = "localhost"
+port = 55222
+user = "dbrover"
+login = "password"
+# ANCHOR_END: shop-via-ssh
+
+[[data_source]]
+id = "d4411557-accf-4c34-9ae0-cbc2279e65dd"
+name = "crm"
+color = "violet"
+driver = "mongodb"
+host = "localhost"
+port = 57017
+database = "dbrover"
+user = "dbrover"
+
+# ANCHOR: lake
+[[data_source]]
+id = "dc6d2441-abc9-41c2-9972-022ca0df121f"
+name = "lake"
+color = "blue"
+driver = "duckdb"
+database = "in-memory"
+
+[data_source.storage]
+provider = "s3"
+bucket = "dbrover"
+endpoint = "http://localhost:59000"
+sign_in = { with = "access-key", key_id = "dbrover" }
+# ANCHOR_END: lake
