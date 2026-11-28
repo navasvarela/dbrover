@@ -29,7 +29,7 @@ use common::{
 };
 use dbrover_core::{
     Connection, ConnectionConfig, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase,
-    DynamoDbConfig, Route, SafetyLevel,
+    DynamoDbConfig, Password, PostgresConfig, Route, SafetyLevel,
 };
 use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
 use dbrover_language::QueryLanguage;
@@ -577,35 +577,36 @@ fn cookbook() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cookbook")
 }
 
-/// The test's own database for the cookbook's PostgreSQL shop, so the schema `shop` that
-/// `just shop` loads into the `dbrover` database is never touched. Dropped first, in case an
-/// earlier run stopped halfway.
-const COOKBOOK_DATABASE: &str = "dbrover_cookbook";
+/// The cookbook's PostgreSQL shop, on a database of the test server of its own.
+struct CookbookShop {
+    /// The data source `shop`, with its password in the secrets it was made with.
+    data_source: DataSource,
+    /// The database's settings, to connect as another user.
+    config: PostgresConfig,
+    password: Password,
+}
 
-/// The data source `shop`, on a database of the PostgreSQL test server made afresh by
-/// `shop-postgres.sql`, whose search path starts at the schema `shop`, so the example reports'
-/// unqualified `products` and `order_lines` read it. Its password is saved in `secrets`.
-async fn cookbook_shop(secrets: &MemorySecrets) -> Option<DataSource> {
+/// The cookbook's PostgreSQL shop, made afresh by `shop-postgres.sql` in the test server's
+/// database `database`, whose search path starts at the schema `shop`, so the example
+/// reports' unqualified `products` and `order_lines` read it. Each test names a database of
+/// its own, so tests running at once don't drop each other's, and the schema `shop` that
+/// `just shop` loads into the `dbrover` database is never touched. The database is dropped
+/// first, in case an earlier run stopped halfway.
+async fn cookbook_shop(secrets: &MemorySecrets, database: &str) -> Option<CookbookShop> {
     let server = postgres_test_server()?;
     let mut admin =
         dbrover_driver_postgres::connect(&server.config, Some(&server.password), Route::Direct)
             .await
             .unwrap();
     for statement in [
-        format!("DROP DATABASE IF EXISTS {COOKBOOK_DATABASE} WITH (FORCE)"),
-        format!("CREATE DATABASE {COOKBOOK_DATABASE}"),
-        format!("ALTER DATABASE {COOKBOOK_DATABASE} SET search_path = shop, public"),
+        format!("DROP DATABASE IF EXISTS {database} WITH (FORCE)"),
+        format!("CREATE DATABASE {database}"),
+        format!("ALTER DATABASE {database} SET search_path = shop, public"),
     ] {
-        admin
-            .execute(&statement)
-            .await
-            .unwrap()
-            .finish()
-            .await
-            .unwrap();
+        execute(&mut admin, &statement).await;
     }
     let mut config = server.config.clone();
-    COOKBOOK_DATABASE.clone_into(&mut config.server.database);
+    database.clone_into(&mut config.server.database);
     let mut shop = dbrover_driver_postgres::connect(&config, Some(&server.password), Route::Direct)
         .await
         .unwrap();
@@ -615,11 +616,26 @@ async fn cookbook_shop(secrets: &MemorySecrets) -> Option<DataSource> {
         QueryLanguage::Sql(Dialect::Postgres),
     )
     .await;
-    let shop = data_source("shop", ConnectionConfig::Postgres(config));
+    let data_source = data_source("shop", ConnectionConfig::Postgres(config.clone()));
     secrets
-        .set(shop.id, Secret::Database, &server.password)
+        .set(data_source.id, Secret::Database, &server.password)
         .unwrap();
-    Some(shop)
+    Some(CookbookShop {
+        data_source,
+        config,
+        password: server.password,
+    })
+}
+
+/// Runs `statement` on `connection` to its end, panicking on an error.
+async fn execute(connection: &mut dyn Connection, statement: &str) {
+    connection
+        .execute(statement)
+        .await
+        .unwrap_or_else(|error| panic!("{statement}: {error}"))
+        .finish()
+        .await
+        .unwrap_or_else(|error| panic!("{statement}: {error}"));
 }
 
 /// Needs the PostgreSQL test server. The cookbook's PostgreSQL shop holds the SQLite shop's
@@ -627,14 +643,14 @@ async fn cookbook_shop(secrets: &MemorySecrets) -> Option<DataSource> {
 #[tokio::test]
 async fn the_cookbook_postgres_shop_gives_the_sqlite_shops_sales() {
     let secrets = Arc::new(MemorySecrets::default());
-    let Some(shop) = cookbook_shop(&secrets).await else {
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_sales").await else {
         return;
     };
     let folder = tempfile::tempdir().unwrap();
     run_example(
         "sales-by-category",
         OCTOBER,
-        &[shop],
+        &[shop.data_source],
         secrets,
         folder.path(),
     )
@@ -665,8 +681,9 @@ struct Include {
     anchor: Option<String>,
 }
 
-/// The `{{#include …}}`s on `page`. A line range (`:3:7`) isn't an anchor; the cookbook uses
-/// anchors only, so a range is read as one and fails, which is meant.
+/// The `{{#include …}}`s on `page`, each of which must start its line. A line range (`:3:7`)
+/// isn't an anchor; the cookbook uses anchors only, so a range is read as one and fails, which
+/// is meant.
 fn includes(page: &Path) -> Vec<Include> {
     const OPEN: &str = "{{#include ";
     let text = std::fs::read_to_string(page).unwrap();
@@ -678,6 +695,17 @@ fn includes(page: &Path) -> Vec<Include> {
         let end = after
             .find("}}")
             .unwrap_or_else(|| panic!("{}: an include isn't closed", page.display()));
+        let line_start = text[..text.len() - rest.len() + start]
+            .rfind('\n')
+            .map_or(0, |newline| newline + 1);
+        // mdBook pastes the file's lines as they are, so an include indented under a list
+        // item leaves every line after the first outside the item's code block.
+        assert_eq!(
+            line_start,
+            text.len() - rest.len() + start,
+            "{}: an include is indented; start it at the line's beginning",
+            page.display()
+        );
         let target = after[..end].trim();
         let (path, anchor) = match target.split_once(':') {
             Some((path, anchor)) => (path, Some(anchor.to_owned())),
@@ -741,4 +769,118 @@ fn every_include_in_the_cookbook_resolves() {
             include.path.display()
         );
     }
+}
+
+/// Every row `sql` returns on `connection`, as text.
+async fn rows_of(connection: &mut dyn Connection, sql: &str) -> Vec<Vec<Option<String>>> {
+    let mut cursor = connection
+        .execute(sql)
+        .await
+        .unwrap_or_else(|error| panic!("{sql}: {error}"));
+    let mut rows = Vec::new();
+    while !cursor.is_exhausted() {
+        rows.extend(cursor.next_page(100).await.unwrap());
+    }
+    cursor.finish().await.unwrap();
+    rows
+}
+
+/// The configuration recipes' data sources load as the recipes say: a password command for
+/// each password store, and production careful with a read-only twin for reports.
+#[test]
+fn the_cookbook_configuration_data_sources_load() {
+    let data_sources = dbrover_store::DataSourceFile::new(cookbook().join("configuration.toml"))
+        .load()
+        .unwrap();
+    let summary: Vec<(&str, SafetyLevel, bool)> = data_sources
+        .iter()
+        .map(|source| {
+            (
+                source.name.as_str(),
+                source.safety,
+                source.config.password_command().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("shop-postgres (keychain item)", SafetyLevel::Normal, true),
+            ("shop-postgres (secret service)", SafetyLevel::Normal, true),
+            ("shop-production", SafetyLevel::Careful, false),
+            ("shop-production (reports)", SafetyLevel::ReadOnly, false),
+        ]
+    );
+}
+
+/// The export a teammate imports keeps its placeholders, and its data sources are in the
+/// project it brings.
+#[test]
+fn the_cookbook_team_export_imports() {
+    let incoming =
+        dbrover_store::read_export(&cookbook().join("team-data-sources.toml"), None).unwrap();
+    let [project] = incoming.projects.as_slice() else {
+        panic!("not one project: {:?}", incoming.projects);
+    };
+    assert_eq!(incoming.data_sources.len(), 2);
+    for source in &incoming.data_sources {
+        assert_eq!(source.project, Some(project.id), "{}", source.name);
+        let server = source.config.server().unwrap();
+        assert_eq!(server.host, "${SHOP_HOST}", "{}", source.name);
+    }
+}
+
+/// Needs the PostgreSQL test server, where it makes the login `shop_reader` with the
+/// recipe's script. The login reads the shop and may change none of it.
+#[tokio::test]
+async fn the_cookbook_read_only_login_reads_and_changes_nothing() {
+    let secrets = MemorySecrets::default();
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_login").await else {
+        return;
+    };
+    let mut admin =
+        dbrover_driver_postgres::connect(&shop.config, Some(&shop.password), Route::Direct)
+            .await
+            .unwrap();
+    // The login is the server's, not the database's: one from an earlier run goes first. A
+    // login that still holds privileges in another database (from walking the recipe through
+    // on `just shop`'s data) can't be dropped, and this says so.
+    execute(&mut admin, "DROP ROLE IF EXISTS shop_reader").await;
+    run_script_file(
+        &mut admin,
+        &cookbook().join("read-only-login.sql"),
+        QueryLanguage::Sql(Dialect::Postgres),
+    )
+    .await;
+
+    let mut config = shop.config.clone();
+    "shop_reader".clone_into(&mut config.server.user);
+    let mut reader = dbrover_driver_postgres::connect(
+        &config,
+        Some(&Password::new("shop-reader")),
+        Route::Direct,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        rows_of(&mut reader, "SELECT count(*) FROM shop.order_lines").await,
+        [[Some("720".to_owned())]]
+    );
+    let refused = match reader.execute("UPDATE shop.products SET price = 0").await {
+        Err(error) => Some(dbrover_core::describe_error(&error)),
+        Ok(cursor) => cursor
+            .finish()
+            .await
+            .err()
+            .map(|error| dbrover_core::describe_error(&error)),
+    };
+    assert!(
+        refused
+            .as_deref()
+            .is_some_and(|error| error.contains("permission denied")),
+        "{refused:?}"
+    );
+    drop(reader);
+    execute(&mut admin, "DROP OWNED BY shop_reader").await;
+    execute(&mut admin, "DROP ROLE shop_reader").await;
 }

@@ -1,0 +1,58 @@
+# Data sources for the cookbook's configuration recipes, as they look in data_sources.toml once
+# the recipe's steps are done in the data source dialog. Each recipe shows its part. They point
+# at the shop that `just shop` loads; DbRover's tests read this file, so each part stays one
+# DbRover loads.
+
+# "Keep a password in your password manager", on macOS: the password is in the login keychain
+# under the service `dbrover-cookbook`, and `security` prints it.
+# ANCHOR: password-macos
+[[data_source]]
+id = "50c7fae9-698a-4753-8d7f-00c44943d163"
+name = "shop-postgres (keychain item)"
+driver = "postgres"
+host = "localhost"
+port = 55432
+database = "dbrover"
+user = "dbrover"
+password_command = ["security", "find-generic-password", "-s", "dbrover-cookbook", "-a", "{user}", "-w"]
+# ANCHOR_END: password-macos
+
+# The same on Linux, with the Secret Service (GNOME Keyring, KWallet) and libsecret's
+# `secret-tool`.
+# ANCHOR: password-linux
+[[data_source]]
+id = "3e916b0e-c8a4-4ba8-a4f3-e2d4b7adde18"
+name = "shop-postgres (secret service)"
+driver = "postgres"
+host = "localhost"
+port = 55432
+database = "dbrover"
+user = "dbrover"
+password_command = ["secret-tool", "lookup", "service", "dbrover-cookbook", "user", "{user}"]
+# ANCHOR_END: password-linux
+
+# "Make production hard to change by accident": the same database as production, red and
+# careful, and a second data source signing in as a login that may only read, read-only too.
+# ANCHOR: production
+[[data_source]]
+id = "1fb0748f-1bde-48c7-afb1-4e7368f6dcf3"
+name = "shop-production"
+color = "red"
+safety = "careful"
+driver = "postgres"
+host = "localhost"
+port = 55432
+database = "dbrover"
+user = "dbrover"
+
+[[data_source]]
+id = "9f5efbf3-14df-45c3-8759-4eaba47f9a74"
+name = "shop-production (reports)"
+color = "red"
+safety = "read-only"
+driver = "postgres"
+host = "localhost"
+port = 55432
+database = "dbrover"
+user = "shop_reader"
+# ANCHOR_END: production

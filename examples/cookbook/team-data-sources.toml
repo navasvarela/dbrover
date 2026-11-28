@@ -1,0 +1,40 @@
+# DbRover data sources, exported to recreate them on another machine:
+# File › Import data sources… in dbrover. No passwords: each data source asks for its own
+# on first connect. Paths starting with ~ are in the home folder, and relative ones are
+# next to this file.
+
+# The export the cookbook's "Give a teammate your data sources, without your passwords" makes:
+# the shop's project and its two PostgreSQL data sources, with the host, port and user as
+# placeholders that each teammate's machine sets. DbRover's tests import this file.
+
+# ANCHOR: export
+format_version = 1
+
+[[project]]
+id = "ef7d28b7-4440-4955-81d4-54118f7e2d70"
+name = "Shop"
+slug = "shop"
+
+[[data_source]]
+id = "e953f2e7-f703-451f-85eb-aff791035015"
+name = "shop-postgres"
+color = "teal"
+project = "ef7d28b7-4440-4955-81d4-54118f7e2d70"
+driver = "postgres"
+host = "${SHOP_HOST}"
+port = "${SHOP_PORT}"
+database = "dbrover"
+user = "${SHOP_USER}"
+
+[[data_source]]
+id = "04cc0565-5352-4e5f-81cb-da5d2fb00e8a"
+name = "shop-production (reports)"
+color = "red"
+safety = "read-only"
+project = "ef7d28b7-4440-4955-81d4-54118f7e2d70"
+driver = "postgres"
+host = "${SHOP_HOST}"
+port = "${SHOP_PORT}"
+database = "dbrover"
+user = "shop_reader"
+# ANCHOR_END: export

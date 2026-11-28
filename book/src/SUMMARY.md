@@ -10,6 +10,11 @@
 
 - [The cookbook](cookbook/README.md)
 - [The sample shop](cookbook/shop.md)
+- [Configuration](cookbook/configuration.md)
+  - [Reach a database through an SSH tunnel](cookbook/ssh-tunnel.md)
+  - [Keep a password in your password manager](cookbook/password-command.md)
+  - [Make production hard to change by accident](cookbook/careful-production.md)
+  - [Give a teammate your data sources, without your passwords](cookbook/share-data-sources.md)
 
 # Data sources
 
