@@ -1,0 +1,88 @@
+# Data sources for the cookbook's cloud recipes, as they look in data_sources.toml once each
+# recipe's steps are done in the data source dialog. The hosts, accounts and projects are made
+# up; the BigQuery emulator's is the one docker-compose.yml starts with its `nightly` profile.
+# DbRover's tests read this file, so each part stays one DbRover loads.
+
+# "Amazon RDS and Aurora with IAM sign-in": a token from the AWS profile on every connection,
+# and the server's certificate checked against AWS's bundle.
+# ANCHOR: rds
+[[data_source]]
+id = "db1b439b-dceb-405f-956e-fbd309cf35fa"
+name = "shop on RDS"
+color = "red"
+safety = "careful"
+driver = "postgres"
+host = "shop.cluster-ro-c1a2b3c4d5e6.eu-west-1.rds.amazonaws.com"
+port = 5432
+database = "shop"
+user = "reader"
+cloud_sign_in = { provider = "aws", profile = "shop", region = "eu-west-1" }
+
+[data_source.tls]
+mode = "verify-full"
+ca_file = "~/certs/rds-global-bundle.pem"
+# ANCHOR_END: rds
+
+# "BigQuery without a surprise bill": Application Default Credentials, a query that would
+# scan more than 1 GB asks first, and nothing is changed.
+# ANCHOR: bigquery
+[[data_source]]
+id = "f9aeecd3-d95d-4593-986a-6829bf05bb30"
+name = "shop on BigQuery"
+safety = "read-only"
+driver = "bigquery"
+project_id = "shop-analytics"
+dataset = "shop"
+location = "EU"
+ask_above_bytes = 1000000000
+# ANCHOR_END: bigquery
+
+# The same recipe on the BigQuery emulator, which takes no sign-in.
+# ANCHOR: bigquery-emulator
+[[data_source]]
+id = "994b2251-2a9a-4251-9eb1-a78a8977d551"
+name = "bigquery-emulator"
+driver = "bigquery"
+project_id = "dbrover"
+dataset = "shop"
+endpoint = "http://localhost:59050"
+ask_above_bytes = 1000000000
+
+[data_source.sign_in]
+with = "anonymous"
+# ANCHOR_END: bigquery-emulator
+
+# "Snowflake and Databricks without a surprise bill": a small warehouse, a role that may only
+# read, and statements stopped after ten minutes.
+# ANCHOR: snowflake
+[[data_source]]
+id = "3a2b560d-8b3c-4fd8-b3a7-018e77eaad08"
+name = "shop on Snowflake"
+safety = "read-only"
+driver = "snowflake"
+account = "myorg-shop"
+user = "REPORTS"
+warehouse = "REPORTS_XS"
+role = "SHOP_READER"
+database = "SHOP"
+stop_after_seconds = 600
+
+[data_source.sign_in]
+with = "key-pair"
+private_key_file = "~/.snowflake/reports_key.p8"
+# ANCHOR_END: snowflake
+
+# ANCHOR: databricks
+[[data_source]]
+id = "4f99a4b5-5bf7-4534-b1b5-53f575e5232a"
+name = "shop on Databricks"
+safety = "read-only"
+driver = "databricks"
+host = "dbc-a1b2c3d4-e5f6.cloud.databricks.com"
+warehouse = "abc123def456"
+catalog = "shop"
+stop_after_seconds = 600
+
+[data_source.sign_in]
+with = "databricks-cli"
+# ANCHOR_END: databricks

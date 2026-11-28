@@ -24,6 +24,11 @@
   - [Last month's sales in Excel, every month](cookbook/monthly-sales.md)
   - [This year's sales, half of them archived in S3](cookbook/archive-in-s3.md)
   - [Test a report before it ships](cookbook/test-a-report.md)
+- [Cloud](cookbook/cloud.md)
+  - [Amazon RDS and Aurora with IAM sign-in](cookbook/rds-iam.md)
+  - [Query Parquet files in S3](cookbook/parquet-in-s3.md)
+  - [BigQuery without a surprise bill](cookbook/bigquery-cost.md)
+  - [Snowflake and Databricks without a surprise bill](cookbook/warehouses.md)
 
 # Data sources
 

@@ -59,7 +59,7 @@ the same report is `dbrover report run sales-this-year`.
   `format = "iceberg"` and the table's folder as `lake`. The bucket's `warehouse/products` and
   `warehouse/shop/orders` are one of each.
 - **A real S3 bucket:** the same report, with **lake** signing in with your AWS profile instead
-  of an access key; see [Object storage and MotherDuck](../object-storage.md#signing-in).
+  of an access key; see [Query Parquet files in S3](parquet-in-s3.md).
 - **A lake too large for one run:** **Refuse a lake above** on the data source stops a run that
   would read more than it should (see
   [Refusing a lake that is too large](../reports.md#refusing-a-lake-that-is-too-large)).

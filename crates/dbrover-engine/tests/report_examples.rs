@@ -847,6 +847,31 @@ fn the_cookbook_configuration_data_sources_load() {
     );
 }
 
+/// The cloud recipes' data sources load as the recipes describe them.
+#[test]
+fn the_cookbook_cloud_data_sources_load() {
+    let data_sources = dbrover_store::DataSourceFile::new(cookbook().join("cloud.toml"))
+        .load()
+        .unwrap();
+    let shown: Vec<String> = data_sources
+        .iter()
+        .map(|source| format!("{}: {}", source.name, source.config))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "shop on RDS: reader@shop.cluster-ro-c1a2b3c4d5e6.eu-west-1.rds.amazonaws.com:5432/shop",
+            "shop on BigQuery: BigQuery project shop-analytics, dataset shop, in EU",
+            "bigquery-emulator: BigQuery project dbrover, dataset shop at http://localhost:59050 (emulator)",
+            "shop on Snowflake: Snowflake myorg-shop as REPORTS, warehouse REPORTS_XS",
+            "shop on Databricks: Databricks dbc-a1b2c3d4-e5f6.cloud.databricks.com, warehouse abc123def456",
+        ]
+    );
+    for source in &data_sources[1..] {
+        assert!(source.config.cost_guard().is_some(), "{}", source.name);
+    }
+}
+
 /// The export a teammate imports keeps its placeholders, and its data sources are in the
 /// project it brings.
 #[test]
@@ -1058,22 +1083,13 @@ async fn the_cookbook_slow_query_reads_the_index_once_it_is_made() {
     );
 }
 
-/// Needs the PostgreSQL test server and MinIO. The archive report reads January to August from
-/// the bucket, with the cookbook's own "lake" data source, and September on from PostgreSQL.
-#[tokio::test]
-async fn the_cookbook_archive_report_matches_its_checked_in_file() {
+/// The cookbook's "lake" data source, with the MinIO test server's secret key in `secrets`;
+/// `None`, with a note, when MinIO isn't there.
+fn cookbook_lake(secrets: &MemorySecrets) -> Option<DataSource> {
     if std::env::var_os("DBROVER_TEST_S3_URL").is_none() {
         eprintln!("skipping: DBROVER_TEST_S3_URL is not set");
-        return;
+        return None;
     }
-    let secrets = Arc::new(MemorySecrets::default());
-    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_archive").await else {
-        return;
-    };
-    let shop_postgres = DataSource {
-        name: "shop-postgres".to_owned(),
-        ..shop.data_source
-    };
     let lake = dbrover_store::DataSourceFile::new(cookbook().join("data_sources.toml"))
         .load()
         .unwrap()
@@ -1083,6 +1099,50 @@ async fn the_cookbook_archive_report_matches_its_checked_in_file() {
     secrets
         .set(lake.id, Secret::Database, &Password::new("dbrover-test"))
         .unwrap();
+    Some(lake)
+}
+
+/// Needs MinIO. The S3 recipe's query, on the cookbook's own "lake" data source, gives the
+/// rows the recipe shows.
+#[tokio::test]
+async fn the_cookbook_bucket_query_gives_the_rows_its_recipe_shows() {
+    let secrets = Arc::new(MemorySecrets::default());
+    let Some(lake) = cookbook_lake(&secrets) else {
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let secrets: Arc<dyn SecretStore> = secrets;
+    let mut connection = dbrover_engine::open_data_source(
+        &lake,
+        &secrets,
+        &Tunnels::new(folder.path().join("known_hosts")),
+        &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+    )
+    .await
+    .unwrap();
+    let rows = rows_of(
+        connection.as_mut(),
+        &recipe_sql("parquet-in-s3.sql", "query", &[]),
+    )
+    .await;
+    compare_rows(&rows, "parquet-in-s3");
+}
+
+/// Needs the PostgreSQL test server and MinIO. The archive report reads January to August from
+/// the bucket, with the cookbook's own "lake" data source, and September on from PostgreSQL.
+#[tokio::test]
+async fn the_cookbook_archive_report_matches_its_checked_in_file() {
+    let secrets = Arc::new(MemorySecrets::default());
+    let Some(lake) = cookbook_lake(&secrets) else {
+        return;
+    };
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_archive").await else {
+        return;
+    };
+    let shop_postgres = DataSource {
+        name: "shop-postgres".to_owned(),
+        ..shop.data_source
+    };
     let folder = tempfile::tempdir().unwrap();
     run_report_file(
         &cookbook().join("reports").join("sales-this-year.toml"),
