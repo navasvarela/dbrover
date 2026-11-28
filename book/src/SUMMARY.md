@@ -15,6 +15,11 @@
   - [Keep a password in your password manager](cookbook/password-command.md)
   - [Make production hard to change by accident](cookbook/careful-production.md)
   - [Give a teammate your data sources, without your passwords](cookbook/share-data-sources.md)
+- [Querying](cookbook/querying.md)
+  - [From a question to a chart](cookbook/question-to-chart.md)
+  - [A query you run with new values](cookbook/parameterised-query.md)
+  - [Make a slow query fast from its plan](cookbook/slow-query.md)
+  - [Find where a value lives](cookbook/find-a-value.md)
 
 # Data sources
 

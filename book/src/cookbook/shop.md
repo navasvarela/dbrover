@@ -35,7 +35,8 @@ country.
 
 `visits`, on PostgreSQL only, has a page view's `id`, when it was `visited_at`, the `customer_id`
 of a customer who was signed in (empty for a third of them) and the `path` of the product page.
-It has no index but its key, so finding one customer's views reads the whole table.
+It has no index but its key, so finding one customer's views reads the whole table, which
+[Make a slow query fast from its plan](slow-query.md) is about.
 
 ## Numbers to check against
 

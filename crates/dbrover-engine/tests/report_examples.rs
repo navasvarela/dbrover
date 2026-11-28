@@ -884,3 +884,142 @@ async fn the_cookbook_read_only_login_reads_and_changes_nothing() {
     execute(&mut admin, "DROP OWNED BY shop_reader").await;
     execute(&mut admin, "DROP ROLE shop_reader").await;
 }
+
+/// The part of `text` between `ANCHOR: name` and `ANCHOR_END: name`, as mdBook includes it:
+/// the whole lines between the two marker lines. `None` without both markers.
+fn anchored(text: &str, name: &str) -> Option<String> {
+    let begin = format!("ANCHOR: {name}");
+    let end = format!("ANCHOR_END: {name}");
+    let (_, after) = text.split_once(&begin)?;
+    let (inside, _) = after.split_once(&end)?;
+    let lines: Vec<&str> = inside.lines().collect();
+    let included = lines.get(1..lines.len().saturating_sub(1))?;
+    Some(included.join("\n"))
+}
+
+/// The SQL a recipe shows under `anchor` in `file`, with each `:name` of `values` written in as
+/// a quoted string, as DbRover's PostgreSQL consoles send a parameter's value.
+fn recipe_sql(file: &str, anchor: &str, values: &[(&str, &str)]) -> String {
+    let text = std::fs::read_to_string(cookbook().join(file)).unwrap();
+    let mut sql = anchored(&text, anchor).unwrap_or_else(|| panic!("no {anchor} in {file}"));
+    for (name, value) in values {
+        sql = sql.replace(&format!(":{name}"), &format!("'{value}'"));
+    }
+    sql.trim().trim_end_matches(';').to_owned()
+}
+
+/// Whether `rows` are, as CSV, `expected/<name>.csv` beside the cookbook's files: the rows the
+/// recipe's "What you should see" shows. `DBROVER_UPDATE_EXPECTED=1` writes the file instead.
+fn compare_rows(rows: &[Vec<Option<String>>], name: &str) {
+    let written: String = rows
+        .iter()
+        .map(|row| {
+            let cells: Vec<&str> = row
+                .iter()
+                .map(|cell| cell.as_deref().unwrap_or(""))
+                .collect();
+            format!("{}\n", cells.join(","))
+        })
+        .collect();
+    let path = cookbook().join("expected").join(format!("{name}.csv"));
+    if std::env::var_os("DBROVER_UPDATE_EXPECTED").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &written).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(
+        written == expected,
+        "{name}'s rows differ from {}; run with DBROVER_UPDATE_EXPECTED=1 if that is meant:\n{written}",
+        path.display()
+    );
+}
+
+/// Needs the PostgreSQL test server. The querying recipes' queries give the rows their pages
+/// show.
+#[tokio::test]
+async fn the_cookbook_queries_give_the_rows_their_recipes_show() {
+    let secrets = MemorySecrets::default();
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_queries").await else {
+        return;
+    };
+    let mut connection =
+        dbrover_driver_postgres::connect(&shop.config, Some(&shop.password), Route::Direct)
+            .await
+            .unwrap();
+    let october = [
+        ("customer", "cust-03"),
+        ("since", "2026-10-01"),
+        ("until", "2026-11-01"),
+    ];
+    for (file, values, expected) in [
+        ("top-customers.sql", &[][..], "top-customers"),
+        ("customer-orders.sql", &october[..], "customer-orders"),
+        ("slow-query.sql", &[][..], "slow-query"),
+    ] {
+        let rows = rows_of(&mut connection, &recipe_sql(file, "query", values)).await;
+        compare_rows(&rows, expected);
+    }
+}
+
+/// The scans in `step` and the steps under it, as `operation target`: `Seq Scan on visits`.
+fn scans(step: &dbrover_plan::Step) -> Vec<String> {
+    let own = step.operation.contains("Scan").then(|| {
+        format!(
+            "{} {}",
+            step.operation,
+            step.target.as_deref().unwrap_or("")
+        )
+    });
+    own.into_iter()
+        .chain(step.children.iter().flat_map(scans))
+        .collect()
+}
+
+/// Needs the PostgreSQL test server. The slow query reads every page view until the recipe's
+/// index is made, and then reads the index.
+#[tokio::test]
+async fn the_cookbook_slow_query_reads_the_index_once_it_is_made() {
+    let secrets = MemorySecrets::default();
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_plan").await else {
+        return;
+    };
+    let mut connection =
+        dbrover_driver_postgres::connect(&shop.config, Some(&shop.password), Route::Direct)
+            .await
+            .unwrap();
+    let explain = format!(
+        "EXPLAIN (FORMAT JSON) {}",
+        recipe_sql("slow-query.sql", "query", &[])
+    );
+    let plan_scans = async |connection: &mut dyn Connection| {
+        let rows = rows_of(connection, &explain).await;
+        let json = rows[0][0].clone().unwrap();
+        scans(
+            &dbrover_plan::PlanFormat::PostgresJson
+                .parse(&json)
+                .unwrap()
+                .root,
+        )
+    };
+    let before = plan_scans(&mut connection).await;
+    // `Parallel Seq Scan` where the server has workers to spare, which differs by machine.
+    assert!(
+        !before.is_empty()
+            && before
+                .iter()
+                .all(|scan| scan.ends_with("Seq Scan on visits")),
+        "{before:?}"
+    );
+    execute(&mut connection, &recipe_sql("slow-query.sql", "index", &[])).await;
+    let after = plan_scans(&mut connection).await;
+    assert!(
+        after
+            .iter()
+            .any(|scan| scan.contains("visits_customer_time"))
+            && after.iter().all(|scan| !scan.starts_with("Seq Scan")),
+        "{after:?}"
+    );
+}
