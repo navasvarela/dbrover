@@ -1,0 +1,12 @@
+# The cookbook's "Test a report before it ships": the data sources a team's repository of
+# reports keeps for its CI job, beside the reports. The shop is a small SQLite fixture the job
+# makes from test/shop.sql; ${SHOP_DB} is where the job put it. DbRover's tests load this file.
+
+# ANCHOR: data-sources
+[[data_source]]
+id = "a00d12f3-a095-441d-a46f-7b74667ff98b"
+name = "shop"
+driver = "sqlite"
+path = "${SHOP_DB}"
+read_only = true
+# ANCHOR_END: data-sources

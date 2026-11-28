@@ -1,0 +1,40 @@
+# The cookbook's "Test a report before it ships": a GitHub Actions workflow for a repository of
+# reports, as .github/workflows/reports.yml. On every pull request it makes the fixture shop,
+# runs each report on it, and compares the CSV it writes with the one checked in under
+# test/expected/. The repository holds:
+#
+#   reports/sales-by-category.toml
+#   settings/data_sources.toml      (examples/cookbook/test-a-report/data_sources.toml)
+#   test/shop.sql                   (the fixture, such as examples/reports/shop.sql)
+#   test/expected/sales-by-category-2026-10.csv
+
+# ANCHOR: workflow
+name: reports
+
+on:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install DbRover
+        run: |
+          gh release download --repo navasvarela/dbrover --pattern 'dbrover_*_amd64.deb'
+          sudo apt-get install -y ./dbrover_*_amd64.deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Make the fixture shop
+        run: sqlite3 "$RUNNER_TEMP/shop.db" < test/shop.sql
+      - name: Run each report and compare its CSV
+        env:
+          SHOP_DB: ${{ runner.temp }}/shop.db
+        run: |
+          dbrover report run reports/sales-by-category.toml \
+            --config-dir "$GITHUB_WORKSPACE/settings" \
+            --param since=2026-10-01 --param until=2026-11-01 \
+            --output-dir "$RUNNER_TEMP/out"
+          diff --strip-trailing-cr test/expected/sales-by-category-2026-10.csv \
+            "$RUNNER_TEMP/out/sales-by-category-2026-10.csv"
+# ANCHOR_END: workflow

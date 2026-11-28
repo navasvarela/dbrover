@@ -1,0 +1,76 @@
+# Sales this year: each month's net sales by category in 2026, for the cookbook's "This year's
+# sales, half of them archived in S3". January to August are archived as Parquet in a bucket;
+# September on are in PostgreSQL. Runs on the cookbook's data sources "lake" and
+# "shop-postgres" (`just shop`), and DbRover's tests compare its CSV with
+# examples/cookbook/expected/sales-this-year-2026.csv.
+
+[report]
+name = "Sales this year"
+description = "Each month's net sales by category in 2026, from the archive in the bucket and the live database."
+
+# ANCHOR: sources
+# The archive, read where it lies: DuckDB reads only the files and columns the combine needs.
+# hive_partitioning makes each folder's month=… a column.
+[[source]]
+id = "archive"
+data_source = "lake"
+lake = "shop/archive/month=*/*.parquet"
+hive_partitioning = true
+
+# The months since the archive, from the live database.
+[[source]]
+id = "live"
+data_source = "shop-postgres"
+query = "SELECT ordered_on, product_id, amount FROM shop.order_lines"
+columns = [
+  { name = "ordered_on", type = "date" },
+  { name = "product_id", type = "integer" },
+  { name = "amount",     type = "decimal(18,2)" },
+]
+
+# Each product's category, which both halves name by id.
+[[source]]
+id = "products"
+data_source = "shop-postgres"
+query = "SELECT id, category FROM shop.products"
+# ANCHOR_END: sources
+
+# ANCHOR: combine
+[combine]
+query = """
+WITH lines AS (
+  SELECT ordered_on, product_id, amount FROM archive
+  UNION ALL
+  SELECT ordered_on, product_id, amount FROM live
+)
+SELECT strftime(l.ordered_on, '%Y-%m') AS month, p.category, sum(l.amount) AS net
+FROM lines l
+JOIN products p ON p.id = l.product_id
+GROUP BY ALL
+ORDER BY month, p.category
+"""
+# ANCHOR_END: combine
+
+[[output]]
+format = "xlsx"
+file = "sales-this-year-2026.xlsx"
+sheet_name = "Sales this year"
+columns = [
+  { name = "Month",    from = "month" },
+  { name = "Category", from = "category" },
+  { name = "Net",      from = "net", type = "decimal(18,2)", format = "#,##0.00;[Red]-#,##0.00" },
+]
+
+[[output]]
+format = "csv"
+file = "sales-this-year-2026.csv"
+columns = "same"
+
+[[chart]]
+file = "sales-this-year-2026.svg"
+title = "Net sales by month, 2026"
+kind = "bars"
+stack = true
+x = "month"
+y = "net"
+series = "category"

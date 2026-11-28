@@ -65,6 +65,11 @@ shop:
     rm -f "$DBROVER_COOKBOOK/shop.db"
     sqlite3 "$DBROVER_COOKBOOK/shop.db" < examples/reports/shop.sql
     cp examples/cookbook/data_sources.toml "$DBROVER_COOKBOOK/settings/data_sources.toml"
-    cp examples/reports/*.toml "$DBROVER_COOKBOOK/settings/reports/"
+    # The example reports that run on the shop; the battery examples read other data sources.
+    rm -f "$DBROVER_COOKBOOK/settings/reports/"*.toml
+    for report in sales-by-category sales-by-week order-history net-by-category; do
+        cp "examples/reports/$report.toml" "$DBROVER_COOKBOOK/settings/reports/"
+    done
+    cp examples/cookbook/reports/*.toml "$DBROVER_COOKBOOK/settings/reports/"
     echo "The shop is loaded. Open DbRover on it with:"
     echo "  just run --config-dir \"$DBROVER_COOKBOOK/settings\""

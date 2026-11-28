@@ -100,7 +100,21 @@ async fn run_example(
     secrets: Arc<dyn SecretStore>,
     out: &Path,
 ) {
-    let text = std::fs::read_to_string(examples().join(format!("{name}.toml"))).unwrap();
+    let values = [("since", period.0), ("until", period.1)];
+    let report = examples().join(format!("{name}.toml"));
+    run_report_file(&report, &values, data_sources, secrets, out).await;
+}
+
+/// The report at `path`, run with `values` on `data_sources` into `out`.
+async fn run_report_file(
+    path: &Path,
+    values: &[(&str, &str)],
+    data_sources: &[DataSource],
+    secrets: Arc<dyn SecretStore>,
+    out: &Path,
+) {
+    let name = path.display();
+    let text = std::fs::read_to_string(path).unwrap();
     let plan = Plan::new(
         read_report(&text).unwrap(),
         data_sources,
@@ -111,9 +125,9 @@ async fn run_example(
     .unwrap();
     let values = plan
         .values(
-            &[("since", period.0), ("until", period.1)]
-                .into_iter()
-                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            &values
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
                 .collect(),
         )
         .unwrap();
@@ -140,10 +154,15 @@ async fn run_example(
 const OCTOBER: (&str, &str) = ("2026-10-01", "2026-11-01");
 const OCTOBER_TIMES: (&str, &str) = ("2026-10-01 00:00", "2026-11-01 00:00");
 
-/// Whether `file` in `out` is the one checked in under `expected/`.
+/// Whether `file` in `out` is the one checked in under the example reports' `expected/`.
 fn compare(out: &Path, file: &str) {
+    compare_with(&examples().join("expected"), out, file);
+}
+
+/// Whether `file` in `out` is the one checked in under `expected`.
+fn compare_with(expected: &Path, out: &Path, file: &str) {
     let written = std::fs::read_to_string(out.join(file)).unwrap();
-    let expected_path = examples().join("expected").join(file);
+    let expected_path = expected.join(file);
     if std::env::var_os("DBROVER_UPDATE_EXPECTED").is_some() {
         std::fs::write(&expected_path, &written).unwrap();
         return;
@@ -658,6 +677,21 @@ async fn the_cookbook_postgres_shop_gives_the_sqlite_shops_sales() {
     compare(folder.path(), "sales-by-category-2026-10.csv");
 }
 
+/// The CI recipe's data sources load, with the fixture's path a placeholder.
+#[test]
+fn the_cookbook_ci_data_sources_load() {
+    let data_sources = dbrover_store::DataSourceFile::new(
+        cookbook().join("test-a-report").join("data_sources.toml"),
+    )
+    .load()
+    .unwrap();
+    let [shop] = data_sources.as_slice() else {
+        panic!("not one data source: {data_sources:?}");
+    };
+    assert_eq!(shop.name, "shop");
+    assert_eq!(shop.config.to_string(), "${SHOP_DB} (read-only)");
+}
+
 #[test]
 fn the_cookbook_data_sources_load() {
     let data_sources = dbrover_store::DataSourceFile::new(cookbook().join("data_sources.toml"))
@@ -1021,5 +1055,46 @@ async fn the_cookbook_slow_query_reads_the_index_once_it_is_made() {
             .any(|scan| scan.contains("visits_customer_time"))
             && after.iter().all(|scan| !scan.starts_with("Seq Scan")),
         "{after:?}"
+    );
+}
+
+/// Needs the PostgreSQL test server and MinIO. The archive report reads January to August from
+/// the bucket, with the cookbook's own "lake" data source, and September on from PostgreSQL.
+#[tokio::test]
+async fn the_cookbook_archive_report_matches_its_checked_in_file() {
+    if std::env::var_os("DBROVER_TEST_S3_URL").is_none() {
+        eprintln!("skipping: DBROVER_TEST_S3_URL is not set");
+        return;
+    }
+    let secrets = Arc::new(MemorySecrets::default());
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_archive").await else {
+        return;
+    };
+    let shop_postgres = DataSource {
+        name: "shop-postgres".to_owned(),
+        ..shop.data_source
+    };
+    let lake = dbrover_store::DataSourceFile::new(cookbook().join("data_sources.toml"))
+        .load()
+        .unwrap()
+        .into_iter()
+        .find(|source| source.name == "lake")
+        .unwrap();
+    secrets
+        .set(lake.id, Secret::Database, &Password::new("dbrover-test"))
+        .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    run_report_file(
+        &cookbook().join("reports").join("sales-this-year.toml"),
+        &[],
+        &[shop_postgres, lake],
+        secrets,
+        folder.path(),
+    )
+    .await;
+    compare_with(
+        &cookbook().join("expected"),
+        folder.path(),
+        "sales-this-year-2026.csv",
     );
 }

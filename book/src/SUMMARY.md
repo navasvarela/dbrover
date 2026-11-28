@@ -20,6 +20,10 @@
   - [A query you run with new values](cookbook/parameterised-query.md)
   - [Make a slow query fast from its plan](cookbook/slow-query.md)
   - [Find where a value lives](cookbook/find-a-value.md)
+- [Reports](cookbook/reports.md)
+  - [Last month's sales in Excel, every month](cookbook/monthly-sales.md)
+  - [This year's sales, half of them archived in S3](cookbook/archive-in-s3.md)
+  - [Test a report before it ships](cookbook/test-a-report.md)
 
 # Data sources
 

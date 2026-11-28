@@ -1,0 +1,9 @@
+# The cookbook's "Last month's sales in Excel, every month": a crontab (`crontab -e`) that runs
+# the example report sales-by-category at 6:00 on the first of each month, for the month
+# before, on the cookbook's settings folder. Replace /home/me/dbrover with where the
+# repository is. `date -d` is GNU's, as on Linux; cron needs each % written \%.
+
+# ANCHOR: crontab
+DBROVER_COOKBOOK=/home/me/dbrover/target/cookbook
+0 6 1 * * /usr/bin/dbrover report run sales-by-category --config-dir /home/me/dbrover/target/cookbook/settings --param since=$(date -d 'last month' +\%Y-\%m-01) --param until=$(date +\%Y-\%m-01) --output-dir /home/me/reports >> /home/me/reports/sales.log 2>&1
+# ANCHOR_END: crontab
