@@ -14,7 +14,7 @@ with**:
 | Sign in with | Engines | For |
 | --- | --- | --- |
 | Password | all | The password saved in the keychain, or [a command](data-sources.md#password-from-a-command) that prints one. |
-| AWS IAM | PostgreSQL, MySQL | Amazon RDS and Aurora users signed in with IAM. |
+| AWS IAM | PostgreSQL, MySQL | Amazon RDS and Aurora users signed in with IAM, and [Amazon Redshift](aws.md#signing-in-with-aws-iam). |
 | Google Cloud | PostgreSQL, MySQL | Cloud SQL's IAM users and service accounts. |
 | Microsoft Entra ID | PostgreSQL, MySQL, SQL Server | Azure Database for PostgreSQL and MySQL, Azure SQL. |
 
@@ -37,6 +37,10 @@ sent to AWS to make it. The database user needs IAM sign-in turned on: `GRANT rd
 reader` on PostgreSQL, `CREATE USER reader IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'`
 on MySQL. Give the instance's or cluster's own host name, even through an
 [SSH tunnel](data-sources.md#ssh-tunnels): the token is signed for it.
+
+On Amazon Redshift, AWS IAM asks Redshift's own API for a user and password instead, and can
+send statements through the Redshift Data API: see
+[Signing in with AWS IAM](aws.md#signing-in-with-aws-iam).
 
 ### Google Cloud
 
@@ -105,7 +109,8 @@ than you allowed:
   sources have **Stop statements after** instead, which Snowflake keeps by stopping a statement
   that runs longer: see [Snowflake](snowflake.md#what-a-statement-costs). Databricks has the
   same limit, which DbRover keeps by cancelling a statement still running past it, since
-  Databricks's API takes none: see [Databricks](databricks.md#what-a-statement-costs). It is
+  Databricks's API takes none: see [Databricks](databricks.md#what-a-statement-costs). Redshift
+  keeps it as `statement_timeout`: see [Amazon Redshift](aws.md#what-a-statement-costs). It is
   kept as `stop_after_seconds = 600`.
 
 A console asks before running a held statement, with what it would read and **Scan anyway**,

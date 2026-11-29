@@ -68,6 +68,9 @@ calamine.workspace = true
 # Its stand-in token endpoint signs the cloud sign-in tests in without an account, and its replay
 # server answers Redshift's credentials API (C7b).
 dbrover-cloud = { workspace = true, features = ["stand-in"] }
+# The Data API stand-in, for C7's exit test, and the Redshift stand-in views it runs on.
+dbrover-driver-postgres = { workspace = true, features = ["stand-in"] }
+dbrover-driver-redshift = { workspace = true, features = ["stand-in"] }
 # Its replay server answers a report's Athena source without an account (RS7f).
 dbrover-driver-athena = { workspace = true, features = ["stand-in"] }
 dbrover-language = { workspace = true, features = ["test-language"] }

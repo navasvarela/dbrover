@@ -896,12 +896,13 @@ shared groundwork and the open decisions, is in [Cloud and big data](cloud-data.
       arrives as a `DECIMAL(18,2)`; **Explain report** shows `EXPLAIN COST` and an estimate.
     - Any answer that differs from the replayed exchanges goes into
       `crates/dbrover-driver-databricks/src/tests/exchanges/`.
-- **C7 — Amazon Redshift, signed in with AWS** (in progress, proposed 2026-11-25 and chosen
-  2026-11-29, after C6, its open questions answered the same day with the recommended
-  answers): Redshift finished, after C1 reached it with a password and read-only tables. Signing in with an AWS profile through Redshift's credentials API, Redshift's
-  own table descriptions, materialized views, functions and procedures in the explorer, C5's time
-  limit kept by Redshift's `statement_timeout`, and the Redshift Data API for a cluster with no
-  route to it. Planned in
+- **C7 — Amazon Redshift, signed in with AWS** (built on 2026-11-29, proposed 2026-11-25 and
+  chosen 2026-11-29, after C6, its open questions answered the same day with the recommended
+  answers): Redshift finished, after C1 reached it with a password and read-only tables.
+  Signing in with an AWS profile through Redshift's credentials API, Redshift's own table
+  descriptions, materialized views, functions and procedures in the explorer, C5's time limit
+  kept by Redshift's `statement_timeout`, and the Redshift Data API for a cluster with no route
+  to it. Planned in
   [Cloud and big data](cloud-data.md#c7--amazon-redshift-signed-in-with-aws), with the
   alternatives considered (Iceberg catalogs, and Firestore and Cosmos DB) and why they rank lower.
   In layers, one PR each:
@@ -919,16 +920,53 @@ shared groundwork and the open decisions, is in [Cloud and big data](cloud-data.
     through**, the time limit and the MCP server's read-only mode.
   - **C7h — Manual:** the manual's Redshift section, the demo note and the exit test.
 
-  Nothing would be tried against a real AWS account while building C7: AWS's calls are tested
+  Nothing was tried against a real AWS account while building C7: AWS's calls are tested
   against exchanges written from its API references and replayed on this machine, the catalog on
   views imitating Redshift's in the PostgreSQL test server, and the Data API against a test
-  server that runs its statements there; the live checks go in the demo note, with a test the
+  server that runs its statements there; the live checks are in the demo note, with a test the
   user runs by hand.
 
   **Exit:** a Redshift data source signs in with AWS IAM and no password, describes a table with
   its sort key, lists a materialized view and a procedure, has a statement past its time limit
   stopped, and runs a console through the Data API (with replayed exchanges and stand-ins in CI;
   by hand against Redshift).
+
+  **C7 demo note:** Redshift has no emulator, so what needs no account is the dialog and the
+  tests against stand-ins.
+  - *The dialog:* **New data source › Amazon Web Services › Amazon Redshift**, **Sign in with**
+    AWS IAM: under **Profile** and **Region** (its hint *the host's* for a Redshift host) come
+    **Redshift** (Provisioned or Serverless, set from the host), **Cluster** or **Workgroup**
+    (hinted *examplecluster, from the host*), **Sign in as** (IAM identity or Database user, on
+    a provisioned cluster only), **Groups** and **Create the user** for a database user, and
+    **Connect through** (the network or the Data API, which hides **TLS** and the SSH rows).
+    **Stop statements after** shows `10` for a Serverless host and is empty for a cluster's;
+    `1441` is refused. With `localhost` as the host and no cluster named, saving says to name
+    the cluster. The MCP row is **MCP profile**.
+  - *The exit:* `cargo test -p dbrover-engine --test c7_exit c7_exit`, with the PostgreSQL test
+    server up, runs one data source through C7b to C7e and another through the Data API's
+    stand-in.
+  - *By hand, with an AWS account* (not tried while building C7; a Serverless workgroup at its
+    smallest base capacity, with the sample database, is enough), as the manual's page lists:
+    - `DBROVER_TEST_REDSHIFT_LIVE=<profile>,<region>,workgroup=<name>,dev,<endpoint host>
+      cargo test -p dbrover-engine --test c7_exit live_redshift -- --ignored --nocapture`, and
+      the same with `cluster=<id>` on a provisioned cluster: note the user a role signs in as
+      (`IAMR:…` is assumed), how the Data API writes a date, a timestamp and a `DECIMAL` (a
+      string is assumed), and Redshift's words for the statement stopped at one second
+      (taken to be a cancel's).
+    - In the app, a cluster signed in as the IAM identity, as a database user with a group,
+      and through the Data API: browse `sample_data_dev` down to a column (its encoding and
+      keys), a table's line (its size, or why it has none for a user who may not read
+      `SVV_TABLE_INFO`), a materialized view (and **Show definition**, `SHOW VIEW`'s answer for
+      one), a procedure's **Show definition**, and **Found on the server**.
+    - A profile without `redshift:GetClusterCredentialsWithIAM`, to see the words of the
+      refusal; a console left idle for over an hour through the Data API, then run again, to
+      see the ended session's words; and a connection kept open past its password's 15
+      minutes.
+    - A `SUPER` column through the Data API, and `SET statement_timeout` in a console.
+    - Any answer that differs from the replayed exchanges goes into
+      `crates/dbrover-cloud/src/redshift/exchanges/` or
+      `crates/dbrover-driver-redshift/src/tests/exchanges/`, and the manual's *Not tried against
+      AWS yet* shrinks.
 
 ## NoSQL track
 

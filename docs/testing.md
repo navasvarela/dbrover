@@ -202,6 +202,23 @@ Each driver crate runs the suite against its own backend:
   `live_databricks`, ignored,
   runs against a workspace when `DBROVER_TEST_DATABRICKS_LIVE` names `host,warehouse id` and
   `DBROVER_TEST_DATABRICKS_TOKEN` a personal access token; CI never sets them.
+- **Amazon Redshift** (C7): no account, and nothing that runs Redshift's SQL. Its credentials
+  API (`GetClusterCredentialsWithIAM`, `GetClusterCredentials`, Serverless's `GetCredentials`)
+  and the Data API are answered by `dbrover-cloud`'s replay server from files of exchanges in
+  `crates/dbrover-cloud/src/redshift/exchanges/` and
+  `crates/dbrover-driver-redshift/src/tests/exchanges/`, written from the API references (their
+  READMEs say what that can't show); a request's `"*"` expects any value, such as the
+  `ClientToken` DbRover makes. The catalog is tried on views imitating Redshift's system views,
+  made from `information_schema` on the PostgreSQL test server
+  (`crates/dbrover-driver-postgres/src/redshift/stand_in.sql`), both over PostgreSQL's protocol
+  and through a stand-in Data API (`dbrover_driver_redshift::stand_in`) that runs each statement
+  there, a connection per session. The time limit is tried on PostgreSQL, whose
+  `statement_timeout` Redshift shares. `c7_exit` (`dbrover-engine`) signs a data source in with
+  AWS IAM through the replay, as an `IAM:` user whose search path finds the stand-in views
+  first, `version()` among them, and runs a second through the Data API's stand-in. Nothing
+  reads `~/.aws`: the sign-ins' keys are made up. `live_redshift`, ignored, runs against
+  Redshift when `DBROVER_TEST_REDSHIFT_LIVE` names `profile,region,cluster=<id> or
+  workgroup=<name>,database[,host]`; CI never sets it.
 - **Trino**: the `trino` container (Trino 484, port 58080, with only the `memory` and `tpch`
   catalogs of `docker/trino/`), only under the compose file's `nightly` profile, which
   `.github/workflows/nightly.yml` starts once a day: its image is 1.04 GB to download and the

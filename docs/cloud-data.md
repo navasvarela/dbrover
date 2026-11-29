@@ -1861,7 +1861,8 @@ workspace to see:
 
 Proposed on 2026-11-25, after C6, and chosen by the user on 2026-11-29 over the others in
 [Candidates considered](#candidates-considered-for-c7), with its
-[open questions](#c7s-open-questions) answered the same day; nothing is built yet.
+[open questions](#c7s-open-questions) answered the same day, and built the same day, C7a to
+C7h, without an AWS account: what only Redshift can show waits for the demo note's live checks.
 Redshift is AWS's own warehouse, and C1 reached it only halfway: it connects with a database
 user's password, browses tables and views through the `svv_all_*` views, and opens their rows
 read-only. C7 finishes it: signing in with an AWS profile instead of a password, Redshift's own
@@ -2024,49 +2025,68 @@ Each layer is one pull request in a stack, useful and tested on its own, with no
 
 - **C7a — Plan:** this section, the candidates, and the roadmap's entry in layers; once the
   open questions are answered, C7's rows in [Decisions](#decisions) and [Risks](#risks).
-- **C7b — Redshift's IAM sign-in:** **AWS IAM** on a Redshift data source, as the IAM identity
-  or a database user, provisioned or Serverless, with the cluster or workgroup from the host or
-  the sign-in's settings.
+- **C7b — Redshift's IAM sign-in** (built): **AWS IAM** on a Redshift data source, as the IAM
+  identity or a database user, provisioned or Serverless, with the cluster or workgroup from the
+  host or the sign-in's settings.
   **Exit:** replayed, each of the three calls is sent with the cluster or workgroup, database
   and region, and its user and password reach the driver; on the PostgreSQL test server a data
   source naming its cluster signs in with them and asks again on its next connection; a host
   that names no cluster, with none set, is an error that says to set one; the sign-in
   round-trips through `data_sources.toml`, and no type that holds a password prints it.
-- **C7c — Redshift's table description:** columns with encoding, distribution and sort keys
-  and comments; the table's layout where `SVV_TABLE_INFO` can be read.
+- **C7c — Redshift's table description** (built): columns with encoding, distribution and sort
+  keys and comments; the table's layout where `SVV_TABLE_INFO` can be read.
   **Exit:** on the stand-in views, a table's description shows its sort key's columns in order
   and its distribution key; a user who can't read `SVV_TABLE_INFO` gets the columns and a line
   saying why the layout is missing.
-- **C7d — Materialized views, functions and procedures:** three folders more in a schema, with
-  **Show definition**.
+- **C7d — Materialized views, functions and procedures** (built): three folders more in a
+  schema, with **Show definition**.
   **Exit:** on the stand-in views, the conformance walk visits a materialized view (one stale),
   a function and a procedure; **Show definition** sends `SHOW VIEW` and `SHOW PROCEDURE` with
   the procedure's arguments.
-- **C7e — The time limit:** **Stop statements after** on Redshift, sent as `statement_timeout`
-  when each connection opens; Redshift's message explained.
+- **C7e — The time limit** (built): **Stop statements after** on Redshift, sent as
+  `statement_timeout` when each connection opens; Redshift's message explained.
   **Exit:** on the PostgreSQL test server, a data source with a one-second limit has a
   two-second `pg_sleep` stopped, saying which limit stopped it; one without a limit sends none.
-- **C7f — The Data API:** **Connect through** the Data API; the `dbrover-driver-redshift`
-  crate on `JobService`, a session per console, typed values as text, the catalog's queries
-  shared with the network path.
+- **C7f — The Data API** (built): **Connect through** the Data API; the
+  `dbrover-driver-redshift` crate on `JobService`, a session per console, typed values as text,
+  the catalog's queries shared with the network path.
   **Exit:** replayed, a statement is submitted with DbRover's `ClientToken`, polled to
   `FINISHED`, paged over three pages with `NULL` and empty text apart; a failure's message
   reaches the console; cancel stops it by its id; a console's second statement names the first's
   session. Against the stand-in, the conformance walk passes.
-- **C7g — Redshift in the data source dialog:** **AWS IAM**'s rows for Redshift (cluster or
-  workgroup, IAM identity or database user, groups), **Connect through**, **Stop statements
+- **C7g — Redshift in the data source dialog** (built): **AWS IAM**'s rows for Redshift (cluster
+  or workgroup, IAM identity or database user, groups), **Connect through**, **Stop statements
   after**, and the MCP server's read-only mode with an MCP profile.
   **Exit:** a kittest adds a Serverless data source signed in with AWS IAM through the Data
   API, and a provisioned one as a database user, each saving as typed.
-- **C7h — Manual, demo note and the exit:** the **Amazon Redshift** section of the manual's
-  Amazon Web Services page rewritten, the C7 demo note in the roadmap with the live checks, and
-  the exit test.
+- **C7h — Manual, demo note and the exit** (built): the **Amazon Redshift** section of the
+  manual's Amazon Web Services page rewritten, the C7 demo note in the roadmap with the live
+  checks, and the exit test.
 
 **Exit:** Redshift tested in CI with replayed exchanges and stand-in views, in one test that
 goes through the whole of C7: a data source signs in with AWS IAM and no password, describes a
 table with its sort key, lists a materialized view and a procedure, has a statement past its time
 limit stopped, and runs a console through the Data API. Tried live by the user: the demo note's
 list, and the ignored live test.
+
+Built differently from the plan, on 2026-11-29:
+
+- **Connect through** is a setting of the AWS IAM sign-in's `redshift` settings
+  (`connect_through = "data-api"`), not an engine of its own: a data source through the Data API
+  stays a PostgreSQL one, its cluster or workgroup read as C7b reads it, so switching paths
+  keeps every other setting. `dbrover-driver-redshift` serves it.
+- The Data API takes a database user but no groups, so **Groups** and **Create the user** apply
+  over the network only. It sends nothing when it connects, since Serverless bills every
+  statement a minute at least; Test connection runs `SELECT 1`.
+- Procedures come from `SVV_REDSHIFT_FUNCTIONS`, which lists every database's routines, told
+  apart by `function_type`.
+- `stop_after_seconds` is a setting of every PostgreSQL data source, which `statement_timeout`
+  keeps on PostgreSQL too; the dialog offers it on Redshift only.
+- A Redshift data source signed in with AWS IAM has an **MCP profile**, an AWS profile, as its
+  MCP login, and Redshift's preset offers AWS IAM beside the password.
+- Athena's replay server moved to `dbrover-cloud`, which Redshift's tests share; it reads
+  Redshift's query protocol, and answers a stand-in's computed answers too.
+- No custom domain is offered: a data source on one names its cluster or workgroup.
 
 #### C7's open questions
 
