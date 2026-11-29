@@ -8,11 +8,21 @@
 //!
 //! Redshift takes no arrays as parameters, and has no `COLLATE "C"`: levels are listed whole
 //! and filtered here, and nothing here sends either.
+//!
+//! A table's and a column's details are Redshift's own description of them (`layout`, C7c).
+
+mod layout;
+
+#[cfg(test)]
+pub(crate) use layout::NO_TABLE_INFO;
 
 use dbrover_core::{
     CatalogMatches, CatalogNode, CatalogPath, CatalogSearch, DriverError, FolderKind, NodeKind,
     PathSegment, Quoting, like_contains,
 };
+use std::collections::HashMap;
+
+use layout::InfoReach;
 use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{Client, Row, SimpleQueryMessage};
 
@@ -235,19 +245,46 @@ async fn relations(
          WHERE database_name = $1 AND schema_name = $2 AND table_type {wanted} '{VIEW_TYPE}' \
          ORDER BY 1"
     );
-    query(client, &sql, &[&database, &schema])
-        .await?
-        .iter()
+    let rows = query(client, &sql, &[&database, &schema]).await?;
+    let in_connected_database = match rows.first() {
+        Some(row) => is_true(&text(row, 2)?),
+        None => return Ok(Vec::new()),
+    };
+    let layouts = match kind {
+        NodeKind::Table => {
+            layout::tables(client, database, schema, reach_of(in_connected_database)).await?
+        }
+        _ => HashMap::new(),
+    };
+    rows.iter()
         .map(|row| {
+            let name = text(row, 0)?;
             let external = text(row, 1)? == EXTERNAL_TYPE;
+            let detail = match (external, kind) {
+                (true, _) => Some("external".to_owned()),
+                (false, NodeKind::Table) => layouts
+                    .get(&name)
+                    .cloned()
+                    .unwrap_or_default()
+                    .detail(reach_of(in_connected_database)),
+                (false, _) => None,
+            };
             Ok(CatalogNode {
-                detail: external.then(|| "external".to_owned()),
+                detail,
                 has_children: true,
-                has_definition: is_true(&text(row, 2)?) && !external,
-                ..node(path, kind, text(row, 0)?)
+                has_definition: in_connected_database && !external,
+                ..node(path, kind, name)
             })
         })
         .collect()
+}
+
+fn reach_of(in_connected_database: bool) -> InfoReach {
+    if in_connected_database {
+        InfoReach::ConnectedDatabase
+    } else {
+        InfoReach::OtherDatabase
+    }
 }
 
 /// `true` as `bool::text` writes it on PostgreSQL (`true`) and on Redshift (`true`, or `t`
@@ -256,6 +293,8 @@ fn is_true(text: &str) -> bool {
     matches!(text, "true" | "t")
 }
 
+/// A table's or view's columns, as Redshift describes them; an external table's, which
+/// `SVV_REDSHIFT_COLUMNS` doesn't hold, from `svv_all_columns`.
 async fn columns(
     client: &Client,
     path: &CatalogPath,
@@ -263,6 +302,16 @@ async fn columns(
     schema: &str,
     relation: &str,
 ) -> Result<Vec<CatalogNode>, DriverError> {
+    let described = layout::columns(client, database, schema, relation).await?;
+    if !described.is_empty() {
+        return Ok(described
+            .into_iter()
+            .map(|column| CatalogNode {
+                detail: Some(column.detail()),
+                ..node(path, NodeKind::Column, column.name)
+            })
+            .collect());
+    }
     let sql = "SELECT column_name::text, data_type::text, is_nullable::text \
                FROM svv_all_columns \
                WHERE database_name = $1 AND schema_name = $2 AND table_name = $3 \

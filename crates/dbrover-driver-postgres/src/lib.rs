@@ -345,9 +345,9 @@ impl Connection for PostgresConnection {
 
     /// Always on the configured database, the one consoles run on.
     ///
-    /// Redshift's tables aren't described: PostgreSQL's description reads `pg_sequence` and
-    /// identity columns Redshift doesn't have, so its rows open read-only until a description
-    /// of its own is written (C1d).
+    /// Redshift's tables aren't described for editing, so their rows open read-only: Redshift
+    /// doesn't enforce its keys, so an edit by one could change several rows (C7's decision).
+    /// Its own description of a table is the explorer's (`redshift::layout`, C7c).
     async fn describe_table(
         &mut self,
         table: &RelationName,
@@ -1171,37 +1171,8 @@ mod tests {
         Box::new(second).close().await.unwrap();
     }
 
-    /// Views with the names and columns of the Redshift system views the driver reads (C1d),
-    /// made from `information_schema` in a schema of their own, and a schema to find in them.
-    /// They stand in for Redshift's catalog, not for its data: only the queries and the tree
-    /// they make are tried here.
-    const REDSHIFT_STAND_IN: &str = "
-        DROP SCHEMA IF EXISTS dbrover_redshift_stand_in CASCADE;
-        DROP SCHEMA IF EXISTS dbrover_redshift_sales CASCADE;
-        CREATE SCHEMA dbrover_redshift_stand_in;
-        CREATE VIEW dbrover_redshift_stand_in.svv_redshift_databases AS
-            SELECT datname::text AS database_name, 'local'::text AS database_type
-            FROM pg_database WHERE datallowconn AND NOT datistemplate;
-        CREATE VIEW dbrover_redshift_stand_in.svv_all_schemas AS
-            SELECT catalog_name::text AS database_name, schema_name::text AS schema_name
-            FROM information_schema.schemata;
-        CREATE VIEW dbrover_redshift_stand_in.svv_all_tables AS
-            SELECT table_catalog::text AS database_name, table_schema::text AS schema_name,
-                table_name::text AS table_name,
-                CASE table_type WHEN 'BASE TABLE' THEN 'TABLE'
-                    WHEN 'FOREIGN' THEN 'EXTERNAL TABLE' ELSE table_type END::text AS table_type
-            FROM information_schema.tables;
-        CREATE VIEW dbrover_redshift_stand_in.svv_all_columns AS
-            SELECT table_catalog::text AS database_name, table_schema::text AS schema_name,
-                table_name::text AS table_name, column_name::text AS column_name,
-                ordinal_position::integer AS ordinal_position, data_type::text AS data_type,
-                is_nullable::text AS is_nullable
-            FROM information_schema.columns;
-        CREATE SCHEMA dbrover_redshift_sales;
-        CREATE TABLE dbrover_redshift_sales.orders (id integer NOT NULL, total numeric);
-        CREATE VIEW dbrover_redshift_sales.big_orders AS
-            SELECT id FROM dbrover_redshift_sales.orders WHERE total > 100;
-    ";
+    /// Redshift's system views, made from `information_schema` (C1d, C7c).
+    const REDSHIFT_STAND_IN: &str = include_str!("redshift/stand_in.sql");
 
     /// Redshift's tree, on PostgreSQL with [`REDSHIFT_STAND_IN`] first on the search path, as
     /// Redshift's own views are in `pg_catalog`. Walked as the conformance walk does, without
@@ -1256,18 +1227,58 @@ mod tests {
             (schema.clone(), &["tables", "views"]),
             (folder(&schema, FolderKind::Tables), &["orders"]),
             (folder(&schema, FolderKind::Views), &["big_orders"]),
-            (folder(&orders, FolderKind::Columns), &["id", "total"]),
+            (
+                folder(&orders, FolderKind::Columns),
+                &["id", "customer_id", "created_at", "total"],
+            ),
         ];
         for (parent, labels) in expected {
             assert_eq!(labels_under(&nodes, &parent), labels, "under {parent}");
         }
-        let id = nodes
-            .iter()
-            .find(|node| node.path.parent() == Some(folder(&orders, FolderKind::Columns)))
-            .unwrap();
-        assert_eq!(id.detail.as_deref(), Some("integer, not null"));
+        let detail_of = |nodes: &[CatalogNode], path: &CatalogPath| {
+            let node = nodes.iter().find(|node| node.path == *path).unwrap();
+            node.detail.clone().unwrap_or_default()
+        };
+        let columns = folder(&orders, FolderKind::Columns);
+        for (column, expected) in [
+            (
+                "id",
+                "integer, not null, encode az64, sort key 2 — the order's id",
+            ),
+            ("customer_id", "integer, encode az64, distribution key"),
+            ("created_at", "timestamp without time zone, sort key 1"),
+            ("total", "numeric"),
+        ] {
+            let path = columns.child(NodeKind::Column, column);
+            assert_eq!(detail_of(&nodes, &path), expected, "{column}");
+        }
+        assert_eq!(
+            detail_of(&nodes, &orders),
+            "distribution KEY(customer_id), sort key (created_at, id), 1234 rows, 12 MB"
+        );
         let found = nodes.iter().find(|node| node.path == orders).unwrap();
         assert!(found.has_definition, "a table of the connected database");
+
+        // A user who may not read SVV_TABLE_INFO gets none of its rows: the table's keys, and
+        // the line saying why its size is missing.
+        connection
+            .primary
+            .client
+            .batch_execute("DELETE FROM dbrover_redshift_stand_in.stand_in_table_info")
+            .await
+            .unwrap();
+        let tables = connection
+            .children(&folder(&schema, FolderKind::Tables))
+            .await
+            .unwrap();
+        assert_eq!(
+            detail_of(&tables, &orders),
+            format!(
+                "distribution KEY(customer_id), sort key (created_at, id), {}",
+                redshift::NO_TABLE_INFO
+            )
+        );
+        assert_eq!(connection.children(&columns).await.unwrap().len(), 4);
         assert!(
             nodes
                 .iter()
