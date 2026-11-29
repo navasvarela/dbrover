@@ -9,14 +9,18 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# A token endpoint on the loopback address, for other crates' tests that sign in to Google
-# Cloud without an account. Its listener needs tokio's `net` and `io-util`.
+# A token endpoint and a replay server of AWS's calls on the loopback address, for other crates'
+# tests that sign in to Google Cloud or call AWS without an account. Their listeners need tokio's
+# `net` and `io-util`.
 stand-in = ["tokio/net", "tokio/io-util"]
 
 [dependencies]
 aws-config.workspace = true
 aws-credential-types.workspace = true
 aws-runtime.workspace = true
+# Redshift's credentials API (C7b).
+aws-sdk-redshift.workspace = true
+aws-sdk-redshiftserverless.workspace = true
 # Signs RDS IAM authentication tokens (C0d): the version aws-runtime already builds.
 aws-sigv4.workspace = true
 aws-smithy-http-client.workspace = true

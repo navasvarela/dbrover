@@ -1,0 +1,18 @@
+{
+  "exchanges": [
+    {
+      "operation": "GetCredentials",
+      "request": {
+        "workgroupName": "default-workgroup",
+        "dbName": "dev",
+        "durationSeconds": 900
+      },
+      "response": {
+        "dbUser": "IAMR:analytics-reader",
+        "dbPassword": "EXAMPLEpassword+1",
+        "expiration": 1795954500,
+        "nextRefreshTime": 1795954200
+      }
+    }
+  ]
+}

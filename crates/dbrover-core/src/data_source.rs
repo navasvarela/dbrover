@@ -1671,7 +1671,7 @@ impl DatabricksSignIn {
 }
 
 /// Whom a data source on an AWS service (DynamoDB, Athena) signs in as.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AwsSignInKind {
     /// The data source's profile, or AWS's default chain when it names none.

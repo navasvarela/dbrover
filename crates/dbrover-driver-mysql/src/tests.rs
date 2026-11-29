@@ -413,6 +413,7 @@ async fn a_cloud_sign_in_needs_tls_that_cant_fall_back() {
                 cloud_sign_in: Some(dbrover_core::CloudSignIn::Aws {
                     profile: String::new(),
                     region: "eu-west-1".to_owned(),
+                    redshift: None,
                 }),
             },
         };

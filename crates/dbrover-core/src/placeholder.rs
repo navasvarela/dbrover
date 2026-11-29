@@ -74,6 +74,8 @@ pub enum Setting {
     StorageIntegration,
     /// A Databricks service principal's client ID (C6).
     ClientId,
+    /// A Redshift cluster's identifier (C7).
+    Cluster,
 }
 
 impl fmt::Display for Setting {
@@ -113,6 +115,7 @@ impl fmt::Display for Setting {
             Self::Role => "the role",
             Self::StorageIntegration => "the storage integration",
             Self::ClientId => "the client ID",
+            Self::Cluster => "the cluster",
         })
     }
 }

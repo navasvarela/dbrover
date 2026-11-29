@@ -31,6 +31,7 @@ mod password_command;
 mod placeholder;
 mod principal;
 mod quoting;
+mod redshift_sign_in;
 mod role;
 mod schema;
 mod sql_template;
@@ -116,6 +117,10 @@ pub use principal::{
     AccountServer, LoginServer, ManagedUsers, Permit, PrincipalDescription, UserManagement,
 };
 pub use quoting::{BareNames, QuoteEscape, Quoting};
+pub use redshift_sign_in::{
+    RedshiftEndpoint, RedshiftSettingsError, RedshiftSignIn, RedshiftSignInError, RedshiftTarget,
+    RedshiftUser,
+};
 pub use role::{RoleAttribute, RoleDescription};
 pub use schema::{IndexDescription, SchemaDescription, SchemaTable, ViewDescription};
 pub use sql_template::{

@@ -1,0 +1,10 @@
+{
+  "exchanges": [
+    {
+      "operation": "GetClusterCredentialsWithIAM",
+      "request": { "ClusterIdentifier": "nowhere" },
+      "status": 404,
+      "xml": "<ErrorResponse xmlns=\"http://redshift.amazonaws.com/doc/2012-12-01/\"><Error><Type>Sender</Type><Code>ClusterNotFound</Code><Message>Cluster nowhere not found.</Message></Error><RequestId>6d3e9a5a-2f4c-4eaa-9c73-4b8b2e2a3c33</RequestId></ErrorResponse>"
+    }
+  ]
+}

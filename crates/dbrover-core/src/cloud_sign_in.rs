@@ -8,15 +8,16 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::DriverKind;
 use crate::placeholder::{PlaceholderError, Setting, Variables, expand, expand_path};
+use crate::{DriverKind, ManagedService, RedshiftSignIn};
 
 /// The cloud account a database's password comes from, written in `data_sources.toml` as
 /// `cloud_sign_in = { provider = "aws", profile = "analytics" }`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "provider", rename_all = "kebab-case")]
 pub enum CloudSignIn {
-    /// An RDS or Aurora IAM authentication token, signed with an AWS profile's credentials.
+    /// An RDS or Aurora IAM authentication token, signed with an AWS profile's credentials, or
+    /// on Redshift a user and password from Redshift's credentials API (C7b).
     Aws {
         /// Empty for AWS's default chain.
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -24,6 +25,10 @@ pub enum CloudSignIn {
         /// Empty for the profile's or the environment's region.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         region: String,
+        /// How Redshift is signed in to; absent for RDS and for a Redshift host signing in as
+        /// its IAM identity, which needs nothing more. See [`CloudSignIn::redshift`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        redshift: Option<RedshiftSignIn>,
     },
     /// A Google Cloud access token, for Cloud SQL's IAM users.
     Google {
@@ -76,14 +81,35 @@ impl CloudSignIn {
         }
     }
 
+    /// The Redshift sign-in an AWS sign-in on `driver`'s server at `host` asks Redshift's
+    /// credentials API with: its own, or the default one on a host Redshift's names. `None` for
+    /// RDS's tokens, and for other providers.
+    pub fn redshift(&self, driver: DriverKind, host: &str) -> Option<RedshiftSignIn> {
+        let Self::Aws { redshift, .. } = self else {
+            return None;
+        };
+        redshift.clone().or_else(|| {
+            (ManagedService::recognise(driver, host) == Some(ManagedService::Redshift))
+                .then(RedshiftSignIn::default)
+        })
+    }
+
     pub(crate) fn resolve(&self, variables: &dyn Variables) -> Result<Self, PlaceholderError> {
         let text = |text: &str, setting| {
             expand(text, variables).map_err(PlaceholderError::in_setting(setting))
         };
         Ok(match self {
-            Self::Aws { profile, region } => Self::Aws {
+            Self::Aws {
+                profile,
+                region,
+                redshift,
+            } => Self::Aws {
                 profile: text(profile, Setting::Profile)?,
                 region: text(region, Setting::Region)?,
+                redshift: redshift
+                    .as_ref()
+                    .map(|redshift| redshift.resolve(variables))
+                    .transpose()?,
             },
             Self::Google { credentials_file } => Self::Google {
                 credentials_file: credentials_file
@@ -109,6 +135,7 @@ impl CloudProvider {
             Self::Aws => CloudSignIn::Aws {
                 profile: String::new(),
                 region: String::new(),
+                redshift: None,
             },
             Self::Google => CloudSignIn::Google {
                 credentials_file: None,
@@ -189,8 +216,20 @@ mod tests {
                 CloudSignIn::Aws {
                     profile: "analytics".into(),
                     region: "eu-west-1".into(),
+                    redshift: None,
                 },
                 r#"cloud_sign_in = { provider = "aws", profile = "analytics", region = "eu-west-1" }"#,
+            ),
+            (
+                CloudSignIn::Aws {
+                    profile: String::new(),
+                    region: String::new(),
+                    redshift: Some(RedshiftSignIn {
+                        target: Some(crate::RedshiftTarget::Cluster("analytics".into())),
+                        ..RedshiftSignIn::default()
+                    }),
+                },
+                r#"cloud_sign_in = { provider = "aws", redshift = { cluster = "analytics" } }"#,
             ),
             (
                 CloudSignIn::Google {
@@ -218,6 +257,28 @@ mod tests {
             let text = toml::to_string(&holder).unwrap();
             assert_eq!(toml::from_str::<Holder>(&text).unwrap(), holder, "{text}");
         }
+    }
+
+    #[test]
+    fn an_aws_sign_in_asks_redshift_on_redshifts_hosts_or_when_it_says_so() {
+        let rds = CloudProvider::Aws.default_sign_in();
+        let cluster = "examplecluster.abc123xyz.eu-west-1.redshift.amazonaws.com";
+        let instance = "db.abc123xyz.eu-west-1.rds.amazonaws.com";
+        assert_eq!(
+            rds.redshift(DriverKind::Postgres, cluster),
+            Some(RedshiftSignIn::default())
+        );
+        assert_eq!(rds.redshift(DriverKind::Postgres, instance), None);
+        assert_eq!(rds.redshift(DriverKind::Mysql, cluster), None);
+        let tunnelled = CloudSignIn::Aws {
+            profile: String::new(),
+            region: String::new(),
+            redshift: Some(RedshiftSignIn::default()),
+        };
+        assert_eq!(
+            tunnelled.redshift(DriverKind::Postgres, "localhost"),
+            Some(RedshiftSignIn::default())
+        );
     }
 
     #[test]

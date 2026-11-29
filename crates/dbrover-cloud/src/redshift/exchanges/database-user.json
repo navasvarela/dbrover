@@ -1,0 +1,18 @@
+{
+  "exchanges": [
+    {
+      "operation": "GetClusterCredentials",
+      "request": {
+        "Version": "2012-12-01",
+        "ClusterIdentifier": "examplecluster",
+        "DbUser": "analyst",
+        "DbName": "dev",
+        "AutoCreate": "true",
+        "DbGroups.DbGroup.1": "readers",
+        "DbGroups.DbGroup.2": "reporting",
+        "DurationSeconds": "900"
+      },
+      "xml": "<GetClusterCredentialsResponse xmlns=\"http://redshift.amazonaws.com/doc/2012-12-01/\"><GetClusterCredentialsResult><DbUser>IAMA:analyst</DbUser><DbPassword>EXAMPLEpassword+1</DbPassword><Expiration>2026-11-29T12:15:00Z</Expiration></GetClusterCredentialsResult><ResponseMetadata><RequestId>5c2d8f4f-1e3b-4d9f-8b62-3a7a1d1f2b22</RequestId></ResponseMetadata></GetClusterCredentialsResponse>"
+    }
+  ]
+}

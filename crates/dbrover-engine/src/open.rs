@@ -15,7 +15,7 @@ use dbrover_store::{Secret, SecretError, SecretStore};
 use tokio::task::JoinError;
 use tokio::time::timeout;
 
-use crate::cloud_sign_in::{self, CloudSignInError};
+use crate::cloud_sign_in::{self, CloudSignInError, DatabaseLogin};
 use crate::environment::ProcessEnvironment;
 use crate::events::EventSink;
 use crate::password_commands::{PasswordCommandError, PasswordCommands};
@@ -163,9 +163,20 @@ pub(crate) async fn reach(
         ),
         None => None,
     };
-    let password = match data_source.config.uses_password() {
-        true => database_password(data_source.id, &config, typed, connector).await?,
+    let login = match data_source.config.uses_password() {
+        true => database_login(data_source.id, &config, typed, connector).await?,
         false => None,
+    };
+    let (config, password) = match login {
+        Some(DatabaseLogin {
+            user: Some(user),
+            password,
+        }) => (config.with_user(&user).unwrap_or(config), Some(password)),
+        Some(DatabaseLogin {
+            user: None,
+            password,
+        }) => (config, Some(password)),
+        None => (config, None),
     };
     Ok(Reach {
         config,
@@ -174,42 +185,48 @@ pub(crate) async fn reach(
     })
 }
 
-/// The password typed in the dialog, or else the token of the data source's cloud sign-in or
-/// the one its password command prints, or else the one the session or the keychain holds.
+/// The password typed in the dialog, or else the token of the data source's cloud sign-in (and
+/// on Redshift the user it names) or the one its password command prints, or else the one the
+/// session or the keychain holds.
 ///
 /// A typed password wins over the command and the cloud sign-in so the MCP login, whose own
 /// password is passed in as typed, signs in with that rather than with a token made for the
 /// data source's user.
-async fn database_password(
+async fn database_login(
     id: DataSourceId,
     config: &ConnectionConfig,
     typed: &TypedSecrets,
     connector: Connector<'_>,
-) -> Result<Option<Password>, OpenError> {
+) -> Result<Option<DatabaseLogin>, OpenError> {
     if no_passphrase_needed(config) {
         return Ok(None);
     }
     let server = config.server();
     let command = config.password_command();
     let cloud = server.and_then(|server| Some((server, server.cloud_sign_in.as_ref()?)));
+    let as_configured = |password: Option<Password>| {
+        password.map(|password| DatabaseLogin {
+            user: None,
+            password,
+        })
+    };
     match (cloud, command, &typed.password) {
         (Some(_), Some(_), _) => Err(CloudSignInError::Both.into()),
         (Some((server, sign_in)), None, PasswordUpdate::Keep) => Ok(Some(
-            cloud_sign_in::password(sign_in, server, config.driver()).await?,
+            cloud_sign_in::login(sign_in, server, config.driver()).await?,
         )),
-        (None, Some(command), PasswordUpdate::Keep) => Ok(Some(
+        (None, Some(command), PasswordUpdate::Keep) => Ok(as_configured(Some(
             connector.commands.password(id, command, config).await?,
-        )),
-        (_, _, typed_password) => {
-            passwords::resolve(
-                id,
-                Secret::Database,
-                connector.secrets,
-                typed_password,
-                connector.prompting,
-            )
-            .await
-        }
+        ))),
+        (_, _, typed_password) => passwords::resolve(
+            id,
+            Secret::Database,
+            connector.secrets,
+            typed_password,
+            connector.prompting,
+        )
+        .await
+        .map(as_configured),
     }
 }
 

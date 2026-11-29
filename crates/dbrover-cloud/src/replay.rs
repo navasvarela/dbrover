@@ -1,14 +1,19 @@
-//! A server on the loopback address that answers AWS's SDK with Athena's exchanges from a file,
-//! in their order, and checks that each request is the one the file expects
-//! (`docs/cloud-data.md`, C3, Testing without an account).
+//! A server on the loopback address that answers AWS's SDK with exchanges from a file, in their
+//! order, and checks that each request is the one the file expects (`docs/cloud-data.md`, C3's
+//! and C7's Testing without an account).
 //!
-//! A file is `{"exchanges": [...]}`, each exchange naming the operation the request asks for
-//! (`X-Amz-Target: AmazonAthena.<operation>`), the parts of its JSON body that matter, and the
-//! status and JSON body to answer with. An exchange marked `"repeat": true` answers every
-//! request it matches until one matches the exchange after it, for polls whose number depends
-//! on timing. Athena's API is JSON over HTTP 1.1 (`awsJson1_1`), so the server reads only that.
+//! A file is `{"exchanges": [...]}`, each exchange naming the operation the request asks for,
+//! the parts of its body that matter, and the status and body to answer with. An exchange
+//! marked `"repeat": true` answers every request it matches until one matches the exchange
+//! after it, for polls whose number depends on timing.
+//!
+//! It reads AWS's two protocols over HTTP 1.1: JSON (`awsJson1_1`: Athena, Redshift Serverless,
+//! the Redshift Data API), whose operation is `X-Amz-Target: <service>.<operation>` and whose
+//! answer is the exchange's `response`; and query (`awsQuery`: Redshift), a form whose
+//! operation is its `Action`, read as a JSON object of its fields' text, and whose answer is the
+//! exchange's `xml`.
 
-// It stands in for Athena in tests, so it panics on a file it can't read or a port it can't
+// It stands in for AWS in tests, so it panics on a file it can't read or a port it can't
 // take, as a test assertion does (`dbrover_core::conformance` does the same).
 #![allow(clippy::expect_used)]
 
@@ -26,8 +31,38 @@ struct Exchange {
     operation: String,
     request: Value,
     status: u16,
-    response: Value,
+    response: Body,
     repeat: bool,
+}
+
+/// What an exchange answers with, in its request's protocol.
+#[derive(Debug, Clone)]
+enum Body {
+    Json(Value),
+    Xml(String),
+}
+
+impl Body {
+    fn content_type(&self) -> &'static str {
+        match self {
+            Self::Json(_) => "application/x-amz-json-1.1",
+            Self::Xml(_) => "text/xml",
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Self::Json(value) => value.to_string(),
+            Self::Xml(text) => text.clone(),
+        }
+    }
+}
+
+/// Which of AWS's protocols a request came in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    Json,
+    Query,
 }
 
 impl Exchange {
@@ -42,7 +77,10 @@ impl Exchange {
                 .get("status")
                 .and_then(Value::as_u64)
                 .map_or(200, |status| u16::try_from(status).expect("an HTTP status")),
-            response: value.get("response").cloned().unwrap_or(Value::Null),
+            response: match value.get("xml").and_then(Value::as_str) {
+                Some(xml) => Body::Xml(xml.to_owned()),
+                None => Body::Json(value.get("response").cloned().unwrap_or(Value::Null)),
+            },
             repeat: value
                 .get("repeat")
                 .and_then(Value::as_bool)
@@ -76,7 +114,7 @@ struct State {
 
 impl State {
     /// The answer to a request for `operation` with `body`.
-    fn answer(&mut self, operation: &str, body: &Value) -> (u16, Value) {
+    fn answer(&mut self, protocol: Protocol, operation: &str, body: &Value) -> (u16, Body) {
         if let Some(head) = self.remaining.front()
             && head.repeat
             && !head.matches(operation, body)
@@ -101,16 +139,28 @@ impl State {
                 });
                 self.mismatches
                     .push(format!("got {operation} {body}, expected {expected}"));
-                (
-                    400,
-                    serde_json::json!({
+                let message = format!("the replay expected {expected}");
+                let answer = match protocol {
+                    Protocol::Json => Body::Json(serde_json::json!({
                         "__type": "ReplayMismatch",
-                        "Message": format!("the replay expected {expected}"),
-                    }),
-                )
+                        "Message": message,
+                    })),
+                    Protocol::Query => Body::Xml(format!(
+                        "<ErrorResponse><Error><Type>Sender</Type><Code>ReplayMismatch</Code>\
+                         <Message>{}</Message></Error></ErrorResponse>",
+                        escape_xml(&message)
+                    )),
+                };
+                (400, answer)
             }
         }
     }
+}
+
+fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// What a replay does before it answers a request, where its caller gives one: what real
@@ -173,18 +223,19 @@ impl Replay {
 
 /// Answers the requests of one connection, which the SDK keeps open between them.
 async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, hook: Option<Hook>) {
-    while let Some((operation, body)) = read_request(&mut stream).await {
+    while let Some((protocol, operation, body)) = read_request(&mut stream).await {
         if let Some(hook) = &hook {
             hook(operation.clone(), body.clone()).await;
         }
         let (status, response) = state
             .lock()
             .expect("the replay's state")
-            .answer(&operation, &body);
-        let text = response.to_string();
+            .answer(protocol, &operation, &body);
+        let text = response.text();
         let answer = format!(
-            "HTTP/1.1 {status} Replayed\r\ncontent-type: application/x-amz-json-1.1\r\n\
+            "HTTP/1.1 {status} Replayed\r\ncontent-type: {}\r\n\
              content-length: {}\r\n\r\n{text}",
+            response.content_type(),
             text.len()
         );
         if stream.write_all(answer.as_bytes()).await.is_err() {
@@ -193,8 +244,9 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, hook: Option<Hoo
     }
 }
 
-/// One request's operation and JSON body; `None` once the connection is closed.
-async fn read_request(stream: &mut TcpStream) -> Option<(String, Value)> {
+/// One request's protocol, operation and body, a query's form read as a JSON object; `None`
+/// once the connection is closed.
+async fn read_request(stream: &mut TcpStream) -> Option<(Protocol, String, Value)> {
     let mut bytes = Vec::new();
     let mut buffer = [0; 8192];
     let (head_end, length) = loop {
@@ -219,10 +271,20 @@ async fn read_request(stream: &mut TcpStream) -> Option<(String, Value)> {
         bytes.extend_from_slice(&buffer[..read]);
     }
     let head = String::from_utf8_lossy(&bytes[..head_end]).into_owned();
-    let target = header(&head, "x-amz-target")?;
-    let operation = target.rsplit('.').next()?.to_owned();
-    let body = serde_json::from_slice(&bytes[head_end..head_end + length]).ok()?;
-    Some((operation, body))
+    let body = &bytes[head_end..head_end + length];
+    if let Some(target) = header(&head, "x-amz-target") {
+        let operation = target.rsplit('.').next()?.to_owned();
+        return Some((
+            Protocol::Json,
+            operation,
+            serde_json::from_slice(body).ok()?,
+        ));
+    }
+    let form: serde_json::Map<String, Value> = form_urlencoded::parse(body)
+        .map(|(key, value)| (key.into_owned(), Value::String(value.into_owned())))
+        .collect();
+    let operation = form.get("Action")?.as_str()?.to_owned();
+    Some((Protocol::Query, operation, Value::Object(form)))
 }
 
 fn header(head: &str, name: &str) -> Option<String> {

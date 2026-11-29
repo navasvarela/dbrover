@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 
 use dbrover_core::{
-    AzureTool, CloudProvider, CloudSignIn, ManagedService, PasswordCommand, ServerConfig, TlsMode,
-    has_placeholder,
+    AzureTool, CloudProvider, CloudSignIn, ManagedService, PasswordCommand, RedshiftSignIn,
+    ServerConfig, TlsMode, has_placeholder,
 };
 
 use super::{FormError, SshFields, parse_port, required};
@@ -341,6 +341,8 @@ pub struct CloudFields {
     pub profile: String,
     /// AWS: empty for the profile's.
     pub region: String,
+    /// AWS, on Redshift: how its credentials API is asked, kept as the file had it.
+    pub redshift: Option<RedshiftSignIn>,
     /// Google Cloud: empty for Application Default Credentials.
     pub credentials_file: String,
     /// Entra ID.
@@ -352,9 +354,14 @@ pub struct CloudFields {
 impl CloudFields {
     fn from_sign_in(sign_in: &CloudSignIn) -> Self {
         match sign_in {
-            CloudSignIn::Aws { profile, region } => Self {
+            CloudSignIn::Aws {
+                profile,
+                region,
+                redshift,
+            } => Self {
                 profile: profile.clone(),
                 region: region.clone(),
+                redshift: redshift.clone(),
                 ..Self::default()
             },
             CloudSignIn::Google { credentials_file } => Self {
@@ -378,6 +385,7 @@ impl CloudFields {
             CloudProvider::Aws => CloudSignIn::Aws {
                 profile: trimmed(&self.profile),
                 region: trimmed(&self.region),
+                redshift: self.redshift.clone(),
             },
             CloudProvider::Google => CloudSignIn::Google {
                 credentials_file: Some(self.credentials_file.trim())
@@ -607,6 +615,7 @@ mod tests {
                 CloudSignIn::Aws {
                     profile: "analytics".to_owned(),
                     region: "eu-west-1".to_owned(),
+                    redshift: None,
                 },
             ),
             (
@@ -635,6 +644,7 @@ mod tests {
                     credentials_file: "~/keys/reader.json".to_owned(),
                     tool: AzureTool::AzureDeveloperCli,
                     tenant: "contoso.onmicrosoft.com".to_owned(),
+                    redshift: None,
                 };
             });
             let config = fields.to_config().unwrap();

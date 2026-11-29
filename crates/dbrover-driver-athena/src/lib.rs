@@ -12,9 +12,10 @@ mod handoff;
 mod jobs;
 /// A stand-in Athena on the loopback address, which answers the SDK with exchanges from a
 /// file: how Athena is tested without an account (`docs/cloud-data.md`, C3), here and in the
-/// report tests of `dbrover-engine`.
+/// report tests of `dbrover-engine`. The server is `dbrover-cloud`'s, which Redshift's tests
+/// share (C7).
 #[cfg(any(test, feature = "stand-in"))]
-pub mod replay;
+pub use dbrover_cloud::replay;
 mod results;
 #[cfg(test)]
 mod tests;

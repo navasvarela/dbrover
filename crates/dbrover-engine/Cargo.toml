@@ -64,13 +64,16 @@ rustix.workspace = true
 aws-sdk-dynamodb.workspace = true
 # Reads back the sheets a report's workbook goes on to.
 calamine.workspace = true
-# Its stand-in token endpoint signs the cloud sign-in tests in without an account.
+# Its stand-in token endpoint signs the cloud sign-in tests in without an account, and its replay
+# server answers Redshift's credentials API (C7b).
 dbrover-cloud = { workspace = true, features = ["stand-in"] }
 # Its replay server answers a report's Athena source without an account (RS7f).
 dbrover-driver-athena = { workspace = true, features = ["stand-in"] }
 dbrover-language = { workspace = true, features = ["test-language"] }
 rusqlite.workspace = true
 tempfile.workspace = true
+# Creates the Redshift sign-in test's `IAM:` user on the PostgreSQL test server.
+tokio-postgres.workspace = true
 uuid.workspace = true
 
 [lints]

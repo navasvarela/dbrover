@@ -10,25 +10,23 @@ publish.workspace = true
 
 [features]
 # The replay server of the tests, on the loopback address, so other crates' tests can run a
-# report against a stand-in Athena without an account (RS7f). Its listener and its exchanges
-# need tokio's `net` and `io-util`, and serde_json.
-stand-in = ["dep:serde_json", "tokio/net", "tokio/io-util"]
+# report against a stand-in Athena without an account (RS7f). The server is dbrover-cloud's.
+stand-in = ["dbrover-cloud/stand-in"]
 
 [dependencies]
 async-trait.workspace = true
 aws-sdk-athena.workspace = true
 dbrover-cloud.workspace = true
 dbrover-core.workspace = true
-# The replay server's exchanges, with the `stand-in` feature and in the tests.
-serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# The replay server of the tests.
+dbrover-cloud = { workspace = true, features = ["stand-in"] }
 dbrover-core = { workspace = true, features = ["conformance"] }
 serde_json.workspace = true
-# The test server that replays Athena's exchanges listens on the loopback address.
-tokio = { workspace = true, features = ["net", "io-util", "macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

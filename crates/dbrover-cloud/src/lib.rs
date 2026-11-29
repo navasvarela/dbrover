@@ -15,6 +15,9 @@ pub mod google;
 mod http;
 mod program;
 pub mod rds;
+pub mod redshift;
+#[cfg(any(test, feature = "stand-in"))]
+pub mod replay;
 pub mod snowflake;
 pub mod storage;
 pub mod token;
