@@ -26,6 +26,7 @@ dbrover-driver-dynamodb.workspace = true
 dbrover-driver-elasticsearch.workspace = true
 dbrover-driver-mongodb.workspace = true
 dbrover-driver-redis.workspace = true
+dbrover-driver-redshift.workspace = true
 dbrover-driver-duckdb.workspace = true
 dbrover-driver-mysql.workspace = true
 dbrover-driver-postgres.workspace = true

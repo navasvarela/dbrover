@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::placeholder::{PlaceholderError, Setting, Variables, expand, expand_path};
 use crate::{
     CloudSignIn, CostGuard, DriverError, GoogleCloudSignIn, ObjectStorage, PasswordCommand,
+    RedshiftRoute, RedshiftSignIn,
 };
 
 /// Stable identity of a data source. Written once when the data source is created, so renaming
@@ -310,8 +311,24 @@ impl ConnectionConfig {
             // A personal access token, or a service principal's client secret; the CLIs'
             // sign-ins need none of DbRover's.
             Self::Databricks(config) => config.sign_in.uses_password(),
+            // Through the Data API, only the AWS sign-in is (C7f).
+            Self::Postgres(_) if self.redshift_data_api().is_some() => false,
             _ => self.driver().uses_password(),
         }
+    }
+
+    /// The Redshift sign-in of a data source whose statements go through the Redshift Data
+    /// API (C7f), rather than PostgreSQL's protocol to its host.
+    pub fn redshift_data_api(&self) -> Option<RedshiftSignIn> {
+        let Self::Postgres(config) = self else {
+            return None;
+        };
+        let server = &config.server;
+        server
+            .cloud_sign_in
+            .as_ref()?
+            .redshift(DriverKind::Postgres, &server.host)
+            .filter(|redshift| redshift.through == RedshiftRoute::DataApi)
     }
 
     /// The program run for the password on every connection, where the data source has one:

@@ -1,0 +1,18 @@
+{
+  "exchanges": [
+    {
+      "operation": "ExecuteStatement",
+      "request": { "Sql": "SELECT * FROM nowhere", "ClientToken": "*" },
+      "response": { "Id": "d9b6c0a4-0003", "SessionId": "5a1e2b3c-session" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0003" },
+      "response": {
+        "Id": "d9b6c0a4-0003",
+        "Status": "FAILED",
+        "Error": "ERROR: relation \"nowhere\" does not exist"
+      }
+    }
+  ]
+}

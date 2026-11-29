@@ -947,6 +947,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-redshiftdata"
+version = "1.126.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2fb39edc5aabfbd6548edb53720ebd2d07ea1dfcb1e934a890176c7c297d616"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "bytes",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-redshiftserverless"
 version = "1.129.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2723,6 +2748,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbrover-driver-redshift"
+version = "0.41.0"
+dependencies = [
+ "async-trait",
+ "aws-sdk-redshiftdata",
+ "dbrover-cloud",
+ "dbrover-core",
+ "dbrover-driver-postgres",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres",
+ "uuid",
+]
+
+[[package]]
 name = "dbrover-driver-snowflake"
 version = "0.41.0"
 dependencies = [
@@ -2822,6 +2863,7 @@ dependencies = [
  "dbrover-driver-mysql",
  "dbrover-driver-postgres",
  "dbrover-driver-redis",
+ "dbrover-driver-redshift",
  "dbrover-driver-snowflake",
  "dbrover-driver-sqlite",
  "dbrover-driver-sqlserver",

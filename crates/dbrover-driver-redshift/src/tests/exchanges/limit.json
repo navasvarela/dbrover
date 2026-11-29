@@ -1,0 +1,54 @@
+{
+  "exchanges": [
+    {
+      "operation": "ExecuteStatement",
+      "request": {
+        "Sql": "SET statement_timeout = 1000",
+        "WorkgroupName": "default-workgroup",
+        "Database": "dev",
+        "SessionKeepAliveSeconds": 3600,
+        "ClientToken": "*"
+      },
+      "response": { "Id": "d9b6c0a4-0005", "SessionId": "6b2f3c4d-session" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0005" },
+      "response": { "Id": "d9b6c0a4-0005", "Status": "FINISHED", "HasResultSet": false, "ResultRows": -1 }
+    },
+    {
+      "operation": "ExecuteStatement",
+      "request": { "Sql": "SELECT count(*) FROM sales.events", "SessionId": "6b2f3c4d-session" },
+      "response": { "Id": "d9b6c0a4-0006", "SessionId": "6b2f3c4d-session" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0006" },
+      "response": { "Id": "d9b6c0a4-0006", "Status": "STARTED" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0006" },
+      "response": { "Id": "d9b6c0a4-0006", "Status": "STARTED" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0006" },
+      "response": { "Id": "d9b6c0a4-0006", "Status": "STARTED" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0006" },
+      "response": { "Id": "d9b6c0a4-0006", "Status": "STARTED" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0006" },
+      "response": {
+        "Id": "d9b6c0a4-0006",
+        "Status": "ABORTED",
+        "Error": "Query (1206) cancelled on user's request"
+      }
+    }
+  ]
+}

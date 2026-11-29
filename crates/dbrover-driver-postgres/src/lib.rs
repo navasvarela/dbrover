@@ -5,12 +5,12 @@
 mod activity;
 mod catalog;
 mod execution;
-mod redshift;
+pub mod redshift;
 mod roles;
 mod schema;
 mod search;
 mod table;
-mod time_limit;
+pub mod time_limit;
 mod tls;
 
 use std::collections::HashMap;
@@ -1195,7 +1195,7 @@ mod tests {
     }
 
     /// Redshift's system views, made from `information_schema` (C1d, C7c).
-    const REDSHIFT_STAND_IN: &str = include_str!("redshift/stand_in.sql");
+    const REDSHIFT_STAND_IN: &str = redshift::STAND_IN_SQL;
 
     /// Redshift's tree, on PostgreSQL with [`REDSHIFT_STAND_IN`] first on the search path, as
     /// Redshift's own views are in `pg_catalog`. Walked as the conformance walk does, without

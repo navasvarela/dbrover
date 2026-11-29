@@ -27,6 +27,7 @@ dbrover-driver-dynamodb = { path = "crates/dbrover-driver-dynamodb" }
 dbrover-driver-elasticsearch = { path = "crates/dbrover-driver-elasticsearch" }
 dbrover-driver-postgres = { path = "crates/dbrover-driver-postgres" }
 dbrover-driver-redis = { path = "crates/dbrover-driver-redis" }
+dbrover-driver-redshift = { path = "crates/dbrover-driver-redshift" }
 dbrover-driver-sqlite = { path = "crates/dbrover-driver-sqlite" }
 dbrover-driver-sqlserver = { path = "crates/dbrover-driver-sqlserver" }
 dbrover-driver-snowflake = { path = "crates/dbrover-driver-snowflake" }
@@ -79,6 +80,8 @@ aws-sdk-athena = { version = "~1.127.0", default-features = false, features = ["
 # with the Athena crate above, so all build on the same smithy runtime.
 aws-sdk-redshift = { version = "~1.128.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
 aws-sdk-redshiftserverless = { version = "~1.129.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+# The Redshift Data API (C7f), released with the crates above.
+aws-sdk-redshiftdata = { version = "~1.126.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
 aws-smithy-http-client = { version = "~1.5.2", default-features = false, features = ["rustls-ring"] }
 # Decodes the salts and hashes of hashed known_hosts entries, as russh does.
 data-encoding = "2.11.1"

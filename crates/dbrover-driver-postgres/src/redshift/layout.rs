@@ -9,9 +9,7 @@
 
 use std::collections::HashMap;
 
-use tokio_postgres::{Client, Row};
-
-use super::{is_true, query, text};
+use super::{CatalogQueries, is_true, optional_text, query, text};
 use dbrover_core::DriverError;
 
 /// What `SVV_TABLE_INFO` doesn't list, said where a table's size would be.
@@ -83,10 +81,9 @@ impl ColumnLayout {
     }
 }
 
-fn optional_text(row: &Row, column: usize) -> Result<Option<String>, DriverError> {
-    row.try_get::<_, Option<String>>(column)
-        .map(|text| text.filter(|text| !text.trim().is_empty()))
-        .map_err(crate::connection_error)
+/// A column that may be `NULL` or blank, as Redshift leaves an unset encoding or comment.
+fn set_text(row: &[Option<String>], column: usize) -> Option<String> {
+    optional_text(row, column).filter(|text| !text.trim().is_empty())
 }
 
 fn sort_number(text: &str) -> SortPlace {
@@ -96,7 +93,7 @@ fn sort_number(text: &str) -> SortPlace {
 /// The columns of a table or view, as `SVV_REDSHIFT_COLUMNS` has them; empty for an external
 /// table's, which it doesn't hold.
 pub(super) async fn columns(
-    client: &Client,
+    client: &dyn CatalogQueries,
     database: &str,
     schema: &str,
     relation: &str,
@@ -106,20 +103,20 @@ pub(super) async fn columns(
                FROM svv_redshift_columns \
                WHERE database_name = $1 AND schema_name = $2 AND table_name = $3 \
                ORDER BY ordinal_position";
-    query(client, sql, &[&database, &schema, &relation])
+    query(client, sql, &[database, schema, relation])
         .await?
         .iter()
         .map(|row| {
-            let encoding = optional_text(row, 3)?
-                .filter(|encoding| !matches!(encoding.as_str(), "none" | "raw"));
+            let encoding =
+                set_text(row, 3).filter(|encoding| !matches!(encoding.as_str(), "none" | "raw"));
             Ok(ColumnLayout {
                 name: text(row, 0)?,
                 data_type: text(row, 1)?,
                 nullable: text(row, 2)? != "NO",
                 encoding,
-                distribution_key: is_true(&optional_text(row, 4)?.unwrap_or_default()),
-                sort_key: sort_number(&optional_text(row, 5)?.unwrap_or_default()),
-                comment: optional_text(row, 6)?,
+                distribution_key: is_true(&set_text(row, 4).unwrap_or_default()),
+                sort_key: sort_number(&set_text(row, 5).unwrap_or_default()),
+                comment: set_text(row, 6),
             })
         })
         .collect()
@@ -183,7 +180,7 @@ impl TableLayout {
 /// Every table of a schema's layout, by its name: the keys from `SVV_REDSHIFT_COLUMNS`, the
 /// rest from `SVV_TABLE_INFO` where `reach` says it holds them.
 pub(super) async fn tables(
-    client: &Client,
+    client: &dyn CatalogQueries,
     database: &str,
     schema: &str,
     reach: InfoReach,
@@ -194,7 +191,7 @@ pub(super) async fn tables(
                 WHERE database_name = $1 AND schema_name = $2 AND (distkey OR sortkey <> 0) \
                 ORDER BY table_name, ordinal_position";
     let mut sorted: HashMap<String, Vec<(u32, String)>> = HashMap::new();
-    for row in query(client, keys, &[&database, &schema]).await? {
+    for row in query(client, keys, &[database, schema]).await? {
         let (table, column) = (text(&row, 0)?, text(&row, 1)?);
         let layout = layouts.entry(table.clone()).or_default();
         if is_true(&text(&row, 2)?) {
@@ -221,21 +218,21 @@ pub(super) async fn tables(
 
 /// The schema's rows of `SVV_TABLE_INFO`, which a user who may not read it gets none of.
 async fn table_info(
-    client: &Client,
+    client: &dyn CatalogQueries,
     schema: &str,
 ) -> Result<Vec<(String, TableInfo)>, DriverError> {
     let sql = "SELECT \"table\"::text, diststyle::text, size::text, tbl_rows::text \
                FROM svv_table_info WHERE \"schema\" = $1";
-    query(client, sql, &[&schema])
+    query(client, sql, &[schema])
         .await?
         .iter()
         .map(|row| {
             Ok((
                 text(row, 0)?,
                 TableInfo {
-                    diststyle: optional_text(row, 1)?.unwrap_or_else(|| "AUTO".to_owned()),
-                    size: optional_text(row, 2)?.unwrap_or_else(|| "0".to_owned()),
-                    rows: optional_text(row, 3)?.unwrap_or_else(|| "0".to_owned()),
+                    diststyle: set_text(row, 1).unwrap_or_else(|| "AUTO".to_owned()),
+                    size: set_text(row, 2).unwrap_or_else(|| "0".to_owned()),
+                    rows: set_text(row, 3).unwrap_or_else(|| "0".to_owned()),
                 },
             ))
         })

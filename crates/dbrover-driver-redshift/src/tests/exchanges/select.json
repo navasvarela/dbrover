@@ -1,0 +1,103 @@
+{
+  "exchanges": [
+    {
+      "operation": "ExecuteStatement",
+      "request": {
+        "Sql": "SELECT id, note FROM sales.orders",
+        "ClusterIdentifier": "examplecluster",
+        "Database": "dev",
+        "SessionKeepAliveSeconds": 3600,
+        "ClientToken": "*"
+      },
+      "response": {
+        "Id": "d9b6c0a4-0001",
+        "SessionId": "5a1e2b3c-session",
+        "ClusterIdentifier": "examplecluster",
+        "Database": "dev",
+        "CreatedAt": 1795950000
+      }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0001" },
+      "response": { "Id": "d9b6c0a4-0001", "Status": "STARTED", "SessionId": "5a1e2b3c-session" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0001" },
+      "response": {
+        "Id": "d9b6c0a4-0001",
+        "Status": "FINISHED",
+        "HasResultSet": true,
+        "ResultRows": 5,
+        "ResultSize": 97,
+        "Duration": 41200000,
+        "RedshiftQueryId": 1201
+      }
+    },
+    {
+      "operation": "GetStatementResult",
+      "request": { "Id": "d9b6c0a4-0001" },
+      "response": {
+        "ColumnMetadata": [
+          { "name": "id", "typeName": "int4", "nullable": 0 },
+          { "name": "note", "typeName": "varchar", "nullable": 1 }
+        ],
+        "Records": [
+          [{ "longValue": 1 }, { "stringValue": "first" }],
+          [{ "longValue": 2 }, { "isNull": true }]
+        ],
+        "TotalNumRows": 5,
+        "NextToken": "page-2"
+      }
+    },
+    {
+      "operation": "GetStatementResult",
+      "request": { "Id": "d9b6c0a4-0001", "NextToken": "page-2" },
+      "response": {
+        "ColumnMetadata": [
+          { "name": "id", "typeName": "int4", "nullable": 0 },
+          { "name": "note", "typeName": "varchar", "nullable": 1 }
+        ],
+        "Records": [
+          [{ "longValue": 3 }, { "stringValue": "" }],
+          [{ "longValue": 4 }, { "stringValue": "fourth" }]
+        ],
+        "TotalNumRows": 5,
+        "NextToken": "page-3"
+      }
+    },
+    {
+      "operation": "GetStatementResult",
+      "request": { "Id": "d9b6c0a4-0001", "NextToken": "page-3" },
+      "response": {
+        "ColumnMetadata": [
+          { "name": "id", "typeName": "int4", "nullable": 0 },
+          { "name": "note", "typeName": "varchar", "nullable": 1 }
+        ],
+        "Records": [[{ "longValue": 5 }, { "stringValue": "last" }]],
+        "TotalNumRows": 5
+      }
+    },
+    {
+      "operation": "ExecuteStatement",
+      "request": {
+        "Sql": "DELETE FROM sales.orders WHERE id > 3",
+        "SessionId": "5a1e2b3c-session",
+        "SessionKeepAliveSeconds": 3600,
+        "ClientToken": "*"
+      },
+      "response": { "Id": "d9b6c0a4-0002", "SessionId": "5a1e2b3c-session" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0002" },
+      "response": {
+        "Id": "d9b6c0a4-0002",
+        "Status": "FINISHED",
+        "HasResultSet": false,
+        "ResultRows": 2
+      }
+    }
+  ]
+}

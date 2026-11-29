@@ -9,9 +9,8 @@
 use std::collections::HashSet;
 
 use dbrover_core::{CatalogNode, CatalogPath, DriverError, NodeKind, Quoting};
-use tokio_postgres::Client;
 
-use super::{is_true, node, query, text};
+use super::{CatalogQueries, is_true, node, optional_text, query, text};
 
 /// `SVV_REDSHIFT_FUNCTIONS.function_type` of a procedure; functions are `REGULAR FUNCTION` or
 /// `AGGREGATE FUNCTION`.
@@ -19,12 +18,12 @@ const PROCEDURE_TYPE: &str = "STORED PROCEDURE";
 
 /// The names of a schema's materialized views, to leave out of its views.
 pub(super) async fn materialized_view_names(
-    client: &Client,
+    client: &dyn CatalogQueries,
     database: &str,
     schema: &str,
 ) -> Result<HashSet<String>, DriverError> {
     let sql = "SELECT name::text FROM svv_mv_info WHERE database_name = $1 AND schema_name = $2";
-    query(client, sql, &[&database, &schema])
+    query(client, sql, &[database, schema])
         .await?
         .iter()
         .map(|row| text(row, 0))
@@ -34,7 +33,7 @@ pub(super) async fn materialized_view_names(
 /// The connected database's materialized views, by schema and name, to tell them from views
 /// where `svv_all_tables` lists both.
 pub(super) async fn connected_materialized_views(
-    client: &Client,
+    client: &dyn CatalogQueries,
 ) -> Result<HashSet<(String, String)>, DriverError> {
     let sql = "SELECT schema_name::text, name::text FROM svv_mv_info \
                WHERE database_name = current_database()";
@@ -48,14 +47,14 @@ pub(super) async fn connected_materialized_views(
 /// A schema's materialized views, marked stale where `SVV_MV_INFO` says so. Only the connected
 /// database's have a definition: `SHOW VIEW` reads nowhere else.
 pub(super) async fn materialized_views(
-    client: &Client,
+    client: &dyn CatalogQueries,
     path: &CatalogPath,
     database: &str,
     schema: &str,
 ) -> Result<Vec<CatalogNode>, DriverError> {
     let sql = "SELECT name::text, is_stale::text, (database_name = current_database())::text \
                FROM svv_mv_info WHERE database_name = $1 AND schema_name = $2 ORDER BY 1";
-    query(client, sql, &[&database, &schema])
+    query(client, sql, &[database, schema])
         .await?
         .iter()
         .map(|row| {
@@ -72,7 +71,7 @@ pub(super) async fn materialized_views(
 /// A schema's functions, or its procedures. A procedure of the connected database has a
 /// definition, `SHOW PROCEDURE`'s; Redshift shows no function's.
 pub(super) async fn routines(
-    client: &Client,
+    client: &dyn CatalogQueries,
     path: &CatalogPath,
     database: &str,
     schema: &str,
@@ -89,12 +88,12 @@ pub(super) async fn routines(
          WHERE database_name = $1 AND schema_name = $2 AND function_type {wanted} \
          '{PROCEDURE_TYPE}' ORDER BY 1, 2"
     );
-    query(client, &sql, &[&database, &schema])
+    query(client, &sql, &[database, schema])
         .await?
         .iter()
         .map(|row| {
-            let arguments: Option<String> = row.try_get(1).map_err(crate::connection_error)?;
-            let result: Option<String> = row.try_get(2).map_err(crate::connection_error)?;
+            let arguments = optional_text(row, 1);
+            let result = optional_text(row, 2);
             let name = routine_name(&text(row, 0)?, arguments.as_deref().unwrap_or(""));
             let is_procedure = kind == NodeKind::Procedure;
             Ok(CatalogNode {

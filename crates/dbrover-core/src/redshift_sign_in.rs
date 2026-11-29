@@ -25,6 +25,22 @@ pub struct RedshiftSignIn {
     pub endpoint: String,
     /// Made-up keys for a test server, which takes any; written only then.
     pub credentials: AwsSignInKind,
+    /// How statements reach Redshift (C7f).
+    pub through: RedshiftRoute,
+}
+
+/// How a Redshift data source's statements reach it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RedshiftRoute {
+    /// PostgreSQL's protocol, to the host and port, signed in with the user and password
+    /// Redshift's credentials API hands out.
+    #[default]
+    Network,
+    /// The Redshift Data API, over AWS's HTTPS with the AWS sign-in alone: for a cluster in a
+    /// private network that only a tunnel would reach otherwise. Its host and port are unused
+    /// but to read the cluster or workgroup from.
+    DataApi,
 }
 
 /// What Redshift's credentials API is asked about.
@@ -128,6 +144,7 @@ impl RedshiftSignIn {
             user: self.user.clone(),
             endpoint: text(&self.endpoint, Setting::Endpoint)?,
             credentials: self.credentials,
+            through: self.through,
         })
     }
 }
@@ -218,6 +235,8 @@ struct RedshiftSettings {
     endpoint: String,
     #[serde(default, skip_serializing_if = "AwsSignInKind::is_profile")]
     credentials: AwsSignInKind,
+    #[serde(default, skip_serializing_if = "is_default")]
+    connect_through: RedshiftRoute,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -254,6 +273,7 @@ impl TryFrom<RedshiftSettings> for RedshiftSignIn {
             user,
             endpoint: settings.endpoint,
             credentials: settings.credentials,
+            through: settings.connect_through,
         })
     }
 }
@@ -279,6 +299,7 @@ impl From<RedshiftSignIn> for RedshiftSettings {
             groups,
             endpoint: sign_in.endpoint,
             credentials: sign_in.credentials,
+            connect_through: sign_in.through,
         }
     }
 }
@@ -325,6 +346,13 @@ mod tests {
                     ..RedshiftSignIn::default()
                 },
                 r#"redshift = { endpoint = "http://127.0.0.1:4566", credentials = "local-emulator" }"#,
+            ),
+            (
+                RedshiftSignIn {
+                    through: RedshiftRoute::DataApi,
+                    ..RedshiftSignIn::default()
+                },
+                r#"redshift = { connect_through = "data-api" }"#,
             ),
         ] {
             let holder = Holder { redshift: sign_in };

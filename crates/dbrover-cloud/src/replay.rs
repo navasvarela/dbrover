@@ -93,11 +93,16 @@ impl Exchange {
     }
 }
 
+/// What an exchange's request says for a value it expects but can't know, such as a token the
+/// client makes up for each request: any value, as long as there is one.
+const ANY_VALUE: &str = "*";
+
 /// Whether `actual` holds everything `expected` says: each key of an object, recursively, and
-/// anything else as it is. `null` expects nothing.
+/// anything else as it is. `null` expects nothing, and [`ANY_VALUE`] anything.
 fn contains(actual: &Value, expected: &Value) -> bool {
     match expected {
         Value::Null => true,
+        Value::String(any) if any == ANY_VALUE => true,
         Value::Object(fields) => fields
             .iter()
             .all(|(key, value)| actual.get(key).is_some_and(|found| contains(found, value))),
@@ -221,6 +226,46 @@ impl Replay {
     }
 }
 
+/// What a stand-in that works out its answers gives for a JSON request's operation and body:
+/// the status and the JSON body to answer with.
+pub type Answerer =
+    Arc<dyn Fn(String, Value) -> Pin<Box<dyn Future<Output = (u16, Value)> + Send>> + Send + Sync>;
+
+/// Starts a server that answers AWS's JSON requests with what `answer` gives, rather than from
+/// a file: a stand-in that runs what it is asked, as C7f's Data API on PostgreSQL does.
+/// Answers its address, `http://127.0.0.1:<port>`.
+pub async fn answer_with(answer: Answerer) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let endpoint = format!("http://{}", listener.local_addr().expect("its address"));
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let answer = Arc::clone(&answer);
+            tokio::spawn(async move {
+                while let Some((_, operation, body)) = read_request(&mut stream).await {
+                    let (status, response) = answer(operation, body).await;
+                    if write_answer(&mut stream, status, &Body::Json(response))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    endpoint
+}
+
+async fn write_answer(stream: &mut TcpStream, status: u16, body: &Body) -> std::io::Result<()> {
+    let text = body.text();
+    let answer = format!(
+        "HTTP/1.1 {status} Replayed\r\ncontent-type: {}\r\ncontent-length: {}\r\n\r\n{text}",
+        body.content_type(),
+        text.len()
+    );
+    stream.write_all(answer.as_bytes()).await
+}
+
 /// Answers the requests of one connection, which the SDK keeps open between them.
 async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, hook: Option<Hook>) {
     while let Some((protocol, operation, body)) = read_request(&mut stream).await {
@@ -231,14 +276,7 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, hook: Option<Hoo
             .lock()
             .expect("the replay's state")
             .answer(protocol, &operation, &body);
-        let text = response.text();
-        let answer = format!(
-            "HTTP/1.1 {status} Replayed\r\ncontent-type: {}\r\n\
-             content-length: {}\r\n\r\n{text}",
-            response.content_type(),
-            text.len()
-        );
-        if stream.write_all(answer.as_bytes()).await.is_err() {
+        if write_answer(&mut stream, status, &response).await.is_err() {
             return;
         }
     }

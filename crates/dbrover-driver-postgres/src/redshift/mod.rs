@@ -16,6 +16,14 @@
 mod layout;
 mod objects;
 
+/// Views with the names and columns of the Redshift system views this module reads, made from
+/// `information_schema` on PostgreSQL, and a schema to find in them: Redshift's catalog for
+/// tests, here and in the Redshift Data API driver's (C7f). Run it, then put
+/// `dbrover_redshift_stand_in` first on the search path, as Redshift's own views are in
+/// `pg_catalog`.
+#[cfg(any(test, feature = "stand-in"))]
+pub const STAND_IN_SQL: &str = include_str!("stand_in.sql");
+
 #[cfg(test)]
 pub(crate) use layout::NO_TABLE_INFO;
 
@@ -25,9 +33,10 @@ use dbrover_core::{
 };
 use std::collections::HashMap;
 
+use async_trait::async_trait;
 use layout::InfoReach;
-use tokio_postgres::types::{ToSql, Type};
-use tokio_postgres::{Client, Row, SimpleQueryMessage};
+use tokio_postgres::types::Type;
+use tokio_postgres::{Client, SimpleQueryMessage};
 
 use crate::connection_error;
 
@@ -144,8 +153,8 @@ fn is_system_schema(name: &str) -> bool {
         || name.starts_with("pg_temp_")
 }
 
-pub(crate) async fn children(
-    client: &Client,
+pub async fn children(
+    client: &dyn CatalogQueries,
     path: &CatalogPath,
 ) -> Result<Vec<CatalogNode>, DriverError> {
     let level = Level::of(path).ok_or_else(|| DriverError::InvalidPath(path.clone()))?;
@@ -200,25 +209,88 @@ fn node(parent: &CatalogPath, kind: NodeKind, name: String) -> CatalogNode {
     }
 }
 
-/// Runs a catalog query whose parameters are all text, as an unnamed statement (see
-/// `catalog::query`).
+/// A row of a catalog query, each of its columns cast to text.
+pub type TextRow = Vec<Option<String>>;
+
+/// What runs Redshift's catalog queries: a PostgreSQL connection, or the Redshift Data API
+/// (C7f), which both send the same queries.
+#[async_trait]
+pub trait CatalogQueries: Send + Sync {
+    /// The rows of `sql`, whose `$1`, `$2`… are `params`, each sent as text.
+    ///
+    /// # Errors
+    ///
+    /// [`DriverError::Connection`] if the query fails.
+    async fn text_rows(&self, sql: &str, params: &[&str]) -> Result<Vec<TextRow>, DriverError>;
+}
+
+/// On a PostgreSQL connection: a query with parameters as an unnamed statement whose
+/// parameters are all text (see `catalog::query`), and one without, such as `SHOW TABLE`, over
+/// the simple protocol, which Redshift's `SHOW` statements answer.
+#[async_trait]
+impl CatalogQueries for Client {
+    async fn text_rows(&self, sql: &str, params: &[&str]) -> Result<Vec<TextRow>, DriverError> {
+        if params.is_empty() {
+            let messages = self.simple_query(sql).await.map_err(connection_error)?;
+            return Ok(messages
+                .iter()
+                .filter_map(|message| match message {
+                    SimpleQueryMessage::Row(row) => Some(
+                        (0..row.len())
+                            .map(|column| row.get(column).map(str::to_owned))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect());
+        }
+        let typed: Vec<_> = params
+            .iter()
+            .map(|param| {
+                (
+                    param as &(dyn tokio_postgres::types::ToSql + Sync),
+                    Type::TEXT,
+                )
+            })
+            .collect();
+        let rows = self
+            .query_typed(sql, &typed)
+            .await
+            .map_err(connection_error)?;
+        rows.iter()
+            .map(|row| {
+                (0..row.len())
+                    .map(|column| row.try_get::<_, Option<String>>(column))
+                    .collect::<Result<TextRow, _>>()
+                    .map_err(connection_error)
+            })
+            .collect()
+    }
+}
+
 async fn query(
-    client: &Client,
+    client: &dyn CatalogQueries,
     sql: &str,
-    params: &[&(dyn ToSql + Sync)],
-) -> Result<Vec<Row>, DriverError> {
-    let typed: Vec<_> = params.iter().map(|param| (*param, Type::TEXT)).collect();
-    client
-        .query_typed(sql, &typed)
-        .await
-        .map_err(connection_error)
+    params: &[&str],
+) -> Result<Vec<TextRow>, DriverError> {
+    client.text_rows(sql, params).await
 }
 
-fn text(row: &Row, column: usize) -> Result<String, DriverError> {
-    row.try_get(column).map_err(connection_error)
+/// A column the query never answers `NULL` in.
+fn text(row: &[Option<String>], column: usize) -> Result<String, DriverError> {
+    optional_text(row, column).ok_or_else(|| {
+        DriverError::Connection(format!("a catalog row's column {column} was NULL").into())
+    })
 }
 
-async fn databases(client: &Client, path: &CatalogPath) -> Result<Vec<CatalogNode>, DriverError> {
+fn optional_text(row: &[Option<String>], column: usize) -> Option<String> {
+    row.get(column).cloned().flatten()
+}
+
+async fn databases(
+    client: &dyn CatalogQueries,
+    path: &CatalogPath,
+) -> Result<Vec<CatalogNode>, DriverError> {
     let sql = "SELECT database_name::text FROM svv_redshift_databases ORDER BY 1";
     query(client, sql, &[])
         .await?
@@ -233,13 +305,13 @@ async fn databases(client: &Client, path: &CatalogPath) -> Result<Vec<CatalogNod
 }
 
 async fn schemas(
-    client: &Client,
+    client: &dyn CatalogQueries,
     path: &CatalogPath,
     database: &str,
 ) -> Result<Vec<CatalogNode>, DriverError> {
     let sql = "SELECT schema_name::text FROM svv_all_schemas \
                WHERE database_name = $1 ORDER BY 1";
-    query(client, sql, &[&database])
+    query(client, sql, &[database])
         .await?
         .iter()
         .map(|row| {
@@ -256,7 +328,7 @@ async fn schemas(
 /// A schema's tables or views. Only the connected database's have a definition: `SHOW TABLE`
 /// and `SHOW VIEW` read nowhere else.
 async fn relations(
-    client: &Client,
+    client: &dyn CatalogQueries,
     path: &CatalogPath,
     database: &str,
     schema: &str,
@@ -270,7 +342,7 @@ async fn relations(
          WHERE database_name = $1 AND schema_name = $2 AND table_type {wanted} '{VIEW_TYPE}' \
          ORDER BY 1"
     );
-    let mut rows = query(client, &sql, &[&database, &schema]).await?;
+    let mut rows = query(client, &sql, &[database, schema]).await?;
     if kind == NodeKind::View {
         let materialized = objects::materialized_view_names(client, database, schema).await?;
         rows.retain(|row| text(row, 0).is_ok_and(|name| !materialized.contains(&name)));
@@ -325,7 +397,7 @@ fn is_true(text: &str) -> bool {
 /// A table's or view's columns, as Redshift describes them; an external table's, which
 /// `SVV_REDSHIFT_COLUMNS` doesn't hold, from `svv_all_columns`.
 async fn columns(
-    client: &Client,
+    client: &dyn CatalogQueries,
     path: &CatalogPath,
     database: &str,
     schema: &str,
@@ -345,7 +417,7 @@ async fn columns(
                FROM svv_all_columns \
                WHERE database_name = $1 AND schema_name = $2 AND table_name = $3 \
                ORDER BY ordinal_position";
-    query(client, sql, &[&database, &schema, &relation])
+    query(client, sql, &[database, schema, relation])
         .await?
         .iter()
         .map(|row| {
@@ -365,8 +437,8 @@ async fn columns(
 
 /// The connected database's tables, views and materialized views whose names contain the
 /// search's text, by name.
-pub(crate) async fn search(
-    client: &Client,
+pub async fn search(
+    client: &dyn CatalogQueries,
     search: &CatalogSearch,
 ) -> Result<CatalogMatches, DriverError> {
     // A number DbRover chose, written into the SQL rather than sent as a parameter.
@@ -378,7 +450,7 @@ pub(crate) async fn search(
          ORDER BY table_name, schema_name LIMIT {read}"
     );
     let pattern = like_contains(&search.text);
-    let rows = query(client, &sql, &[&pattern]).await?;
+    let rows = query(client, &sql, &[pattern.as_str()]).await?;
     let materialized = objects::connected_materialized_views(client).await?;
     let nodes = rows
         .iter()
@@ -435,20 +507,16 @@ pub(crate) fn definition_statement(path: &CatalogPath) -> Option<String> {
     }
 }
 
-pub(crate) async fn definition(client: &Client, path: &CatalogPath) -> Result<String, DriverError> {
+pub async fn definition(
+    client: &dyn CatalogQueries,
+    path: &CatalogPath,
+) -> Result<String, DriverError> {
     let statement =
         definition_statement(path).ok_or_else(|| DriverError::InvalidPath(path.clone()))?;
-    let messages = client
-        .simple_query(&statement)
-        .await
-        .map_err(connection_error)?;
-    messages
-        .iter()
-        .find_map(|message| match message {
-            SimpleQueryMessage::Row(row) => row.get(0),
-            _ => None,
-        })
-        .map(str::to_owned)
+    query(client, &statement, &[])
+        .await?
+        .into_iter()
+        .find_map(|row| row.into_iter().next().flatten())
         .ok_or_else(|| DriverError::InvalidPath(path.clone()))
 }
 

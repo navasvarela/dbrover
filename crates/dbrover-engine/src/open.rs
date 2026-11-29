@@ -151,6 +151,7 @@ pub(crate) async fn reach(
     let config = data_source.config.resolve(&ProcessEnvironment)?;
     let ssh = config
         .server()
+        .filter(|_| config.redshift_data_api().is_none())
         .and_then(|server| Some((server, server.ssh.as_ref()?)));
     let tunnel = match ssh {
         Some((server, ssh)) => Some(
@@ -384,6 +385,11 @@ async fn connect(
     route: Route,
 ) -> Result<Box<dyn Connection>, DriverError> {
     Ok(match config {
+        // A Redshift data source going through the Data API reaches AWS's HTTPS directly, so no
+        // tunnel is opened for it (C7f).
+        ConnectionConfig::Postgres(postgres) if config.redshift_data_api().is_some() => {
+            Box::new(dbrover_driver_redshift::connect(postgres).await?)
+        }
         ConnectionConfig::Postgres(config) => {
             Box::new(dbrover_driver_postgres::connect(config, password, route).await?)
         }

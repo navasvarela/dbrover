@@ -20,8 +20,9 @@ const LONGEST_MILLISECONDS: u64 = i32::MAX as u64;
 /// What PostgreSQL's message for a statement past `statement_timeout` says.
 const POSTGRES_TIMEOUT: &str = "statement timeout";
 
-/// `SET statement_timeout = <milliseconds>`, as both servers take it.
-pub(crate) fn set_statement(limit: TimeLimit) -> String {
+/// `SET statement_timeout = <milliseconds>`, as both servers take it, and the Redshift Data
+/// API's sessions (C7f).
+pub fn set_statement(limit: TimeLimit) -> String {
     let milliseconds = (u64::from(limit.seconds()) * 1000).min(LONGEST_MILLISECONDS);
     format!("SET statement_timeout = {milliseconds}")
 }
@@ -34,16 +35,28 @@ pub(crate) struct ServerLimit {
     pub(crate) server: &'static str,
 }
 
-/// A statement the server stopped at the data source's time limit.
+/// A statement the server stopped at the data source's time limit, saying so, on either of
+/// Redshift's paths.
 #[derive(Debug, thiserror::Error)]
 #[error(
     "{message}: {server} stopped it after {limit}, this data source's limit. Raise Stop \
      statements after in the data source's settings to let it run longer."
 )]
-pub(crate) struct StoppedAtLimit {
+pub struct StoppedAtLimit {
     message: String,
     server: &'static str,
     limit: TimeLimit,
+}
+
+impl StoppedAtLimit {
+    /// The server's `message` for a statement `server` stopped at `limit`.
+    pub fn new(message: impl Into<String>, server: &'static str, limit: TimeLimit) -> Self {
+        Self {
+            message: message.into(),
+            server,
+            limit,
+        }
+    }
 }
 
 /// One statement's run under a connection's limit.
@@ -70,11 +83,8 @@ impl Watch {
         }
         let message = db_error.message();
         let past_the_limit = self.started.elapsed() >= limit.limit.duration();
-        (message.contains(POSTGRES_TIMEOUT) || past_the_limit).then(|| StoppedAtLimit {
-            message: message.to_owned(),
-            server: limit.server,
-            limit: limit.limit,
-        })
+        (message.contains(POSTGRES_TIMEOUT) || past_the_limit)
+            .then(|| StoppedAtLimit::new(message, limit.server, limit.limit))
     }
 }
 
@@ -95,11 +105,11 @@ mod tests {
 
     #[test]
     fn a_stopped_statement_says_which_limit_stopped_it() {
-        let stopped = StoppedAtLimit {
-            message: "Query (150) cancelled on user's request".to_owned(),
-            server: "Redshift",
-            limit: TimeLimit::from_seconds(600).unwrap(),
-        };
+        let stopped = StoppedAtLimit::new(
+            "Query (150) cancelled on user's request",
+            "Redshift",
+            TimeLimit::from_seconds(600).unwrap(),
+        );
         assert_eq!(
             stopped.to_string(),
             "Query (150) cancelled on user's request: Redshift stopped it after 10 min, this \

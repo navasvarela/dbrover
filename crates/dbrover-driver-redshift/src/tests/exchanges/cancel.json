@@ -1,0 +1,29 @@
+{
+  "exchanges": [
+    {
+      "operation": "ExecuteStatement",
+      "request": { "Sql": "SELECT count(*) FROM sales.events", "ClientToken": "*" },
+      "response": { "Id": "d9b6c0a4-0004", "SessionId": "5a1e2b3c-session" }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0004" },
+      "response": { "Id": "d9b6c0a4-0004", "Status": "STARTED" },
+      "repeat": true
+    },
+    {
+      "operation": "CancelStatement",
+      "request": { "Id": "d9b6c0a4-0004" },
+      "response": { "Status": true }
+    },
+    {
+      "operation": "DescribeStatement",
+      "request": { "Id": "d9b6c0a4-0004" },
+      "response": {
+        "Id": "d9b6c0a4-0004",
+        "Status": "ABORTED",
+        "Error": "Query (1204) cancelled on user's request"
+      }
+    }
+  ]
+}

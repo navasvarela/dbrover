@@ -118,8 +118,8 @@ pub use principal::{
 };
 pub use quoting::{BareNames, QuoteEscape, Quoting};
 pub use redshift_sign_in::{
-    RedshiftEndpoint, RedshiftSettingsError, RedshiftSignIn, RedshiftSignInError, RedshiftTarget,
-    RedshiftUser,
+    RedshiftEndpoint, RedshiftRoute, RedshiftSettingsError, RedshiftSignIn, RedshiftSignInError,
+    RedshiftTarget, RedshiftUser,
 };
 pub use role::{RoleAttribute, RoleDescription};
 pub use schema::{IndexDescription, SchemaDescription, SchemaTable, ViewDescription};
