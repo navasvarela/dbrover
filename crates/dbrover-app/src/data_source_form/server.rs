@@ -6,10 +6,11 @@
 use std::path::PathBuf;
 
 use dbrover_core::{
-    AzureTool, CloudProvider, CloudSignIn, ManagedService, PasswordCommand, RedshiftSignIn,
-    ServerConfig, TlsMode, has_placeholder,
+    AzureTool, CloudProvider, CloudSignIn, DriverKind, ManagedService, PasswordCommand,
+    RedshiftRoute, RedshiftSignIn, ServerConfig, TlsMode, has_placeholder,
 };
 
+use super::redshift::RedshiftFields;
 use super::{FormError, SshFields, parse_port, required};
 
 /// What a new data source's server section starts with, and the hints its fields show.
@@ -213,6 +214,8 @@ impl ServerFields {
                 .map(|command| command.source().join("\n"))
                 .unwrap_or_default(),
             cloud_provider: config.cloud_sign_in.as_ref().map(CloudSignIn::provider),
+            // A sign-in that says how Redshift is signed in to names the service, whatever its
+            // host: one reached through a tunnel, say.
             cloud: config
                 .cloud_sign_in
                 .as_ref()
@@ -222,11 +225,43 @@ impl ServerFields {
             ca_file,
             ssh: SshFields::from_config(config.ssh.as_ref()),
             defaults,
-            chosen_service: None,
+            chosen_service: match &config.cloud_sign_in {
+                Some(CloudSignIn::Aws {
+                    redshift: Some(_), ..
+                }) => Some(ManagedService::Redshift),
+                _ => None,
+            },
         }
     }
 
+    /// Whether this PostgreSQL server is Redshift, by its host or the service chosen, so the
+    /// form offers Redshift's own rows (C7g).
+    pub fn is_redshift(&self) -> bool {
+        ManagedService::recognise(DriverKind::Postgres, &self.host)
+            .or(self.chosen_service)
+            .is_some_and(|service| service == ManagedService::Redshift)
+    }
+
+    /// Whether this Redshift server's statements go through the Data API, which needs no
+    /// TLS, tunnel or password of its own.
+    pub fn through_data_api(&self) -> bool {
+        self.is_redshift()
+            && self.cloud_provider == Some(CloudProvider::Aws)
+            && self.cloud.redshift.through == RedshiftRoute::DataApi
+    }
+
     pub fn to_config(&self) -> Result<ServerConfig, FormError> {
+        self.to_config_on(Engine::Other)
+    }
+
+    /// [`ServerFields::to_config`] for a PostgreSQL server, which may be Redshift's.
+    pub fn to_postgres_config(&self) -> Result<ServerConfig, FormError> {
+        self.to_config_on(Engine::Postgres)
+    }
+
+    fn to_config_on(&self, engine: Engine) -> Result<ServerConfig, FormError> {
+        let redshift_host =
+            (engine == Engine::Postgres && self.is_redshift()).then(|| self.host.trim());
         Ok(ServerConfig {
             host: required(&self.host, FormError::HostMissing)?,
             port: parse_port(&self.port, FormError::InvalidPort)?,
@@ -240,7 +275,8 @@ impl ServerFields {
             },
             cloud_sign_in: self
                 .cloud_provider
-                .map(|provider| self.cloud.sign_in(provider)),
+                .map(|provider| self.cloud.sign_in(provider, redshift_host))
+                .transpose()?,
         })
     }
 
@@ -333,6 +369,13 @@ impl From<&TlsMode> for TlsChoice {
     }
 }
 
+/// Which engine a server's settings are for, since only PostgreSQL's may be Redshift's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Engine {
+    Postgres,
+    Other,
+}
+
 /// The settings of every cloud sign-in, as typed, kept while another is chosen so switching
 /// back doesn't lose them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -341,8 +384,8 @@ pub struct CloudFields {
     pub profile: String,
     /// AWS: empty for the profile's.
     pub region: String,
-    /// AWS, on Redshift: how its credentials API is asked, kept as the file had it.
-    pub redshift: Option<RedshiftSignIn>,
+    /// AWS, on Redshift: how its credentials API is asked (C7g).
+    pub redshift: RedshiftFields,
     /// Google Cloud: empty for Application Default Credentials.
     pub credentials_file: String,
     /// Entra ID.
@@ -361,7 +404,10 @@ impl CloudFields {
             } => Self {
                 profile: profile.clone(),
                 region: region.clone(),
-                redshift: redshift.clone(),
+                redshift: redshift
+                    .as_ref()
+                    .map(RedshiftFields::from_sign_in)
+                    .unwrap_or_default(),
                 ..Self::default()
             },
             CloudSignIn::Google { credentials_file } => Self {
@@ -379,13 +425,28 @@ impl CloudFields {
         }
     }
 
-    fn sign_in(&self, provider: CloudProvider) -> CloudSignIn {
+    /// The sign-in chosen; on a Redshift server at `redshift_host`, AWS's with Redshift's
+    /// settings, written only where the host alone doesn't say them.
+    fn sign_in(
+        &self,
+        provider: CloudProvider,
+        redshift_host: Option<&str>,
+    ) -> Result<CloudSignIn, FormError> {
         let trimmed = |text: &str| text.trim().to_owned();
-        match provider {
+        Ok(match provider {
             CloudProvider::Aws => CloudSignIn::Aws {
                 profile: trimmed(&self.profile),
                 region: trimmed(&self.region),
-                redshift: self.redshift.clone(),
+                redshift: match redshift_host {
+                    Some(host) => {
+                        let sign_in = self.redshift.to_sign_in(host)?;
+                        let host_says_it = sign_in == RedshiftSignIn::default()
+                            && ManagedService::recognise(DriverKind::Postgres, host)
+                                == Some(ManagedService::Redshift);
+                        (!host_says_it).then_some(sign_in)
+                    }
+                    None => None,
+                },
             },
             CloudProvider::Google => CloudSignIn::Google {
                 credentials_file: Some(self.credentials_file.trim())
@@ -396,7 +457,7 @@ impl CloudFields {
                 tool: self.tool,
                 tenant: trimmed(&self.tenant),
             },
-        }
+        })
     }
 }
 
@@ -644,7 +705,7 @@ mod tests {
                     credentials_file: "~/keys/reader.json".to_owned(),
                     tool: AzureTool::AzureDeveloperCli,
                     tenant: "contoso.onmicrosoft.com".to_owned(),
-                    redshift: None,
+                    redshift: RedshiftFields::default(),
                 };
             });
             let config = fields.to_config().unwrap();

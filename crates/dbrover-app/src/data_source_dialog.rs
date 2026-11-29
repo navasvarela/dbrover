@@ -4,9 +4,9 @@ use std::path::Path;
 
 use dbrover_core::{
     AthenaConfig, AwsSignInKind, AzureTool, CloudProvider, DataSource, DataSourceId, DriverKind,
-    DuckDbConfig, ElasticsearchAuth, ManagedService, MongoConfig, ProjectId, SafetyLevel,
-    ScanGuard, ServerInfo, SourceColor, StorageProvider, TrinoProtocol, expand, expand_path,
-    has_placeholder,
+    DuckDbConfig, ElasticsearchAuth, ManagedService, MongoConfig, ProjectId, RedshiftEndpoint,
+    RedshiftRoute, RedshiftTarget, SafetyLevel, ScanGuard, ServerInfo, SourceColor,
+    StorageProvider, TrinoProtocol, expand, expand_path, has_placeholder,
 };
 use dbrover_engine::read_only::{self, Guard};
 use dbrover_engine::{DatabaseFile, Event, PasswordUpdate, ProcessEnvironment};
@@ -20,9 +20,10 @@ use crate::data_source_form::{
     BucketFields, BucketSignIn, CassandraFields, CloudFields, DATABRICKS_LIMIT_LABEL,
     DataSourceForm, DatabaseField, DatabricksFields, DatabricksSignInChoice, DriverFields,
     DuckDbFields, DuckDbLocation, DynamoDbFields, ElasticsearchFields, FormError, LAKE_LIMIT_LABEL,
-    McpLoginFields, McpPasswordChange, MongoFields, MongoTarget, SNOWFLAKE_LIMIT_LABEL,
-    ServerFields, SnowflakeFields, SnowflakeSignInChoice, SshFields, SshLoginChoice, TlsChoice,
-    TrinoFields,
+    McpLoginFields, McpPasswordChange, MongoFields, MongoTarget, PostgresFields,
+    REDSHIFT_LIMIT_LABEL, RedshiftFields, RedshiftSignInAs, RedshiftTargetKind,
+    SNOWFLAKE_LIMIT_LABEL, ServerFields, SnowflakeFields, SnowflakeSignInChoice, SshFields,
+    SshLoginChoice, TlsChoice, TrinoFields,
 };
 use crate::dialog::{self, DialogSize};
 use crate::file_picker::{self, FileEngine};
@@ -200,6 +201,10 @@ impl DataSourceDialog {
             let created = self.connection_rows(ui);
             // Only where `dbrover mcp` can serve the engine; elsewhere it would never be used.
             let driver = self.form.driver();
+            if signs_in_to_redshift_with_aws(&self.form.fields) {
+                redshift_mcp_profile_row(ui, &mut self.form.mcp_login);
+                return created;
+            }
             match read_only::guard(driver, self.form.storage()) {
                 Guard::Session(_) => {
                     mcp_login_rows(ui, &mut self.form.mcp_login, McpLabels::of(driver), false);
@@ -267,6 +272,11 @@ impl DataSourceDialog {
         };
         if let Some(server) = server {
             server_rows(ui, server, password_hint);
+        }
+        if let DriverFields::Postgres(fields) = &mut self.form.fields
+            && fields.server.is_redshift()
+        {
+            redshift_limit_row(ui, fields);
         }
         if let DriverFields::Redis(fields) = &mut self.form.fields {
             text_row(ui, "Key separator", &mut fields.separator, "none");
@@ -442,8 +452,8 @@ fn service_note(service: ManagedService) -> &'static str {
              IAM database authentication on the instance."
         }
         ManagedService::Redshift => {
-            "Signs in with a database user's password; Redshift's IAM sign-in isn't built yet. \
-             Tables open read-only."
+            "Signs in with a database user's password or with AWS IAM, over the network or \
+             through the Data API. Tables open read-only."
         }
         ManagedService::CloudSqlPostgres
         | ManagedService::CloudSqlMysql
@@ -503,8 +513,12 @@ fn server_rows(ui: &mut Ui, fields: &mut ServerFields, password_hint: &str) {
     }
     setting_row(ui, "User", &mut fields.user, defaults.user, Resolve::Text);
     password_rows(ui, fields, password_hint);
-    tls_rows(ui, fields);
-    ssh_rows(ui, &mut fields.ssh, password_hint);
+    // The Data API reaches Redshift over AWS's HTTPS: no TLS mode or tunnel of the data
+    // source's own applies.
+    if !fields.through_data_api() {
+        tls_rows(ui, fields);
+        ssh_rows(ui, &mut fields.ssh, password_hint);
+    }
 }
 
 /// Elasticsearch's rows: the shared server rows, or, signing in with an API key, the same rows
@@ -995,9 +1009,10 @@ fn password_rows(ui: &mut Ui, fields: &mut ServerFields, password_hint: &str) {
     if !fields.defaults.cloud.is_empty() {
         sign_in_choice_row(ui, fields);
     }
+    let redshift_host = fields.is_redshift().then(|| fields.host.clone());
     match fields.cloud_provider {
         None => secret_rows(ui, fields, "Password", password_hint),
-        Some(provider) => cloud_rows(ui, provider, &mut fields.cloud),
+        Some(provider) => cloud_rows(ui, provider, &mut fields.cloud, redshift_host.as_deref()),
     }
 }
 
@@ -1028,19 +1043,30 @@ fn sign_in_choice_row(ui: &mut Ui, fields: &mut ServerFields) {
 }
 
 /// The settings of the chosen cloud sign-in, each left to the provider's own tools when empty.
-fn cloud_rows(ui: &mut Ui, provider: CloudProvider, cloud: &mut CloudFields) {
+/// On a Redshift server at `redshift_host`, AWS's has Redshift's own rows.
+fn cloud_rows(
+    ui: &mut Ui,
+    provider: CloudProvider,
+    cloud: &mut CloudFields,
+    redshift_host: Option<&str>,
+) {
     let note = match provider {
         CloudProvider::Aws => {
             setting_row(ui, "Profile", &mut cloud.profile, "default", Resolve::Text);
-            setting_row(
-                ui,
-                "Region",
-                &mut cloud.region,
-                "the profile's",
-                Resolve::Text,
-            );
-            "An RDS IAM token, made from the profile's credentials. The user needs rds_iam \
-             (PostgreSQL) or AWSAuthenticationPlugin (MySQL)."
+            let region_hint = match redshift_host.and_then(RedshiftEndpoint::of_host) {
+                Some(RedshiftEndpoint {
+                    region: Some(_), ..
+                }) => "the host's",
+                _ => "the profile's",
+            };
+            setting_row(ui, "Region", &mut cloud.region, region_hint, Resolve::Text);
+            match redshift_host {
+                Some(host) => redshift_rows(ui, &mut cloud.redshift, host),
+                None => {
+                    "An RDS IAM token, made from the profile's credentials. The user needs \
+                     rds_iam (PostgreSQL) or AWSAuthenticationPlugin (MySQL)."
+                }
+            }
         }
         CloudProvider::Google => {
             setting_row(
@@ -1073,6 +1099,140 @@ fn cloud_rows(ui: &mut Ui, provider: CloudProvider, cloud: &mut CloudFields) {
     };
     ui.label("");
     ui.weak(note);
+    ui.end_row();
+}
+
+/// Redshift's rows of an AWS IAM sign-in (C7g): the cluster or workgroup, read from the host
+/// unless named, whom a provisioned cluster signs in as, and how statements reach it. Answers
+/// the note shown under them.
+fn redshift_rows(ui: &mut Ui, fields: &mut RedshiftFields, host: &str) -> &'static str {
+    let from_host = RedshiftEndpoint::of_host(host).map(|endpoint| endpoint.target);
+    if fields.name.trim().is_empty()
+        && let Some(RedshiftTarget::Workgroup(_)) = &from_host
+    {
+        fields.kind = RedshiftTargetKind::Workgroup;
+    }
+    ui.label("Redshift");
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut fields.kind, RedshiftTargetKind::Cluster, "Provisioned");
+        ui.radio_value(
+            &mut fields.kind,
+            RedshiftTargetKind::Workgroup,
+            "Serverless",
+        );
+    });
+    ui.end_row();
+    let (label, named) = match fields.kind {
+        RedshiftTargetKind::Cluster => ("Cluster", "its identifier"),
+        RedshiftTargetKind::Workgroup => ("Workgroup", "its name"),
+    };
+    let hint = match &from_host {
+        Some(RedshiftTarget::Cluster(name) | RedshiftTarget::Workgroup(name)) => {
+            format!("{name}, from the host")
+        }
+        None => named.to_owned(),
+    };
+    setting_row(ui, label, &mut fields.name, &hint, Resolve::Text);
+    if fields.kind == RedshiftTargetKind::Cluster {
+        ui.label("Sign in as");
+        ui.horizontal(|ui| {
+            ui.radio_value(
+                &mut fields.sign_in_as,
+                RedshiftSignInAs::IamIdentity,
+                "IAM identity",
+            );
+            ui.radio_value(
+                &mut fields.sign_in_as,
+                RedshiftSignInAs::DatabaseUser,
+                "Database user",
+            );
+        });
+        ui.end_row();
+    } else {
+        fields.sign_in_as = RedshiftSignInAs::IamIdentity;
+    }
+    let database_user = fields.sign_in_as == RedshiftSignInAs::DatabaseUser;
+    if database_user {
+        text_row(ui, "Groups", &mut fields.groups, "none");
+        ui.label("");
+        ui.checkbox(&mut fields.create_user, "Create the user")
+            .on_hover_text("Redshift creates the database user when it doesn't exist yet");
+        ui.end_row();
+    }
+    ui.label("Connect through");
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut fields.through, RedshiftRoute::Network, "The network");
+        ui.radio_value(&mut fields.through, RedshiftRoute::DataApi, "The Data API");
+    });
+    ui.end_row();
+    match (fields.through, database_user) {
+        (RedshiftRoute::DataApi, _) => {
+            "Statements go through the Redshift Data API over AWS's HTTPS, with no route to \
+             the cluster needed: the profile needs redshift-data:* and its credentials \
+             permission."
+        }
+        (RedshiftRoute::Network, false) => {
+            "A user and password from GetClusterCredentialsWithIAM (Serverless: GetCredentials) \
+             on every connection, as the IAM identity's own database user."
+        }
+        (RedshiftRoute::Network, true) => {
+            "A password from GetClusterCredentials on every connection, for the user above \
+             and the groups it joins."
+        }
+    }
+}
+
+/// **Stop statements after** on Redshift: sent as `statement_timeout` when each connection
+/// opens, so Redshift stops a statement past it (C7e). A new Serverless data source starts at
+/// ten minutes.
+fn redshift_limit_row(ui: &mut Ui, fields: &mut PostgresFields) {
+    let mut typed = fields.limit_text();
+    let label = ui.label(REDSHIFT_LIMIT_LABEL);
+    let changed = ui
+        .add(
+            TextEdit::singleline(&mut typed)
+                .hint_text("no limit")
+                .desired_width(FIELD_WIDTH),
+        )
+        .labelled_by(label.id)
+        .changed();
+    ui.end_row();
+    if changed {
+        fields.limit_minutes = Some(typed);
+    }
+    ui.label("");
+    ui.weak(
+        "In minutes. Redshift stops a statement that runs longer: on Serverless, what bounds \
+         its bill.",
+    );
+    ui.end_row();
+}
+
+/// Whether the form signs a Redshift data source in with AWS IAM, whose MCP login is then a
+/// profile rather than a user and password.
+fn signs_in_to_redshift_with_aws(fields: &DriverFields) -> bool {
+    matches!(
+        fields,
+        DriverFields::Postgres(fields)
+            if fields.server.is_redshift()
+                && fields.server.cloud_provider == Some(CloudProvider::Aws)
+    )
+}
+
+/// The AWS profile `dbrover mcp` signs a Redshift data source in with, instead of the data
+/// source's own, so MCP clients get only that identity's grants; their statements run
+/// read-only besides.
+fn redshift_mcp_profile_row(ui: &mut Ui, fields: &mut McpLoginFields) {
+    let label = ui.label("MCP profile").on_hover_text(
+        "Another AWS profile for MCP clients to sign in as, used only by dbrover mcp: Redshift \
+         hands it its own database user. MCP clients' statements also run read-only.",
+    );
+    ui.add(
+        TextEdit::singleline(&mut fields.user)
+            .hint_text("none: the profile above")
+            .desired_width(FIELD_WIDTH),
+    )
+    .labelled_by(label.id);
     ui.end_row();
 }
 

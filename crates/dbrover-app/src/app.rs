@@ -4292,6 +4292,133 @@ mod tests {
         );
     }
 
+    /// Opens **New data source › Amazon Web Services › Amazon Redshift**, types the host and
+    /// user, and chooses AWS IAM (C7g).
+    fn new_redshift_signed_in_with_aws(harness: &mut Harness<'_, DbRoverApp>, host: &str) {
+        harness
+            .get_all_by_label("New data source")
+            .next()
+            .unwrap()
+            .click();
+        harness.run();
+        harness.get_by_label_contains("Amazon Web Services").hover();
+        step_until_visible(harness, "Amazon Redshift");
+        harness.get_by_label("Amazon Redshift").click();
+        harness.run();
+        harness.get_by_label_contains("New PostgreSQL data source");
+        for (field, text) in [("Host", host), ("User", "analyst")] {
+            harness
+                .get_by_role_and_label(Role::TextInput, field)
+                .focus();
+            harness.run();
+            harness
+                .get_by_role_and_label(Role::TextInput, field)
+                .type_text(text);
+            harness.run();
+        }
+        harness.get_by_label("Sign in with").click();
+        harness.run();
+        harness.get_by_label("AWS IAM").click();
+        harness.run();
+    }
+
+    fn saved_postgres(dir: &std::path::Path) -> dbrover_core::PostgresConfig {
+        let saved = DataSourceFile::new(dir.join("data_sources.toml"))
+            .load()
+            .unwrap();
+        let [saved] = saved.as_slice() else {
+            panic!("expected one data source, got {saved:?}");
+        };
+        let dbrover_core::ConnectionConfig::Postgres(config) = &saved.config else {
+            panic!("expected a PostgreSQL data source, got {saved:?}");
+        };
+        config.clone()
+    }
+
+    /// A Serverless workgroup signed in with AWS IAM through the Data API (C7g): its workgroup
+    /// read from the host, so the sign-in writes only how it connects, and the ten minutes a
+    /// new Serverless data source stops statements after.
+    #[test]
+    fn adds_a_serverless_redshift_data_source_through_the_data_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_layer, feed) = log_console::pipeline();
+        let mut harness = start_app(dir.path(), feed);
+        step_until_visible(&mut harness, "No data sources yet.");
+        let host = "default-workgroup.123456789012.us-east-1.redshift-serverless.amazonaws.com";
+        new_redshift_signed_in_with_aws(&mut harness, host);
+        assert!(harness.query_by_label("Sign in as").is_none());
+        harness.get_by_label("The Data API").click();
+        harness.run();
+        assert!(harness.query_by_label("TLS").is_none());
+        harness.get_by_label("Save").click();
+
+        step_until_visible(&mut harness, &format!("Expand dev@{host}"));
+        let config = saved_postgres(dir.path());
+        assert_eq!(
+            config.server.cloud_sign_in,
+            Some(dbrover_core::CloudSignIn::Aws {
+                profile: String::new(),
+                region: String::new(),
+                redshift: Some(dbrover_core::RedshiftSignIn {
+                    through: dbrover_core::RedshiftRoute::DataApi,
+                    ..dbrover_core::RedshiftSignIn::default()
+                }),
+            })
+        );
+        assert_eq!(
+            (config.server.port.clone(), config.server.database.as_str()),
+            (5439.into(), "dev")
+        );
+        assert_eq!(
+            config.stop_after,
+            dbrover_core::TimeLimit::from_seconds(600)
+        );
+    }
+
+    /// A provisioned cluster signed in as a database user with its groups (C7g), over the
+    /// network with no time limit, which a new provisioned data source starts with.
+    #[test]
+    fn adds_a_provisioned_redshift_data_source_as_a_database_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_layer, feed) = log_console::pipeline();
+        let mut harness = start_app(dir.path(), feed);
+        step_until_visible(&mut harness, "No data sources yet.");
+        let host = "examplecluster.abc123xyz.eu-west-1.redshift.amazonaws.com";
+        new_redshift_signed_in_with_aws(&mut harness, host);
+        harness.get_by_label("Database user").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::TextInput, "Groups")
+            .focus();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::TextInput, "Groups")
+            .type_text("Readers, reporting");
+        harness.run();
+        harness.get_by_label("Create the user").click();
+        harness.run();
+        harness.get_by_label("Save").click();
+
+        step_until_visible(&mut harness, &format!("Expand dev@{host}"));
+        let config = saved_postgres(dir.path());
+        assert_eq!(config.server.user, "analyst");
+        assert_eq!(
+            config.server.cloud_sign_in,
+            Some(dbrover_core::CloudSignIn::Aws {
+                profile: String::new(),
+                region: String::new(),
+                redshift: Some(dbrover_core::RedshiftSignIn {
+                    user: dbrover_core::RedshiftUser::DatabaseUser {
+                        create: true,
+                        groups: vec!["readers".to_owned(), "reporting".to_owned()],
+                    },
+                    ..dbrover_core::RedshiftSignIn::default()
+                }),
+            })
+        );
+        assert_eq!(config.stop_after, None);
+    }
+
     /// Starburst Galaxy from **New data source › Other cloud services** (C3): Trino's dialog on
     /// HTTPS's port with `verify-full`, the host naming the service.
     #[test]

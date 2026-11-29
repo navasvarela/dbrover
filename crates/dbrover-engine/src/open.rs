@@ -172,7 +172,7 @@ pub(crate) async fn reach(
         Some(DatabaseLogin {
             user: Some(user),
             password,
-        }) => (config.with_user(&user).unwrap_or(config), Some(password)),
+        }) => (config.as_database_user(&user), Some(password)),
         Some(DatabaseLogin {
             user: None,
             password,
@@ -349,9 +349,10 @@ pub async fn open_data_source_for_mcp(
         commands,
         prompting: Prompting::Never,
     };
-    // A DynamoDB MCP login is an AWS profile, which needs no password of DbRover's, and a
-    // Snowflake one a role, which signs in with the data source's own key or token.
-    if !config.driver().mcp_login_has_password() {
+    // A DynamoDB MCP login is an AWS profile, which needs no password of DbRover's, as is a
+    // Redshift one signed in with AWS IAM, and a Snowflake one a role, which signs in with the
+    // data source's own key or token.
+    if !config.mcp_login_has_password() {
         let as_mcp = DataSource {
             config,
             ..data_source.clone()

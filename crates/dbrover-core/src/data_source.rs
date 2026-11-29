@@ -263,9 +263,48 @@ impl ConnectionConfig {
             databricks.password_command = None;
             return Some(config);
         }
+        // A Redshift data source signed in with AWS IAM has an AWS profile as its MCP login:
+        // Redshift hands that identity a database user of its own (C7g).
+        if self.signs_in_to_redshift_with_aws()
+            && let Self::Postgres(postgres) = &mut config
+            && let Some(CloudSignIn::Aws { profile, .. }) = &mut postgres.server.cloud_sign_in
+        {
+            user.trim().clone_into(profile);
+            return Some(config);
+        }
         let server = config.server_mut()?;
         user.clone_into(&mut server.user);
         Some(config)
+    }
+
+    /// The same configuration connecting as the database user `user`, which a cloud sign-in
+    /// hands out with its password on Redshift (C7b); unlike [`ConnectionConfig::with_user`],
+    /// never the MCP login's profile.
+    pub fn as_database_user(&self, user: &str) -> Self {
+        let mut config = self.clone();
+        if let Some(server) = config.server_mut() {
+            user.clone_into(&mut server.user);
+        }
+        config
+    }
+
+    /// Whether the MCP login signs in with a password of its own: not where it is a profile, a
+    /// role or a credentials file, whose sign-in is the data source's own.
+    pub fn mcp_login_has_password(&self) -> bool {
+        !self.signs_in_to_redshift_with_aws() && self.driver().mcp_login_has_password()
+    }
+
+    /// Whether this is a Redshift data source signed in with AWS IAM (C7b).
+    fn signs_in_to_redshift_with_aws(&self) -> bool {
+        let Self::Postgres(postgres) = self else {
+            return false;
+        };
+        let server = &postgres.server;
+        server.cloud_sign_in.as_ref().is_some_and(|sign_in| {
+            sign_in
+                .redshift(DriverKind::Postgres, &server.host)
+                .is_some()
+        })
     }
 
     /// The data source's cost guard, on an engine that bills each read; `None` elsewhere.
@@ -2626,6 +2665,32 @@ mod tests {
             ("JANE", "MCP_READER")
         );
         assert!(!DriverKind::Snowflake.mcp_login_has_password());
+        let redshift = ConnectionConfig::Postgres(PostgresConfig {
+            server: ServerConfig {
+                host: "examplecluster.abc123xyz.eu-west-1.redshift.amazonaws.com".to_owned(),
+                port: Port::Number(5439),
+                database: "dev".to_owned(),
+                user: "analyst".to_owned(),
+                tls: TlsMode::default(),
+                ssh: None,
+                password_command: None,
+                cloud_sign_in: Some(CloudSignIn::Aws {
+                    profile: "analytics".to_owned(),
+                    region: String::new(),
+                    redshift: None,
+                }),
+            },
+            stop_after: None,
+        });
+        assert!(!redshift.mcp_login_has_password());
+        let Some(ConnectionConfig::Postgres(as_mcp)) = redshift.with_user(" mcp-reader ") else {
+            panic!("a Redshift data source has an MCP login");
+        };
+        assert_eq!(as_mcp.server.user, "analyst");
+        assert!(matches!(
+            &as_mcp.server.cloud_sign_in,
+            Some(CloudSignIn::Aws { profile, .. }) if profile == "mcp-reader"
+        ));
         assert!(DriverKind::Mysql.mcp_login_has_password());
         // A Databricks one is a service principal, its client secret the MCP login's password.
         let databricks = ConnectionConfig::Databricks(DatabricksConfig {

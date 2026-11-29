@@ -236,7 +236,7 @@ impl ManagedService {
                     ServiceEngine::Postgres,
                     REDSHIFT_PORT,
                     VerifyFull,
-                    Password,
+                    PasswordOr(CloudProvider::Aws),
                     "examplecluster.abc123xyz.eu-west-1.redshift.amazonaws.com",
                 )
             },
@@ -487,13 +487,7 @@ mod tests {
         let expected = [
             (ManagedService::RdsPostgres, Postgres, 5432, Require, aws),
             (ManagedService::RdsMysql, Mysql, 3306, Require, aws),
-            (
-                ManagedService::Redshift,
-                Postgres,
-                5439,
-                VerifyFull,
-                Password,
-            ),
+            (ManagedService::Redshift, Postgres, 5439, VerifyFull, aws),
             (
                 ManagedService::CloudSqlPostgres,
                 Postgres,

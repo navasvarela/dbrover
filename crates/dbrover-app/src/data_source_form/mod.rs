@@ -10,6 +10,7 @@ mod databricks;
 mod dynamodb;
 mod elasticsearch;
 mod mongo;
+mod redshift;
 mod server;
 mod service;
 mod snowflake;
@@ -36,6 +37,10 @@ pub use databricks::{
 pub use dynamodb::DynamoDbFields;
 pub use elasticsearch::ElasticsearchFields;
 pub use mongo::{MongoFields, MongoTarget};
+pub use redshift::{
+    LIMIT_LABEL as REDSHIFT_LIMIT_LABEL, RedshiftFields, SignInAs as RedshiftSignInAs,
+    TargetKind as RedshiftTargetKind,
+};
 pub use server::{
     CloudFields, DatabaseField, ServerDefaults, ServerFields, TlsChoice, TlsOffer, UserField,
 };
@@ -173,6 +178,8 @@ pub enum FormError {
          with an access key: use an AWS profile."
     )]
     MotherDuckWithAccessKey,
+    #[error("{0}.")]
+    Redshift(dbrover_core::RedshiftSignInError),
 }
 
 /// Text as the user typed it. Converted to a [`DataSource`] only on Test or Save.
@@ -234,8 +241,25 @@ pub enum DriverFields {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostgresFields {
     pub server: ServerFields,
-    /// Kept as the file had it, until the dialog has a field for it (C7g).
-    pub stop_after: Option<TimeLimit>,
+    /// **Stop statements after**, in minutes, offered on Redshift (C7g); empty for none.
+    /// `None` until typed in or read from the file: a new data source then starts with
+    /// [`redshift::new_limit_text`]'s, which depends on whether it is Serverless.
+    pub limit_minutes: Option<String>,
+}
+
+impl PostgresFields {
+    /// The limit's field as it shows now.
+    pub fn limit_text(&self) -> String {
+        self.limit_minutes.clone().unwrap_or_else(|| {
+            let serverless = self.server.is_redshift()
+                && self.server.cloud.redshift.is_serverless(&self.server.host);
+            redshift::new_limit_text(serverless)
+        })
+    }
+
+    fn stop_after(&self) -> Result<Option<TimeLimit>, FormError> {
+        redshift::parse_limit(&self.limit_text())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,7 +319,7 @@ impl DriverFields {
         match driver {
             DriverKind::Postgres => Self::Postgres(PostgresFields {
                 server: ServerFields::new(POSTGRES_DEFAULTS),
-                stop_after: None,
+                limit_minutes: None,
             }),
             DriverKind::Sqlite => Self::Sqlite(SqliteFields {
                 path: String::new(),
@@ -338,7 +362,7 @@ impl DriverFields {
         match config {
             ConnectionConfig::Postgres(config) => Self::Postgres(PostgresFields {
                 server: ServerFields::from_config(&config.server, POSTGRES_DEFAULTS),
-                stop_after: config.stop_after,
+                limit_minutes: Some(redshift::limit_text(config.stop_after)),
             }),
             ConnectionConfig::Sqlite(config) => Self::Sqlite(SqliteFields {
                 path: config.path.display().to_string(),
@@ -457,8 +481,8 @@ impl DriverFields {
     fn to_config(&self) -> Result<ConnectionConfig, FormError> {
         Ok(match self {
             Self::Postgres(fields) => ConnectionConfig::Postgres(PostgresConfig {
-                server: fields.server.to_config()?,
-                stop_after: fields.stop_after,
+                server: fields.server.to_postgres_config()?,
+                stop_after: fields.stop_after()?,
             }),
             Self::Sqlite(fields) => ConnectionConfig::Sqlite(fields.to_config()?),
             Self::Mysql(fields) => ConnectionConfig::Mysql(MysqlConfig {
