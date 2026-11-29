@@ -979,7 +979,18 @@ mod tests {
             .await
             .unwrap();
 
-        let nodes = conformance::walk_catalog(&mut connection, 6).await;
+        // The walk lists every database, role and schema but descends only into what this
+        // test made. Other tests running at the same time create and drop databases (W16's
+        // `w16_search_<pid>`) and tables in the test database: one listed here but gone by the
+        // time the walk opens it fails the walk.
+        let database =
+            CatalogPath::root().child(NodeKind::Database, config.server.database.clone());
+        let roles = folder(&CatalogPath::root(), FolderKind::Roles);
+        let schema = database.child(NodeKind::Schema, FIXTURE_SCHEMA);
+        let mut nodes = conformance::walk_catalog(&mut connection, 1).await;
+        for (start, depth) in [(&roles, 1), (&database, 1), (&schema, 4)] {
+            nodes.extend(conformance::walk_catalog_under(&mut connection, start, depth).await);
+        }
         conformance::check_invalid_path(&mut connection).await;
 
         let root_labels = labels_under(&nodes, &CatalogPath::root());
@@ -989,7 +1000,6 @@ mod tests {
         );
         assert!(root_labels.contains(&"postgres"), "{root_labels:?}");
         assert_eq!(root_labels.first(), Some(&"roles"), "{root_labels:?}");
-        let roles = folder(&CatalogPath::root(), FolderKind::Roles);
         let login = nodes
             .iter()
             .find(|node| node.path == roles.child(NodeKind::Role, config.server.user.clone()))
@@ -1002,15 +1012,12 @@ mod tests {
                 .any(|node| node.path.parent().as_ref() == Some(&roles) && node.system),
             "PostgreSQL's predefined pg_ roles are system objects"
         );
-        let database =
-            CatalogPath::root().child(NodeKind::Database, config.server.database.clone());
         let pg_catalog = nodes
             .iter()
             .find(|node| node.path == database.child(NodeKind::Schema, "pg_catalog"))
             .unwrap();
         assert!(pg_catalog.system);
 
-        let schema = database.child(NodeKind::Schema, FIXTURE_SCHEMA);
         let orders = folder(&schema, FolderKind::Tables).child(NodeKind::Table, "orders");
         let expected: [(CatalogPath, &[&str]); 9] = [
             (folder(&schema, FolderKind::Tables), &["orders"]),
