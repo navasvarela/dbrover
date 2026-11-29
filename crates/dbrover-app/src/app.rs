@@ -5086,6 +5086,7 @@ mod tests {
                     password_command: None,
                     cloud_sign_in: None,
                 },
+                stop_after: None,
             }),
             ..shop.clone()
         };
@@ -5423,6 +5424,7 @@ mod tests {
                     password_command: None,
                     cloud_sign_in: None,
                 },
+                stop_after: None,
             }),
         };
         Some((data_source, password.to_owned()))
@@ -5509,6 +5511,7 @@ mod tests {
                     password_command: None,
                     cloud_sign_in: None,
                 },
+                stop_after: None,
             }),
         };
         DataSourceFile::new(dir.path().join("data_sources.toml"))
@@ -6588,6 +6591,7 @@ mod tests {
                         password_command: None,
                         cloud_sign_in: None,
                     },
+                    stop_after: None,
                 }),
             }
         }

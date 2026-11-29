@@ -16,7 +16,8 @@ use dbrover_core::{
     DynamoDbConfig, ElasticsearchAuth, ElasticsearchConfig, GcsBucket, GoogleCloudSignIn, McpLogin,
     MongoConfig, MysqlConfig, ObjectStorage, PasswordCommand, Port, PostgresConfig, ProjectId,
     RedisConfig, SafetyLevel, ServerConfig, SnowflakeConfig, SnowflakeSignIn, SourceColor,
-    SqlServerConfig, SqliteConfig, SshConfig, SshLogin, TlsMode, TrinoConfig, TrinoProtocol,
+    SqlServerConfig, SqliteConfig, SshConfig, SshLogin, TimeLimit, TlsMode, TrinoConfig,
+    TrinoProtocol,
 };
 use serde::{Deserialize, Serialize};
 
@@ -155,7 +156,7 @@ impl PortableDataSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "driver", rename_all = "lowercase")]
 enum PortableConfig {
-    Postgres(PortableServer),
+    Postgres(PortablePostgres),
     Sqlite(PortableSqlite),
     Mysql(PortableServer),
     #[serde(rename = "sqlserver")]
@@ -189,8 +190,11 @@ enum PortableConfig {
 impl PortableConfig {
     fn export(config: &ConnectionConfig, path: &impl Fn(&Path) -> PathBuf) -> Self {
         match config {
-            ConnectionConfig::Postgres(PostgresConfig { server }) => {
-                Self::Postgres(PortableServer::export(server, path))
+            ConnectionConfig::Postgres(PostgresConfig { server, stop_after }) => {
+                Self::Postgres(PortablePostgres {
+                    server: PortableServer::export(server, path),
+                    stop_after: *stop_after,
+                })
             }
             ConnectionConfig::Mysql(MysqlConfig { server }) => {
                 Self::Mysql(PortableServer::export(server, path))
@@ -288,9 +292,12 @@ impl PortableConfig {
 
     fn import(self, path: &impl Fn(&Path) -> PathBuf) -> ConnectionConfig {
         match self {
-            Self::Postgres(server) => ConnectionConfig::Postgres(PostgresConfig {
-                server: server.import(path),
-            }),
+            Self::Postgres(PortablePostgres { server, stop_after }) => {
+                ConnectionConfig::Postgres(PostgresConfig {
+                    server: server.import(path),
+                    stop_after,
+                })
+            }
             Self::Mysql(server) => ConnectionConfig::Mysql(MysqlConfig {
                 server: server.import(path),
             }),
@@ -448,6 +455,19 @@ fn default_separator() -> String {
 
 fn is_default_separator(separator: &str) -> bool {
     separator == RedisConfig::DEFAULT_SEPARATOR
+}
+
+/// A PostgreSQL data source's server, and its time limit, which travels as written (C7e).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PortablePostgres {
+    #[serde(flatten)]
+    server: PortableServer,
+    #[serde(
+        rename = "stop_after_seconds",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    stop_after: Option<TimeLimit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

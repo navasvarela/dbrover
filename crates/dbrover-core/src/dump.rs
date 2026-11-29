@@ -280,7 +280,10 @@ mod tests {
 
     #[test]
     fn knows_which_servers_it_dumps() {
-        let postgres = ConnectionConfig::Postgres(PostgresConfig { server: server() });
+        let postgres = ConnectionConfig::Postgres(PostgresConfig {
+            server: server(),
+            stop_after: None,
+        });
         let mysql = ConnectionConfig::Mysql(MysqlConfig { server: server() });
         let sqlite = ConnectionConfig::Sqlite(SqliteConfig {
             path: "shop.db".into(),

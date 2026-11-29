@@ -330,6 +330,7 @@ fn postgres_source(server: &ParsedUrl) -> DataSource {
         mcp_login: None,
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: server.config.server.clone(),
+            stop_after: None,
         }),
     }
 }

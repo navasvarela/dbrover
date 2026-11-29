@@ -200,6 +200,7 @@ fn describes_a_schema_of_150_tables_a_batch_at_a_time_on_postgres() {
         mcp_login: None,
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: server.config.server.clone(),
+            stop_after: None,
         }),
     };
     save(&mut engine, &data_source, Some(server.password.clone()));

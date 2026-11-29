@@ -463,6 +463,7 @@ impl ConnectionConfig {
         Ok(match self {
             Self::Postgres(config) => Self::Postgres(PostgresConfig {
                 server: config.server.resolve(variables)?,
+                stop_after: config.stop_after,
             }),
             Self::Mysql(config) => Self::Mysql(MysqlConfig {
                 server: config.server.resolve(variables)?,
@@ -906,6 +907,15 @@ pub struct PostgresConfig {
     /// before the server settings were shared between engines.
     #[serde(flatten)]
     pub server: ServerConfig,
+    /// How long a statement may run, sent as `statement_timeout` when each connection opens,
+    /// so the server stops it (C7e): on Redshift Serverless, what bounds a statement's bill.
+    /// Written only when set.
+    #[serde(
+        rename = "stop_after_seconds",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_after: Option<crate::TimeLimit>,
 }
 
 impl PostgresConfig {
@@ -1867,6 +1877,28 @@ mod tests {
         data_source: Vec<DataSource>,
     }
 
+    /// C7e's limit is written beside the server's settings, only when set.
+    #[test]
+    fn a_postgresql_time_limit_is_written_only_when_set() {
+        let written = "driver = \"postgres\"\nhost = \"db\"\nport = 5439\ndatabase = \"dev\"\n\
+                       user = \"analyst\"\nstop_after_seconds = 600\n";
+        let config: ConnectionConfig = toml::from_str(written).unwrap();
+        let ConnectionConfig::Postgres(postgres) = &config else {
+            panic!("{config:?}");
+        };
+        assert_eq!(postgres.stop_after, crate::TimeLimit::from_seconds(600));
+        assert!(
+            toml::to_string(&config)
+                .unwrap()
+                .contains("stop_after_seconds = 600")
+        );
+        let unlimited = ConnectionConfig::Postgres(PostgresConfig {
+            stop_after: None,
+            ..postgres.clone()
+        });
+        assert!(!toml::to_string(&unlimited).unwrap().contains("stop_after"));
+    }
+
     #[test]
     fn round_trips_through_toml_with_a_driver_tag() {
         let file = File {
@@ -1891,6 +1923,7 @@ mod tests {
                             password_command: None,
                             cloud_sign_in: None,
                         },
+                        stop_after: None,
                     }),
                 },
                 DataSource {
@@ -2517,7 +2550,10 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
-            config: ConnectionConfig::Postgres(PostgresConfig { server }),
+            config: ConnectionConfig::Postgres(PostgresConfig {
+                server,
+                stop_after: None,
+            }),
         };
         let without = toml::to_string(&File {
             data_source: vec![data_source.clone()],
@@ -2650,6 +2686,7 @@ mod tests {
                             password_command: None,
                             cloud_sign_in: None,
                         },
+                        stop_after: None,
                     }),
                 }],
             };
@@ -2955,6 +2992,7 @@ mod tests {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         });
         let sqlite = ConnectionConfig::Sqlite(SqliteConfig {
             path: "/data/app.db".into(),
@@ -3123,6 +3161,7 @@ mod tests {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         });
 
         let error = config.resolve(&Fixed::new(&[])).unwrap_err();

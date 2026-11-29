@@ -2698,6 +2698,7 @@ dependencies = [
  "dbrover-tls",
  "futures-util",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",

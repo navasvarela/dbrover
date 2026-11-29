@@ -109,6 +109,7 @@ impl Fixture {
                 user: role.clone(),
                 ..server.config.server.clone()
             },
+            stop_after: None,
         };
         let mut owner = connect(&runtime, &config, &Password::new(AWKWARD_PASSWORD));
         let server_info = owner.server_info().clone();
@@ -485,6 +486,7 @@ fn dumps_through_an_ssh_tunnel() {
             user: fixture.role.clone(),
             ..ssh.postgres.config.server.clone()
         },
+        stop_after: None,
     };
     let data_source = fixture.data_source(through_ssh);
     let dir = tempfile::tempdir().unwrap();
@@ -1019,6 +1021,7 @@ fn unreachable_source() -> DataSource {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         }),
     }
 }

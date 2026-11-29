@@ -125,6 +125,7 @@ fn data_sources() -> Vec<DataSource> {
             "ledger-postgres",
             ConnectionConfig::Postgres(PostgresConfig {
                 server: server(5432, "ledger"),
+                stop_after: None,
             }),
         ),
         dynamodb("assets-dynamodb"),

@@ -37,6 +37,7 @@ fn with_command(server: ServerConfig, command: PasswordCommand) -> DataSource {
                 password_command: Some(command),
                 ..server
             },
+            stop_after: None,
         }),
     }
 }

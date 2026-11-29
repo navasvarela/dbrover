@@ -95,6 +95,7 @@ fn postgres(name: &str) -> DataSource {
     DataSource {
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: server(5432, "ledger"),
+            stop_after: None,
         }),
         ..sqlite(name)
     }

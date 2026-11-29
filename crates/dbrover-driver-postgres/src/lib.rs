@@ -10,6 +10,7 @@ mod roles;
 mod schema;
 mod search;
 mod table;
+mod time_limit;
 mod tls;
 
 use std::collections::HashMap;
@@ -30,12 +31,15 @@ use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{AsyncMessage, Client, SimpleQueryMessage, Socket};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
+use crate::time_limit::ServerLimit;
 pub use tls::TlsSetupError;
 
 /// Shown in `pg_stat_activity`, so a DBA can tell DbRover's sessions apart.
 const APPLICATION_NAME: &str = "dbrover";
 const PRODUCT: &str = "PostgreSQL";
 const REDSHIFT_PRODUCT: &str = "Amazon Redshift";
+/// What a message says stopped a statement on Redshift.
+const REDSHIFT_SERVER: &str = "Redshift";
 const REDSHIFT_ACTIVITY: DriverError =
     DriverError::Unsupported("Redshift's server activity can't be shown yet.");
 
@@ -72,6 +76,13 @@ pub async fn connect(
         ),
         None => (Catalog::Postgres, ServerInfo::new(PRODUCT, version)),
     };
+    let time_limit = config.stop_after.map(|limit| ServerLimit {
+        limit,
+        server: match catalog {
+            Catalog::Postgres => PRODUCT,
+            Catalog::Redshift => REDSHIFT_SERVER,
+        },
+    });
 
     Ok(PostgresConnection {
         server,
@@ -79,6 +90,7 @@ pub async fn connect(
         others: HashMap::new(),
         server_info,
         catalog,
+        time_limit,
     })
 }
 
@@ -188,6 +200,12 @@ impl Server {
             .await
             .map_err(connect_error)?;
         let connection_task = tokio::spawn(drive_connection(connection, database.to_owned()));
+        if let Some(limit) = self.config.stop_after {
+            client
+                .simple_query(&time_limit::set_statement(limit))
+                .await
+                .map_err(connect_error)?;
+        }
         Ok(DatabaseClient {
             client,
             connection_task,
@@ -240,6 +258,8 @@ pub struct PostgresConnection {
     others: HashMap<String, DatabaseClient>,
     server_info: ServerInfo,
     catalog: Catalog,
+    /// The data source's time limit, which every connection's `statement_timeout` keeps.
+    time_limit: Option<ServerLimit>,
 }
 
 impl PostgresConnection {
@@ -329,7 +349,7 @@ impl Connection for PostgresConnection {
     /// Always runs on the configured database. The console's connection is its own session,
     /// so there is no other database to pick.
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.primary.client, sql).await
+        execution::execute(&self.primary.client, sql, self.time_limit).await
     }
 
     /// Roles belong to the server, but what the role owns is counted in the configured
@@ -481,6 +501,7 @@ mod tests {
                 tls,
                 ..config.server
             },
+            stop_after: config.stop_after,
         }
     }
 
@@ -518,6 +539,7 @@ mod tests {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         };
         let password = parsed
             .get_password()
@@ -797,6 +819,7 @@ mod tests {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         };
 
         conformance::check_connect_failure(connect(&config, None, Route::Direct).await);
@@ -1375,6 +1398,74 @@ mod tests {
             )
             .await
             .unwrap();
+        Box::new(connection).close().await.unwrap();
+    }
+
+    /// The first value of the first row `sql` answers with.
+    async fn first_value(connection: &mut PostgresConnection, sql: &str) -> Option<String> {
+        let mut cursor = connection.execute(sql).await.unwrap();
+        let page = cursor.next_page(1).await.unwrap();
+        cursor.finish().await.unwrap();
+        page.into_iter().next()?.into_iter().next()?
+    }
+
+    /// C7e's exit, on PostgreSQL, whose `statement_timeout` Redshift shares: a data source with
+    /// a one-second limit has a two-second statement stopped by the server, saying which limit
+    /// stopped it, on every connection it opens; one without a limit sends none.
+    #[tokio::test]
+    async fn the_server_stops_a_statement_at_the_data_sources_limit() {
+        let Some((config, password)) = test_server() else {
+            return;
+        };
+        let mut unlimited = connect(&config, password.as_ref(), Route::Direct)
+            .await
+            .unwrap();
+        assert_eq!(
+            first_value(&mut unlimited, "SHOW statement_timeout")
+                .await
+                .as_deref(),
+            Some("0")
+        );
+        Box::new(unlimited).close().await.unwrap();
+
+        let limited = PostgresConfig {
+            stop_after: dbrover_core::TimeLimit::from_seconds(1),
+            ..config
+        };
+        let mut connection = connect(&limited, password.as_ref(), Route::Direct)
+            .await
+            .unwrap();
+        assert_eq!(
+            first_value(&mut connection, "SHOW statement_timeout")
+                .await
+                .as_deref(),
+            Some("1s")
+        );
+        // The server describes the result before it runs the statement, so the cancel comes
+        // with its rows.
+        let error = match connection.execute("SELECT pg_sleep(2)").await {
+            Ok(mut cursor) => cursor.next_page(1).await.unwrap_err(),
+            Err(error) => error,
+        };
+        let said = dbrover_core::describe_error(&error);
+        assert!(
+            said.contains("PostgreSQL stopped it after 1 s, this data source's limit")
+                && said.contains("Raise Stop statements after"),
+            "{said}"
+        );
+        assert!(matches!(
+            &error,
+            DriverError::Statement { sqlstate: Some(code), .. } if code == "57014"
+        ));
+        // A connection to another database, opened for its catalog, has the limit too.
+        let other = connection
+            .client_for(&CatalogPath::root().child(NodeKind::Database, "postgres"))
+            .await
+            .unwrap();
+        let shown = other.simple_query("SHOW statement_timeout").await.unwrap();
+        assert!(shown.iter().any(
+            |message| matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("1s"))
+        ));
         Box::new(connection).close().await.unwrap();
     }
 

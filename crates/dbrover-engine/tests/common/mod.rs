@@ -656,6 +656,7 @@ impl SshTestServer {
                     ssh: Some(self.ssh(login)),
                     ..self.postgres.config.server.clone()
                 },
+                stop_after: None,
             }),
         }
     }
@@ -703,7 +704,10 @@ fn parse_test_url(url: &str) -> ParsedUrl {
         .expect("postgres:// URL");
     let (server, password) = parse_server(rest, "5432");
     ParsedUrl {
-        config: PostgresConfig { server },
+        config: PostgresConfig {
+            server,
+            stop_after: None,
+        },
         password,
     }
 }

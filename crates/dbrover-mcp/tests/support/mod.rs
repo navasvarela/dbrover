@@ -258,7 +258,10 @@ pub fn engines(dir: &Path, project: ProjectId) -> Vec<Engine> {
             data_source: data_source(
                 "postgres",
                 project,
-                ConnectionConfig::Postgres(PostgresConfig { server }),
+                ConnectionConfig::Postgres(PostgresConfig {
+                    server,
+                    stop_after: None,
+                }),
             ),
             password: Some(password),
             table: table.clone(),

@@ -18,12 +18,16 @@ use tokio_postgres::{CancelToken, Client, SimpleQueryMessage, SimpleQueryStream}
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::connection_error;
+use crate::time_limit::{ServerLimit, Watch};
 
+/// Runs `sql`, which the server stops at `limit` if the connection has one (C7e).
 pub(crate) async fn execute(
     client: &Client,
     sql: &str,
+    limit: Option<ServerLimit>,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
-    let to_error = |error| statement_error(sql, error);
+    let watch = Watch::start(limit);
+    let to_error = |error| statement_error_under(sql, error, &watch);
     let stream = client.simple_query_raw(sql).await.map_err(to_error)?;
     let mut cursor = PostgresCursor {
         stream: Box::pin(stream),
@@ -31,6 +35,7 @@ pub(crate) async fn execute(
         rows_reported: None,
         exhausted: false,
         sql: sql.to_owned(),
+        watch,
     };
     cursor.read_header().await?;
     Ok(Box::new(cursor))
@@ -128,6 +133,19 @@ pub(crate) fn statement_error(sql: &str, error: tokio_postgres::Error) -> Driver
     }
 }
 
+/// [`statement_error`], saying so when the server stopped the statement at the connection's
+/// time limit.
+fn statement_error_under(sql: &str, error: tokio_postgres::Error, watch: &Watch) -> DriverError {
+    match watch.stopped(&error) {
+        Some(stopped) => DriverError::Statement {
+            sqlstate: error.code().map(|code| code.code().to_owned()),
+            source: Box::new(stopped),
+            position: None,
+        },
+        None => statement_error(sql, error),
+    }
+}
+
 /// Where in `sql` an error in its check (`CHECK_PREFIX`, `sql`, `CHECK_SUFFIX`) is: the
 /// server counts from the start of the prefix. `None` for a position outside `sql`.
 fn check_position(sql: &str, error: &tokio_postgres::Error) -> Option<usize> {
@@ -162,13 +180,14 @@ struct PostgresCursor {
     rows_reported: Option<u64>,
     exhausted: bool,
     sql: String,
+    watch: Watch,
 }
 
 impl PostgresCursor {
     async fn next_message(&mut self) -> Result<Option<SimpleQueryMessage>, DriverError> {
         match self.stream.next().await {
             Some(Ok(message)) => Ok(Some(message)),
-            Some(Err(error)) => Err(statement_error(&self.sql, error)),
+            Some(Err(error)) => Err(statement_error_under(&self.sql, error, &self.watch)),
             None => Ok(None),
         }
     }

@@ -26,7 +26,10 @@ fn data_source(server: ServerConfig) -> DataSource {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
-        config: ConnectionConfig::Postgres(PostgresConfig { server }),
+        config: ConnectionConfig::Postgres(PostgresConfig {
+            server,
+            stop_after: None,
+        }),
     }
 }
 

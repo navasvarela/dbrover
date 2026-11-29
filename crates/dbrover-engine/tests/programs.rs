@@ -122,6 +122,7 @@ fn shop() -> DataSource {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         }),
     }
 }

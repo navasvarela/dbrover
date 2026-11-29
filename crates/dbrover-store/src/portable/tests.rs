@@ -76,6 +76,7 @@ fn every_kind(home: &Path, beside: &Path, project: ProjectId) -> Vec<DataSource>
                             ca_file: Some(home.join("certs/internal-ca.pem")),
                         },
                     ),
+                    stop_after: None,
                 }),
             )
         },
@@ -442,6 +443,7 @@ fn shows_what_differs_and_updates_or_copies_as_chosen() {
         None,
         ConnectionConfig::Postgres(PostgresConfig {
             server: server("localhost", 5432, TlsMode::Prefer),
+            stop_after: None,
         }),
     );
     let changed = DataSource {
@@ -453,6 +455,7 @@ fn shows_what_differs_and_updates_or_copies_as_chosen() {
                 ),
                 ..server("db.internal", 6432, TlsMode::Prefer)
             },
+            stop_after: None,
         }),
         ..local.clone()
     };
@@ -600,6 +603,7 @@ fn flags_files_this_machine_does_not_have() {
                     ca_file: Some(dir.path().join("missing-ca.pem")),
                 },
             ),
+            stop_after: None,
         }),
     );
     let with_key = data_source(
@@ -617,6 +621,7 @@ fn flags_files_this_machine_does_not_have() {
                 }),
                 ..server("db", 5432, TlsMode::Prefer)
             },
+            stop_after: None,
         }),
     );
     let machine = Machine {

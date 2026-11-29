@@ -379,7 +379,10 @@ impl ManagedService {
             cloud_sign_in: preset.sign_in.initial(),
         };
         match preset.engine {
-            ServiceEngine::Postgres => ConnectionConfig::Postgres(PostgresConfig { server }),
+            ServiceEngine::Postgres => ConnectionConfig::Postgres(PostgresConfig {
+                server,
+                stop_after: None,
+            }),
             ServiceEngine::Mysql => ConnectionConfig::Mysql(MysqlConfig { server }),
             ServiceEngine::SqlServer => ConnectionConfig::SqlServer(SqlServerConfig { server }),
             ServiceEngine::ClickHouse => ConnectionConfig::ClickHouse(ClickHouseConfig {

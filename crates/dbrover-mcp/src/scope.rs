@@ -154,6 +154,7 @@ mod tests {
     fn allows_everything_without_a_list() {
         let config = ConnectionConfig::Postgres(PostgresConfig {
             server: server("app"),
+            stop_after: None,
         });
         assert!(Scope::new(&SchemaScope::All, &config).is_none());
     }
@@ -162,6 +163,7 @@ mod tests {
     fn pins_postgres_unqualified_names_to_the_allowed_schemas() {
         let config = ConnectionConfig::Postgres(PostgresConfig {
             server: server("app"),
+            stop_after: None,
         });
         let scope = Scope::new(&only(&["analytics", "Billing"]), &config).unwrap();
 
@@ -214,6 +216,7 @@ mod tests {
     fn refuses_paths_through_other_schemas() {
         let config = ConnectionConfig::Postgres(PostgresConfig {
             server: server("app"),
+            stop_after: None,
         });
         let scope = Scope::new(&only(&["analytics"]), &config).unwrap();
         let database = CatalogPath::root().child(NodeKind::Database, "app");

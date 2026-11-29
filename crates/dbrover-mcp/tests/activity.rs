@@ -63,7 +63,10 @@ async fn lists_and_stops_sessions_as_the_project_allows() {
         return;
     };
     let project_id = ProjectId::generate();
-    let config = ConnectionConfig::Postgres(PostgresConfig { server });
+    let config = ConnectionConfig::Postgres(PostgresConfig {
+        server,
+        stop_after: None,
+    });
     let production = data_source("production", project_id, config.clone());
     let mut archive = data_source("archive", project_id, config);
     archive.safety = SafetyLevel::ReadOnly;

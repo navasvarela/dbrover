@@ -274,6 +274,7 @@ impl Scratch {
                     database: name.clone(),
                     ..server.config.server.clone()
                 },
+                stop_after: None,
             }),
         };
         Self {

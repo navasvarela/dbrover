@@ -42,6 +42,7 @@ fn every_kind(shared: &Path) -> Vec<(DataSource, Password)> {
                         ca_file: Some(shared.join("internal-ca.pem")),
                     },
                 ),
+                stop_after: None,
             }),
         ),
         (

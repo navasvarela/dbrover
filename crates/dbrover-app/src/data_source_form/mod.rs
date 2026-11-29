@@ -21,7 +21,7 @@ use dbrover_core::{
     ClickHouseConfig, CloudProvider, ConnectionConfig, DataSource, DataSourceId, DriverKind,
     DuckDbConfig, DuckDbDatabase, McpLogin, MysqlConfig, Password, Port, PostgresConfig, ProjectId,
     RedisConfig, SafetyLevel, SourceColor, SqlServerConfig, SqliteConfig, StorageProvider,
-    TemplateError, has_placeholder,
+    TemplateError, TimeLimit, has_placeholder,
 };
 use dbrover_engine::PasswordUpdate;
 use dbrover_engine::read_only::Storage;
@@ -234,6 +234,8 @@ pub enum DriverFields {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostgresFields {
     pub server: ServerFields,
+    /// Kept as the file had it, until the dialog has a field for it (C7g).
+    pub stop_after: Option<TimeLimit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,6 +295,7 @@ impl DriverFields {
         match driver {
             DriverKind::Postgres => Self::Postgres(PostgresFields {
                 server: ServerFields::new(POSTGRES_DEFAULTS),
+                stop_after: None,
             }),
             DriverKind::Sqlite => Self::Sqlite(SqliteFields {
                 path: String::new(),
@@ -335,6 +338,7 @@ impl DriverFields {
         match config {
             ConnectionConfig::Postgres(config) => Self::Postgres(PostgresFields {
                 server: ServerFields::from_config(&config.server, POSTGRES_DEFAULTS),
+                stop_after: config.stop_after,
             }),
             ConnectionConfig::Sqlite(config) => Self::Sqlite(SqliteFields {
                 path: config.path.display().to_string(),
@@ -454,6 +458,7 @@ impl DriverFields {
         Ok(match self {
             Self::Postgres(fields) => ConnectionConfig::Postgres(PostgresConfig {
                 server: fields.server.to_config()?,
+                stop_after: fields.stop_after,
             }),
             Self::Sqlite(fields) => ConnectionConfig::Sqlite(fields.to_config()?),
             Self::Mysql(fields) => ConnectionConfig::Mysql(MysqlConfig {
@@ -706,6 +711,7 @@ mod tests {
                     password_command: None,
                     cloud_sign_in: None,
                 },
+                stop_after: None,
             }),
             ConnectionConfig::Mysql(MysqlConfig {
                 server: ServerConfig {

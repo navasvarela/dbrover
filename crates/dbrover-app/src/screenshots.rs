@@ -1493,6 +1493,7 @@ fn postgres_data_source(url: &str) -> (DataSource, Password) {
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         }),
     };
     (data_source, Password::new(password))
@@ -1935,6 +1936,7 @@ fn import_preview(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture)
                 password_command: None,
                 cloud_sign_in: None,
             },
+            stop_after: None,
         }),
     };
     let archive = DataSource {
