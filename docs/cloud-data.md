@@ -7,7 +7,7 @@ against its container; **C4 built** (2026-11-08), BigQuery tried only against ex
 written from its documentation and the community emulator; **C5 built** (2026-11-23),
 Snowflake tried only against exchanges written from its documentation; **C6 built**
 (2026-11-24), Databricks tried only against exchanges written from its documentation; **C7
-proposed** (2026-11-25), Redshift, its scope awaiting the user's choice. Proposed on
+chosen** (2026-11-29), Redshift, planned and not built. Proposed on
 2026-10-27; the order and the decisions below are confirmed as each milestone starts. The
 providers' priority was set on 2026-10-28: AWS, then Google Cloud, then Azure. On 2026-11-01
 DynamoDB was moved ahead of the track, as the NoSQL track's [N5](nosql.md#n5--dynamodb), with
@@ -1859,8 +1859,8 @@ workspace to see:
 
 ### C7 — Amazon Redshift, signed in with AWS
 
-Proposed on 2026-11-25, after C6; its scope is the user's to choose (see
-[Candidates considered](#candidates-considered-for-c7)), and nothing is built until then.
+Proposed on 2026-11-25, after C6, and chosen by the user on 2026-11-29 over the others in
+[Candidates considered](#candidates-considered-for-c7); nothing is built yet.
 Redshift is AWS's own warehouse, and C1 reached it only halfway: it connects with a database
 user's password, browses tables and views through the `svv_all_*` views, and opens their rows
 read-only. C7 finishes it: signing in with an AWS profile instead of a password, Redshift's own
@@ -1879,8 +1879,8 @@ people use them (the [Stack Overflow Developer Survey
 2025](https://survey.stackoverflow.co/2025/technology/), share of developers using each, read on
 2026-11-25):
 
-1. **Amazon Redshift, finished** (AWS; 2.3 % of developers). Recommended, and written out
-   below. It is AWS's, so it comes first; it needs no new protocol, only Redshift's
+1. **Amazon Redshift, finished** (AWS; 2.3 % of developers). Recommended, chosen on
+   2026-11-29, and written out below. It is AWS's, so it comes first; it needs no new protocol, only Redshift's
    credentials API and its system views, so it is the cheapest; and every Redshift user DbRover
    already has meets its gaps on the first day (no IAM sign-in, rows that can't be edited,
    materialized views that don't show).
@@ -2022,7 +2022,7 @@ Redshift, which needs an account; there is no emulator (see
 Each layer is one pull request in a stack, useful and tested on its own, with no AWS account.
 
 - **C7a — Plan:** this section, the candidates, and the roadmap's entry in layers; once the
-  user chooses the scope, C7's rows in [Decisions](#decisions) and [Risks](#risks).
+  open questions are answered, C7's rows in [Decisions](#decisions) and [Risks](#risks).
 - **C7b — Redshift's IAM sign-in:** **AWS IAM** on a Redshift data source, as the IAM identity
   or a database user, provisioned or Serverless, with the cluster or workgroup from the host or
   the sign-in's settings.
@@ -2069,12 +2069,12 @@ list, and the ignored live test.
 
 #### C7's open questions
 
-These are the user's to decide before C7b, or need an account to see:
+The first is answered; the others are the user's to decide before C7b, or need an account to
+see:
 
-1. **The scope.** Redshift (recommended), Iceberg catalogs, or Firestore and Cosmos DB (see
-   [Candidates considered](#candidates-considered-for-c7)). The last two are used by more
-   developers than Redshift (5.7 % and 4.6 % against 2.3 %), but come after AWS in the
-   providers' order and belong half to the NoSQL track.
+1. **The scope.** Answered on 2026-11-29: Redshift ("Yes, Redshift"), over Iceberg catalogs and
+   Firestore and Cosmos DB (see [Candidates considered](#candidates-considered-for-c7)), though
+   those two are used by more developers than Redshift (5.7 % and 4.6 % against 2.3 %).
 2. **The Data API in C7, or later.** It is a driver of its own (C7f) and the largest layer;
    C7 is useful without it, since an SSH tunnel reaches a private cluster today.
 3. **Editing rows.** Redshift doesn't enforce keys, so an edit by a primary key could change
