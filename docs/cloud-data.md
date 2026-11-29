@@ -1860,7 +1860,8 @@ workspace to see:
 ### C7 — Amazon Redshift, signed in with AWS
 
 Proposed on 2026-11-25, after C6, and chosen by the user on 2026-11-29 over the others in
-[Candidates considered](#candidates-considered-for-c7); nothing is built yet.
+[Candidates considered](#candidates-considered-for-c7), with its
+[open questions](#c7s-open-questions) answered the same day; nothing is built yet.
 Redshift is AWS's own warehouse, and C1 reached it only halfway: it connects with a database
 user's password, browses tables and views through the `svv_all_*` views, and opens their rows
 read-only. C7 finishes it: signing in with an AWS profile instead of a password, Redshift's own
@@ -2069,30 +2070,40 @@ list, and the ignored live test.
 
 #### C7's open questions
 
-The first is answered; the others are the user's to decide before C7b, or need an account to
-see:
+All answered on 2026-11-29; the user took the recommended answer to each ("Use the defaults").
 
 1. **The scope.** Answered on 2026-11-29: Redshift ("Yes, Redshift"), over Iceberg catalogs and
    Firestore and Cosmos DB (see [Candidates considered](#candidates-considered-for-c7)), though
    those two are used by more developers than Redshift (5.7 % and 4.6 % against 2.3 %).
 2. **The Data API in C7, or later.** It is a driver of its own (C7f) and the largest layer;
    C7 is useful without it, since an SSH tunnel reaches a private cluster today.
+   Answered 2026-11-29: in C7, as C7f; it is the only way to reach a cluster in a private
+   network with the AWS sign-in alone.
 3. **Editing rows.** Redshift doesn't enforce keys, so an edit by a primary key could change
    several rows. Keep tables read-only, or allow edits by a key, checking that each changed one
    row and rolling back otherwise?
+   Answered 2026-11-29: tables stay read-only; C7c describes them without offering edits.
 4. **The default time limit.** 10 minutes for a new Serverless data source, as for Snowflake and
    Databricks; none for a provisioned cluster, whose bill a limit doesn't change?
+   Answered 2026-11-29: 10 minutes for a new Serverless data source, none for a provisioned
+   cluster.
 5. **Which sign-in is the default** on a provisioned cluster: the IAM identity
    (`GetClusterCredentialsWithIAM`), or a database user with groups (`GetClusterCredentials`),
    which older setups use.
+   Answered 2026-11-29: the IAM identity; a database user with groups is the other choice.
 6. **RS7's handoff through `UNLOAD`.** A small layer for reports' large results, as C5h was,
    if a report needs it; it needs an IAM role on the cluster that can write the bucket.
+   Answered 2026-11-29: not in C7; reports read Redshift's rows as text until a report needs
+   more.
 7. **The object helpers' Redshift DDL** (`DISTKEY`, `SORTKEY`, `ENCODE`) stays out, as for
    BigQuery, Snowflake and Databricks, unless asked for.
+   Answered 2026-11-29: it stays out.
 8. **Seen only live:** the user name a role gets from `GetClusterCredentialsWithIAM`; whether a
    connection outlives its credentials' expiry, as RDS's do; the words of a refused sign-in and
    of a statement past its limit; how the Data API writes dates, timestamps, `DECIMAL` and
    `SUPER`; and `SHOW VIEW`'s answer for a materialized view.
+   Answered 2026-11-29: listed in C7's demo note as live checks, with the ignored live test
+   (`DBROVER_TEST_REDSHIFT_LIVE`); until someone runs them, DbRover goes by the documentation.
 
 ## Decisions
 
@@ -2206,6 +2217,19 @@ C6's own decisions, taken on 2026-11-24 when it started; each can be overturned 
 | Checking statements as they are typed | **The syntax check only;** no `EXPLAIN`. | Typing never starts a warehouse; Databricks's own errors show when the statement runs. |
 | Testing | **Exchanges written from the reference, replayed on `127.0.0.1` on every pull request, external links and Arrow chunks included, and an ignored live test for the user.** No emulator. | CI needs no workspace; what only Databricks shows waits for the live run, which the demo note lists. |
 
+C7's own decisions, taken on 2026-11-29 when it started; each can be overturned in review.
+
+| Question | Chosen | Consequence |
+| --- | --- | --- |
+| How Redshift signs in with AWS | **Redshift's credentials API, then PostgreSQL's protocol:** `GetClusterCredentialsWithIAM` by default, `GetClusterCredentials` as a named database user with groups, Serverless's `GetCredentials`, through `aws-sdk-redshift` and `aws-sdk-redshiftserverless` on ring, asked for on every connection for 900 seconds. | No password is kept; the PostgreSQL driver is unchanged. Two SDK crates more to build. |
+| Which cluster or workgroup | **Read from the host** (`*.redshift.amazonaws.com`, `*.redshift-serverless.amazonaws.com`), or named in the sign-in for a tunnel, a private endpoint or a custom domain. | Most data sources need nothing more than **AWS IAM**; one reached any other way says which cluster to ask for. |
+| Editing rows | **Read-only,** as C1 left them. | Redshift's keys aren't enforced, so no edit can change rows the user didn't mean to. |
+| The time limit | **`stop_after_seconds` sent as `SET statement_timeout`** when each connection opens: 10 minutes for a new Serverless data source, none for a provisioned cluster. | Redshift stops the statement itself, on either path; nothing is estimated before running. |
+| The Data API | **In C7, as `dbrover-driver-redshift` on `JobService`,** a Data API session per console, values shown as text. | A private cluster is reached without a tunnel; a statement takes a poll more than over the network. |
+| Large results for reports | **No `UNLOAD` handoff in C7;** rows as text. | Reports on Redshift read as every text engine does; a handoff waits for a report that needs it. |
+| Redshift's DDL in the object helpers | **Left out,** as for BigQuery, Snowflake and Databricks. | `DISTKEY`, `SORTKEY` and `ENCODE` are written by hand in a console. |
+| Testing | **AWS's calls replayed on `127.0.0.1`, the catalog on stand-in views in the PostgreSQL test server, the Data API through a test server that runs on it, and an ignored live test for the user.** | CI needs no account; what only Redshift shows waits for the live run, which the demo note lists. |
+
 ## Risks
 
 - **Surprise bills.** A missed automatic query on a large table costs the user money. Every
@@ -2228,6 +2252,10 @@ C6's own decisions, taken on 2026-11-24 when it started; each can be overturned 
   aren't Redshift's, and SQL Server with a warehouse forced isn't Synapse or Fabric. Each
   stand-in shows DbRover's own queries are well formed and avoid what the service lacks; only
   the services show the rest, and C1's demo note lists each one to try.
+- **Redshift without an account.** C7 is built from AWS's references alone: the user name a
+  role signs in as, the words of a refused sign-in and of a statement past its limit, and how
+  the Data API writes dates, `DECIMAL` and `SUPER` are guesses until C7's demo note is tried
+  live, and the manual says so.
 - **Catalog differences documented wrongly or changing.** Synapse's and Fabric's supported
   views and DDL change often (Fabric is young). The capability table is one place to correct,
   and anything it wrongly allows fails with the warehouse's own error rather than silently.

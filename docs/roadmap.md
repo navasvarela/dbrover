@@ -896,17 +896,17 @@ shared groundwork and the open decisions, is in [Cloud and big data](cloud-data.
       arrives as a `DECIMAL(18,2)`; **Explain report** shows `EXPLAIN COST` and an estimate.
     - Any answer that differs from the replayed exchanges goes into
       `crates/dbrover-driver-databricks/src/tests/exchanges/`.
-- **C7 — Amazon Redshift, signed in with AWS** (planned, proposed 2026-11-25 and chosen
-  2026-11-29, after C6): Redshift finished, after C1 reached it with a password and
-  read-only tables. Signing in with an AWS profile through Redshift's credentials API, Redshift's
+- **C7 — Amazon Redshift, signed in with AWS** (in progress, proposed 2026-11-25 and chosen
+  2026-11-29, after C6, its open questions answered the same day with the recommended
+  answers): Redshift finished, after C1 reached it with a password and read-only tables. Signing in with an AWS profile through Redshift's credentials API, Redshift's
   own table descriptions, materialized views, functions and procedures in the explorer, C5's time
   limit kept by Redshift's `statement_timeout`, and the Redshift Data API for a cluster with no
   route to it. Planned in
   [Cloud and big data](cloud-data.md#c7--amazon-redshift-signed-in-with-aws), with the
   alternatives considered (Iceberg catalogs, and Firestore and Cosmos DB) and why they rank lower.
   In layers, one PR each:
-  - **C7a — Plan:** C7's scope, the candidates, the open questions, and this entry; C7's
-    decisions and risks once its open questions are answered.
+  - **C7a — Plan:** C7's scope, the candidates, the open questions and their answers, C7's
+    decisions and risks, and this entry.
   - **C7b — Redshift's IAM sign-in:** a user and password from `GetClusterCredentialsWithIAM`,
     `GetClusterCredentials` or Serverless's `GetCredentials`, asked for on every connection.
   - **C7c — Redshift's table description:** columns with their encoding, distribution and sort
