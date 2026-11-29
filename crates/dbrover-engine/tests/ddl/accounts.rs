@@ -107,7 +107,6 @@ fn creates_a_sql_server_login_whose_hash_stays_out_of_the_history() {
     let Some((config, password)) = sqlserver_test_server() else {
         return;
     };
-    let database = config.server.database.clone();
     let dir = tempfile::tempdir().unwrap();
     let mut engine = start(dir.path());
     let sqlserver = data_source("sqlserver", ConnectionConfig::SqlServer(config));
@@ -118,6 +117,7 @@ fn creates_a_sql_server_login_whose_hash_stays_out_of_the_history() {
         "{management:?}"
     );
     let login = unique("w18f", &sqlserver);
+    let database = create_database_for_logins(&mut engine, sqlserver.id, &login);
     let hash = SqlServerHash::hash("W18f-Pass-2026!");
     let create = DdlOperation::SqlServer(SqlServerOperation::CreateLogin {
         name: login.clone(),
@@ -164,17 +164,77 @@ fn creates_a_sql_server_login_whose_hash_stays_out_of_the_history() {
     let drop = DdlOperation::SqlServer(SqlServerOperation::DropLogin {
         name: login.clone(),
         users: vec![dbrover_core::DatabaseUserName {
-            database,
+            database: database.clone(),
             user: login,
         }],
     });
     let statements = ddl_statements(&[drop], Dialect::SqlServer).unwrap();
     assert_eq!(apply(&mut engine, sqlserver.id, statements), Ok(()));
+    drop_database(&mut engine, sqlserver.id, &database);
     engine.shut_down();
 }
 
+/// Creates a database of its own for a SQL Server test that creates logins and maps them to
+/// users in it, and returns its name.
+///
+/// The engine applies `CREATE LOGIN` and the `CREATE USER` and `ALTER ROLE` that map it in
+/// one transaction. That transaction takes the server's permissions lock first and the
+/// database's principal locks next. A login to that database, or `DROP USER` with
+/// `DROP LOGIN` in another transaction, takes them in the other order. Every SQL Server test
+/// logs in to the test database, so users mapped there made SQL Server pick one of those
+/// sessions as a deadlock victim (error 1205). In a database no other test uses, the cycle
+/// can't close.
+fn create_database_for_logins(
+    engine: &mut TestEngine,
+    data_source: DataSourceId,
+    login: &str,
+) -> String {
+    let database = format!("{login}_db");
+    query(
+        engine,
+        data_source,
+        &format!("CREATE DATABASE [{database}]"),
+    );
+    database
+}
+
+/// Drops `database`, which nothing may still be connected to.
+fn drop_database(engine: &mut TestEngine, data_source: DataSourceId, database: &str) {
+    query(engine, data_source, &format!("DROP DATABASE [{database}]"));
+}
+
+/// How SQL Server's error for a session it chose as a deadlock victim reads in an error
+/// message.
+const DEADLOCK_VICTIM: &str = "(code: 1205,";
+
+/// How many times [`try_children`] asks before reporting a deadlock.
+const DEADLOCK_ATTEMPTS: usize = 3;
+
 /// The children at `path` of `data_source`, or why it couldn't connect or list them.
+///
+/// A new login, and the listing of the logins folder, read the server's logins while
+/// `DROP LOGIN` in another test changes them. The reader takes the server's principal lock and
+/// then the logins' rows, `DROP LOGIN` the rows and then the lock, so SQL Server may choose the
+/// reader as a deadlock victim (error 1205). Logins are server-wide: a database of the test's
+/// own can't keep them apart, as [`create_database_for_logins`] does for users. So that error,
+/// and only that one, is asked for again.
 fn try_children(
+    engine: &mut TestEngine,
+    data_source: DataSourceId,
+    path: CatalogPath,
+) -> Result<Vec<String>, String> {
+    let mut attempts = 1;
+    loop {
+        match children_once(engine, data_source, path.clone()) {
+            Err(error) if error.contains(DEADLOCK_VICTIM) && attempts < DEADLOCK_ATTEMPTS => {
+                attempts += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
+fn children_once(
     engine: &mut TestEngine,
     data_source: DataSourceId,
     path: CatalogPath,
@@ -343,12 +403,14 @@ fn w18_exit() {
     }
 
     if let Some((config, password)) = sqlserver_test_server() {
-        let database = config.server.database.clone();
         let admin = data_source("sqlserver", ConnectionConfig::SqlServer(config.clone()));
         save(&mut engine, &admin, Some(password));
         let login = unique("w18x", &admin);
+        let database = create_database_for_logins(&mut engine, admin.id, &login);
         let table = format!("{login}_orders");
-        let setup = vec![format!("CREATE TABLE dbo.[{table}] (id int PRIMARY KEY)")];
+        let setup = vec![format!(
+            "CREATE TABLE [{database}].dbo.[{table}] (id int PRIMARY KEY)"
+        )];
         assert_eq!(apply(&mut engine, admin.id, setup), Ok(()));
         let hash = SqlServerHash::hash(PASSWORD);
         hashes.push(hash.as_str()[2..].to_owned());
@@ -379,6 +441,7 @@ fn w18_exit() {
 
         let mut as_login = config.clone();
         as_login.server.user.clone_from(&login);
+        as_login.server.database.clone_from(&database);
         let reader = data_source("as the new login", ConnectionConfig::SqlServer(as_login));
         save(&mut engine, &reader, Some(Password::new(PASSWORD)));
         let tables = CatalogPath::root()
@@ -400,6 +463,7 @@ fn w18_exit() {
 
         // SQL Server won't drop a login that is still connected.
         disconnect(&mut engine, reader.id);
+        wait_until_logged_out(&mut engine, admin.id, &login);
         let drop = DdlOperation::SqlServer(SqlServerOperation::DropLogin {
             name: login.clone(),
             users: vec![dbrover_core::DatabaseUserName {
@@ -407,8 +471,7 @@ fn w18_exit() {
                 user: login.clone(),
             }],
         });
-        let mut statements = ddl_statements(&[drop], Dialect::SqlServer).unwrap();
-        statements.push(format!("DROP TABLE dbo.[{table}]"));
+        let statements = ddl_statements(&[drop], Dialect::SqlServer).unwrap();
         assert_eq!(apply(&mut engine, admin.id, statements), Ok(()));
         let users = CatalogPath::root()
             .child(NodeKind::Database, &database)
@@ -425,6 +488,7 @@ fn w18_exit() {
                 .contains(&login)
         );
         check_history(&mut engine, admin.id, &hashes);
+        drop_database(&mut engine, admin.id, &database);
     }
     engine.shut_down();
 }
@@ -442,6 +506,21 @@ fn check_history(engine: &mut TestEngine, data_source: DataSourceId, hashes: &[S
         for hash in hashes {
             assert!(!entry.sql.contains(hash.as_str()), "{}", entry.sql);
         }
+    }
+}
+
+/// Waits until SQL Server has no session for `login` any more. The engine reports a session
+/// disconnected once it has closed the connection, which the server may not have ended yet.
+fn wait_until_logged_out(engine: &mut TestEngine, admin: DataSourceId, login: &str) {
+    let sessions =
+        format!("SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE login_name = N'{login}'");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while query(engine, admin, &sessions) != [[Some("0".to_owned())]] {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{login} is still logged in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 
