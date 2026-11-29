@@ -17,13 +17,25 @@ CREATE VIEW dbrover_redshift_stand_in.svv_all_tables AS
         table_name::text AS table_name,
         CASE table_type WHEN 'BASE TABLE' THEN 'TABLE'
             WHEN 'FOREIGN' THEN 'EXTERNAL TABLE' ELSE table_type END::text AS table_type
-    FROM information_schema.tables;
+    FROM information_schema.tables
+    -- Redshift lists a materialized view as a view here too.
+    UNION ALL
+    SELECT current_database()::text, schemaname::text, matviewname::text, 'VIEW'::text
+    FROM pg_matviews;
+-- information_schema leaves out materialized views' columns, which pg_attribute holds.
 CREATE VIEW dbrover_redshift_stand_in.svv_all_columns AS
     SELECT table_catalog::text AS database_name, table_schema::text AS schema_name,
         table_name::text AS table_name, column_name::text AS column_name,
         ordinal_position::integer AS ordinal_position, data_type::text AS data_type,
         is_nullable::text AS is_nullable
-    FROM information_schema.columns;
+    FROM information_schema.columns
+    UNION ALL
+    SELECT current_database()::text, n.nspname::text, c.relname::text, a.attname::text,
+        a.attnum::integer, format_type(a.atttypid, a.atttypmod),
+        CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'm' AND a.attnum > 0 AND NOT a.attisdropped;
 CREATE TABLE dbrover_redshift_stand_in.stand_in_keys (
     schema_name text, table_name text, column_name text,
     encoding text, distkey boolean, sortkey integer
@@ -48,6 +60,24 @@ CREATE TABLE dbrover_redshift_stand_in.stand_in_table_info (
 CREATE VIEW dbrover_redshift_stand_in.svv_table_info AS
     SELECT current_database()::text AS database, "schema", "table", diststyle, size, tbl_rows
     FROM dbrover_redshift_stand_in.stand_in_table_info;
+-- Which materialized views are stale, which PostgreSQL doesn't keep.
+CREATE TABLE dbrover_redshift_stand_in.stand_in_stale (schema_name text, name text);
+CREATE VIEW dbrover_redshift_stand_in.svv_mv_info AS
+    SELECT current_database()::text AS database_name, m.schemaname::text AS schema_name,
+        m.matviewowner::text AS user_name, m.matviewname::text AS name,
+        CASE WHEN s.name IS NULL THEN 'f' ELSE 't' END::char(1) AS is_stale,
+        1 AS state, 'f'::char(1) AS autorefresh, 'f'::char(1) AS autorewrite
+    FROM pg_matviews m LEFT JOIN dbrover_redshift_stand_in.stand_in_stale s
+        ON s.schema_name = m.schemaname AND s.name = m.matviewname;
+CREATE VIEW dbrover_redshift_stand_in.svv_redshift_functions AS
+    SELECT current_database()::text AS database_name, n.nspname::text AS schema_name,
+        p.proname::text AS function_name,
+        CASE p.prokind WHEN 'p' THEN 'STORED PROCEDURE' WHEN 'a' THEN 'AGGREGATE FUNCTION'
+            ELSE 'REGULAR FUNCTION' END::text AS function_type,
+        oidvectortypes(p.proargtypes)::text AS argument_type,
+        CASE WHEN p.prokind = 'p' THEN NULL ELSE format_type(p.prorettype, NULL) END::text
+            AS result_type
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace;
 
 CREATE SCHEMA dbrover_redshift_sales;
 CREATE TABLE dbrover_redshift_sales.orders (
@@ -56,9 +86,21 @@ CREATE TABLE dbrover_redshift_sales.orders (
 COMMENT ON COLUMN dbrover_redshift_sales.orders.id IS 'the order''s id';
 CREATE VIEW dbrover_redshift_sales.big_orders AS
     SELECT id FROM dbrover_redshift_sales.orders WHERE total > 100;
+CREATE MATERIALIZED VIEW dbrover_redshift_sales.order_totals AS
+    SELECT customer_id, sum(total) AS total FROM dbrover_redshift_sales.orders
+    GROUP BY customer_id;
+CREATE MATERIALIZED VIEW dbrover_redshift_sales.daily_orders AS
+    SELECT created_at::date AS day, count(*) AS orders FROM dbrover_redshift_sales.orders
+    GROUP BY 1;
+CREATE FUNCTION dbrover_redshift_sales.order_total(integer) RETURNS numeric
+    LANGUAGE sql AS 'SELECT total FROM dbrover_redshift_sales.orders WHERE id = $1';
+CREATE PROCEDURE dbrover_redshift_sales.refresh_totals(integer, character varying)
+    LANGUAGE sql AS 'SELECT 1';
 INSERT INTO dbrover_redshift_stand_in.stand_in_keys VALUES
     ('dbrover_redshift_sales', 'orders', 'id', 'az64', false, 2),
     ('dbrover_redshift_sales', 'orders', 'customer_id', 'az64', true, 0),
     ('dbrover_redshift_sales', 'orders', 'created_at', 'raw', false, 1);
+INSERT INTO dbrover_redshift_stand_in.stand_in_stale VALUES
+    ('dbrover_redshift_sales', 'order_totals');
 INSERT INTO dbrover_redshift_stand_in.stand_in_table_info VALUES
     ('dbrover_redshift_sales', 'orders', 'KEY(customer_id)', 12, 1234);

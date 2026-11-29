@@ -1223,10 +1223,35 @@ mod tests {
             CatalogPath::root().child(NodeKind::Database, config.server.database.clone());
         let schema = database.child(NodeKind::Schema, "dbrover_redshift_sales");
         let orders = folder(&schema, FolderKind::Tables).child(NodeKind::Table, "orders");
-        let expected: [(CatalogPath, &[&str]); 4] = [
-            (schema.clone(), &["tables", "views"]),
+        let materialized = folder(&schema, FolderKind::MaterializedViews);
+        let expected: [(CatalogPath, &[&str]); 8] = [
+            (
+                schema.clone(),
+                &[
+                    "tables",
+                    "views",
+                    "materialized views",
+                    "functions",
+                    "procedures",
+                ],
+            ),
             (folder(&schema, FolderKind::Tables), &["orders"]),
             (folder(&schema, FolderKind::Views), &["big_orders"]),
+            (materialized.clone(), &["daily_orders", "order_totals"]),
+            (
+                materialized
+                    .child(NodeKind::MaterializedView, "order_totals")
+                    .child(NodeKind::Folder(FolderKind::Columns), "columns"),
+                &["customer_id", "total"],
+            ),
+            (
+                folder(&schema, FolderKind::Functions),
+                &["order_total(integer)"],
+            ),
+            (
+                folder(&schema, FolderKind::Procedures),
+                &["refresh_totals(integer, character varying)"],
+            ),
             (
                 folder(&orders, FolderKind::Columns),
                 &["id", "customer_id", "created_at", "total"],
@@ -1258,6 +1283,30 @@ mod tests {
         );
         let found = nodes.iter().find(|node| node.path == orders).unwrap();
         assert!(found.has_definition, "a table of the connected database");
+        let stale = |name: &str| {
+            let path = materialized.child(NodeKind::MaterializedView, name);
+            detail_of(&nodes, &path)
+        };
+        assert_eq!(
+            (
+                stale("order_totals").as_str(),
+                stale("daily_orders").as_str()
+            ),
+            ("stale", "")
+        );
+        let function = folder(&schema, FolderKind::Functions)
+            .child(NodeKind::Function, "order_total(integer)");
+        assert_eq!(detail_of(&nodes, &function), "returns numeric");
+        let procedure = folder(&schema, FolderKind::Procedures).child(
+            NodeKind::Procedure,
+            "refresh_totals(integer, character varying)",
+        );
+        let shown = |path: &CatalogPath| {
+            nodes
+                .iter()
+                .any(|node| node.path == *path && node.has_definition)
+        };
+        assert!(shown(&procedure) && !shown(&function));
 
         // A user who may not read SVV_TABLE_INFO gets none of its rows: the table's keys, and
         // the line saying why its size is missing.
@@ -1301,6 +1350,7 @@ mod tests {
             paths,
             [
                 folder(&schema, FolderKind::Views).child(NodeKind::View, "big_orders"),
+                materialized.child(NodeKind::MaterializedView, "daily_orders"),
                 orders.clone()
             ]
         );

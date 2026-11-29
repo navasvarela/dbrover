@@ -9,9 +9,12 @@
 //! Redshift takes no arrays as parameters, and has no `COLLATE "C"`: levels are listed whole
 //! and filtered here, and nothing here sends either.
 //!
-//! A table's and a column's details are Redshift's own description of them (`layout`, C7c).
+//! A table's and a column's details are Redshift's own description of them (`layout`, C7c);
+//! materialized views, functions and procedures are listed from views of their own
+//! (`objects`, C7d).
 
 mod layout;
+mod objects;
 
 #[cfg(test)]
 pub(crate) use layout::NO_TABLE_INFO;
@@ -28,7 +31,13 @@ use tokio_postgres::{Client, Row, SimpleQueryMessage};
 
 use crate::connection_error;
 
-const SCHEMA_FOLDERS: &[FolderKind] = &[FolderKind::Tables, FolderKind::Views];
+const SCHEMA_FOLDERS: &[FolderKind] = &[
+    FolderKind::Tables,
+    FolderKind::Views,
+    FolderKind::MaterializedViews,
+    FolderKind::Functions,
+    FolderKind::Procedures,
+];
 const RELATION_FOLDERS: &[FolderKind] = &[FolderKind::Columns];
 
 /// `svv_all_tables.table_type` of a view; every other type (`TABLE`, `EXTERNAL TABLE`, a
@@ -117,6 +126,7 @@ fn relation_kind(folder: FolderKind) -> Option<NodeKind> {
     match folder {
         FolderKind::Tables => Some(NodeKind::Table),
         FolderKind::Views => Some(NodeKind::View),
+        FolderKind::MaterializedViews => Some(NodeKind::MaterializedView),
         _ => None,
     }
 }
@@ -143,6 +153,21 @@ pub(crate) async fn children(
         Level::Databases => databases(client, path).await,
         Level::Schemas { database } => schemas(client, path, database).await,
         Level::SchemaFolders => Ok(folders(path, SCHEMA_FOLDERS)),
+        Level::Relations {
+            database,
+            schema,
+            folder: FolderKind::MaterializedViews,
+        } => objects::materialized_views(client, path, database, schema).await,
+        Level::Relations {
+            database,
+            schema,
+            folder: FolderKind::Functions,
+        } => objects::routines(client, path, database, schema, NodeKind::Function).await,
+        Level::Relations {
+            database,
+            schema,
+            folder: FolderKind::Procedures,
+        } => objects::routines(client, path, database, schema, NodeKind::Procedure).await,
         Level::Relations {
             database,
             schema,
@@ -245,7 +270,11 @@ async fn relations(
          WHERE database_name = $1 AND schema_name = $2 AND table_type {wanted} '{VIEW_TYPE}' \
          ORDER BY 1"
     );
-    let rows = query(client, &sql, &[&database, &schema]).await?;
+    let mut rows = query(client, &sql, &[&database, &schema]).await?;
+    if kind == NodeKind::View {
+        let materialized = objects::materialized_view_names(client, database, schema).await?;
+        rows.retain(|row| text(row, 0).is_ok_and(|name| !materialized.contains(&name)));
+    }
     let in_connected_database = match rows.first() {
         Some(row) => is_true(&text(row, 2)?),
         None => return Ok(Vec::new()),
@@ -334,7 +363,8 @@ async fn columns(
         .collect()
 }
 
-/// The connected database's tables and views whose names contain the search's text, by name.
+/// The connected database's tables, views and materialized views whose names contain the
+/// search's text, by name.
 pub(crate) async fn search(
     client: &Client,
     search: &CatalogSearch,
@@ -349,15 +379,18 @@ pub(crate) async fn search(
     );
     let pattern = like_contains(&search.text);
     let rows = query(client, &sql, &[&pattern]).await?;
+    let materialized = objects::connected_materialized_views(client).await?;
     let nodes = rows
         .iter()
         .map(|row| {
             let (database, schema, name) = (text(row, 0)?, text(row, 1)?, text(row, 2)?);
             let table_type = text(row, 3)?;
-            let (kind, folder) = if table_type == VIEW_TYPE {
-                (NodeKind::View, FolderKind::Views)
-            } else {
-                (NodeKind::Table, FolderKind::Tables)
+            let (kind, folder) = match table_type.as_str() {
+                VIEW_TYPE if materialized.contains(&(schema.clone(), name.clone())) => {
+                    (NodeKind::MaterializedView, FolderKind::MaterializedViews)
+                }
+                VIEW_TYPE => (NodeKind::View, FolderKind::Views),
+                _ => (NodeKind::Table, FolderKind::Tables),
             };
             let folder_path = CatalogPath::root()
                 .child(NodeKind::Database, database)
@@ -375,26 +408,31 @@ pub(crate) async fn search(
     Ok(CatalogMatches::cut(nodes, search.limit))
 }
 
-/// The statement `SHOW TABLE` or `SHOW VIEW` answers with for a relation of the connected
-/// database, which is how Redshift keeps a table's DDL: there is no `pg_get_tabledef`.
+/// The statement that shows an object of the connected database's DDL, which is how Redshift
+/// keeps it: there is no `pg_get_tabledef`. `SHOW VIEW` shows a materialized view's too, and
+/// `SHOW PROCEDURE` needs the procedure's argument types.
 pub(crate) fn definition_statement(path: &CatalogPath) -> Option<String> {
-    let [database, schema, folder, relation] = path.segments() else {
+    let [database, schema, folder, object] = path.segments() else {
         return None;
     };
-    let in_place = database.kind == NodeKind::Database
-        && schema.kind == NodeKind::Schema
-        && is_relation_in(folder, relation);
-    let keyword = match relation.kind {
-        NodeKind::Table => "TABLE",
-        _ => "VIEW",
-    };
-    in_place.then(|| {
+    if database.kind != NodeKind::Database || schema.kind != NodeKind::Schema {
+        return None;
+    }
+    let shown = |keyword: &str| {
         format!(
             "SHOW {keyword} {}.{}",
             Quoting::STANDARD.identifier(&schema.name),
-            Quoting::STANDARD.identifier(&relation.name)
+            Quoting::STANDARD.identifier(&object.name)
         )
-    })
+    };
+    match (folder_kind(folder), object.kind) {
+        (Some(FolderKind::Procedures), NodeKind::Procedure) => {
+            objects::show_procedure(&schema.name, &object.name)
+        }
+        _ if !is_relation_in(folder, object) => None,
+        (_, NodeKind::Table) => Some(shown("TABLE")),
+        _ => Some(shown("VIEW")),
+    }
 }
 
 pub(crate) async fn definition(client: &Client, path: &CatalogPath) -> Result<String, DriverError> {
@@ -442,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn shows_the_ddl_of_tables_and_views_only() {
+    fn shows_the_ddl_of_relations_and_procedures_only() {
         let schema = CatalogPath::root()
             .child(NodeKind::Database, "dev")
             .child(NodeKind::Schema, "Sales");
@@ -462,6 +500,27 @@ mod tests {
                 None,
             ),
             (views.child(NodeKind::Table, "misfiled"), None),
+            (
+                schema
+                    .child(
+                        NodeKind::Folder(FolderKind::MaterializedViews),
+                        "materialized views",
+                    )
+                    .child(NodeKind::MaterializedView, "order_totals"),
+                Some(r#"SHOW VIEW "Sales"."order_totals""#),
+            ),
+            (
+                schema
+                    .child(NodeKind::Folder(FolderKind::Procedures), "procedures")
+                    .child(NodeKind::Procedure, "refresh(integer, character varying)"),
+                Some(r#"SHOW PROCEDURE "Sales"."refresh"(integer, character varying)"#),
+            ),
+            (
+                schema
+                    .child(NodeKind::Folder(FolderKind::Functions), "functions")
+                    .child(NodeKind::Function, "total(integer)"),
+                None,
+            ),
         ] {
             assert_eq!(definition_statement(&path).as_deref(), expected, "{path}");
         }
