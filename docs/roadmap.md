@@ -2406,6 +2406,52 @@ three to five, **L** a track of its own).
   is left. Careful data sources ask first and read-only ones refuse; no password or hash
   appears in the history, the log or the review panel.
 
+- **W19 — Images, bytes and shapes in the value panel (M):** planned on 2026-11-29 in
+  [Images, bytes and shapes in the value panel](value-viewers.md), its questions not yet
+  answered. The value panel beside the grid shows an image as a picture, any other bytes in a
+  hex view, and a geometry as a shape on plain axes, each copied and saved as its raw bytes.
+  Fourth in the competitor-gap review of 2026-11-25: DataGrip, DBeaver and DBX all have it.
+  - **Choosing the viewer:** from the column's declared type, then the value's first bytes or
+    its text (PNG, JPEG, GIF, WebP, BMP, ICO and SVG drawn; PDF, archives and other formats
+    named); **Show as** to override, kept down a column.
+  - **Size:** up to 64 KiB of each value kept in the grid as the engine's hex, in one shared
+    module instead of each driver's 64-byte rule; a longer value fetched by the row's key when
+    the panel shows it, up to 64 MiB, with Cancel; a keyless result says why it can't.
+  - **The hex view:** offset, 16 bytes in two groups, the bytes as text; only the rows on
+    screen drawn; Copy as hex, the engine's literal, Base64 or text; **Save…**; **Load from
+    file…** on a grid that can be edited.
+  - **Geometry:** PostGIS (`geometry`, `geography`, as hex EWKB), MySQL's and MariaDB's stored
+    form, GeoPackage and SpatiaLite blobs, DuckDB's `GEOMETRY`, SQL Server's `geometry` and
+    `geography`, ClickHouse's geo types, and WKT and GeoJSON in any text; drawn with egui's
+    painter, with WKT, EWKT and GeoJSON beside it; **Map of column** for the loaded rows.
+  - **Network:** none by default. A basemap (OpenStreetMap or a tile URL of one's own) is
+    opt-in in Settings, for WGS 84 and Web Mercator shapes only.
+  - **History and MCP:** nothing new proposed.
+  - **W19a — The plan:** the design and this entry.
+  - **W19b — Bytes in the grid:** the shared spellings and inline limit, content signatures,
+    `Dialect::value_content`, the drivers moved onto them, the cell's type and key in the
+    panel.
+  - **W19c — The hex view and whole values:** `read_value` by key with Cancel, the hex view,
+    Copy, Save, Load from file.
+  - **W19d — The image view:** the decoders and their limits, fit and zoom, Base64 and `data:`
+    images.
+  - **W19e — Reading geometries:** a `dbrover-geometry` crate with each engine's readers, tested
+    on values the servers made, and the drivers' geometry columns.
+  - **W19f — The map on plain axes:** drawing, zoom, pan, hover, **Map of column**, **Show on
+    map** in the JSON tree.
+  - **W19g — The basemap, opt-in:** the setting, Web Mercator, tiles with a cache and
+    attribution, offline fallback.
+  - **W19h — Manual and demo note:** the value panel's sections with pictures, and the exit as
+    a test.
+
+  **Exit:** on the SQLite shop fixture, a product's photo shows as a picture with its format and
+  size, **Save…** writes the same bytes, and **Show as › Hex** shows them with offsets; a 5 MB blob
+  in a keyed table is fetched when shown and not before, and one in a join says why it can't
+  be; on the MySQL test server a `POLYGON` in SRID 4326 is drawn on axes in longitude and
+  latitude, and **Map of column** selects a row when its shape is clicked; PostgreSQL's `bytea`
+  and a recorded PostGIS value show the same way; with the basemap off, no request leaves the
+  app.
+
 ## Diagrams track
 
 Pictures of a schema. Every other tool in [the comparison](comparison.md) has ER diagrams, and

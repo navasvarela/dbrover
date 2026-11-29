@@ -14,6 +14,8 @@ W16, searching a database's data, planned on 2026-11-25 in
 engines' own programs, planned on 2026-11-27 in [Dump and restore](dump-restore.md) and built.
 W18, users beyond PostgreSQL (MySQL's and MariaDB's accounts, SQL Server's logins and users),
 planned on 2026-11-27 in [Users beyond PostgreSQL](users-beyond-postgres.md) and built.
+W19, images, bytes and geometry in the value panel, planned on 2026-11-29 in
+[Images, bytes and shapes in the value panel](value-viewers.md).
 Proposed on 2026-10-24.
 
 DbRover browses, queries and edits PostgreSQL, SQLite, MySQL and MariaDB, and ships as a
