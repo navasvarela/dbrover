@@ -39,6 +39,12 @@ line for each column and constraint that differs: `~ total: type: numeric(10,2) 
 numeric(12,2)`, `+ column note`, `− check orders_total_check`. The boxes above the list hide a
 kind. When nothing differs, the tab says **The schemas are the same.**
 
+When the left side's data source has [DDL rules](objects.md#ddl-rules), **Ignore the columns the
+left side's rules leave out** takes the columns its name patterns match out of both sides, with
+the keys, constraints and indexes that name them, so a loader's columns on one server don't show
+as differences from another that doesn't have them, and the script never adds or drops them. It
+is on until you untick it. Snapshots are always written whole.
+
 Select an object to see its definition from each side, side by side, with the lines that
 differ marked. An object on one side only shows an empty side opposite it.
 
@@ -164,7 +170,7 @@ does: with its saved password or password command, and through its SSH tunnel.
 
 ```text
 dbrover schema snapshot <data source> <schema> [-o <file>] [--config-dir <folder>]
-dbrover schema compare <left> <right> [--script] [--config-dir <folder>]
+dbrover schema compare <left> <right> [--script] [--ignore-ruled-columns] [--config-dir <folder>]
 ```
 
 - **`snapshot`** writes the schema's snapshot to the file `-o` names (written beside it first,
@@ -173,6 +179,8 @@ dbrover schema compare <left> <right> [--script] [--config-dir <folder>]
   `--script` the script. Each side is `<data source>:<schema>`, split at the last colon (so a
   data source's name may hold one), or a snapshot file: a side ending in `.toml`, or naming a
   file that exists. Comparing two snapshot files needs no data source.
+- **`--ignore-ruled-columns`** leaves out of both sides the columns the left data source's DDL
+  rules leave out, as the tab's box does. The left side must be a data source.
 - **`--config-dir <folder>`** uses that settings folder's data sources, as for the app.
 
 They exit as `diff` does, so a CI step can fail when a server has drifted from the snapshot in

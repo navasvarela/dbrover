@@ -17,7 +17,8 @@ planned on 2026-11-27 in [Users beyond PostgreSQL](users-beyond-postgres.md) and
 W19, images, bytes and geometry in the value panel, planned on 2026-11-29 in
 [Images, bytes and shapes in the value panel](value-viewers.md) and built.
 W20, DDL generation with options (leaving out the engine's hidden columns and the user's
-internal ones), planned on 2026-11-30 in [Generating DDL with options](ddl-generation.md).
+internal ones), planned on 2026-11-30 in [Generating DDL with options](ddl-generation.md) and
+built.
 Proposed on 2026-10-24.
 
 DbRover browses, queries and edits PostgreSQL, SQLite, MySQL and MariaDB, and ships as a

@@ -360,7 +360,7 @@ and nothing is lost.
 - **Users** for MySQL (DB1) and SQL Server (DB2): planned as W18 in
   [Users beyond PostgreSQL](users-beyond-postgres.md).
 - **Copy DDL with options** (leaving out hidden, system and internal columns, indexes,
-  comments, a whole schema): planned as W20 in [Generating DDL with options](ddl-generation.md).
+  comments, a whole schema): built as W20, in [Generating DDL with options](ddl-generation.md).
 - **Virtual views** (a saved query shown as if it were a view, never created on the
   server): a candidate once consoles can be pinned to the tree.
 

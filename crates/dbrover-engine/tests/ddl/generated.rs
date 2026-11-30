@@ -739,3 +739,248 @@ fn generates_a_clickhouse_table_keeping_its_key_columns() {
     assert_eq!(cleaned, Ok(()));
     engine.shut_down();
 }
+
+/// The milestone's exit (`docs/ddl-generation.md`). On PostgreSQL, a schema whose tables have a
+/// `_loaded_at` column and `tenant_id` in a composite key generates without them under the rules
+/// `_*` and `tenant_id`, lists the keys it left out, runs into a new schema, and compares equal
+/// to the source with the same rules applied; Copy DDL follows the rules. On MySQL, Copy DDL
+/// leaves out an invisible column and otherwise copies `SHOW CREATE TABLE`. On SQL Server, a
+/// system-versioned table generates without its hidden period columns as a plain table that
+/// runs. With no rules, Copy DDL copies what it did before W20.
+#[test]
+fn w20_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = start(dir.path());
+    let rules = DdlRules {
+        leave_out: vec!["_*".into(), "tenant_id".into()],
+        ..DdlRules::default()
+    };
+    let choices = BTreeMap::new();
+
+    if let Some(server) = postgres_test_server() {
+        let postgres = data_source("postgres", ConnectionConfig::Postgres(server.config));
+        save(&mut engine, &postgres, Some(server.password));
+        let source = unique("w20x", &postgres);
+        let copy = format!("{source}_copy");
+        let created = apply(
+            &mut engine,
+            postgres.id,
+            vec![
+                format!("CREATE SCHEMA {source}"),
+                format!("CREATE SCHEMA {copy}"),
+                format!(
+                    "CREATE TABLE {source}.tenants_customers (tenant_id integer NOT NULL, \
+                     id integer NOT NULL, name text, _loaded_at timestamptz, \
+                     PRIMARY KEY (tenant_id, id))"
+                ),
+                format!(
+                    "CREATE TABLE {source}.orders (tenant_id integer NOT NULL, id integer NOT NULL, \
+                     customer_id integer, total numeric(12, 2), _loaded_at timestamptz, \
+                     PRIMARY KEY (tenant_id, id), FOREIGN KEY (tenant_id, customer_id) \
+                     REFERENCES {source}.tenants_customers (tenant_id, id))"
+                ),
+                format!("CREATE INDEX orders_total ON {source}.orders (total)"),
+            ],
+        );
+        assert_eq!(created, Ok(()));
+        let schema = default_schema(&postgres)
+            .parent()
+            .unwrap()
+            .child(NodeKind::Schema, source.clone());
+        let scope = load_scope(&mut engine, postgres.id, schema.clone());
+        let generated = generate(
+            &Generation {
+                tables: &scope.tables,
+                views: &scope.views,
+                rules: &rules,
+                choices: &choices,
+                options: GenerateOptions {
+                    naming: Naming::Bare,
+                    ..GenerateOptions::TAB
+                },
+            },
+            Dialect::Postgres,
+        );
+        let warnings = generated
+            .left_out
+            .iter()
+            .filter(|item| item.is_warning())
+            .count();
+        let mut run = vec![format!("SET LOCAL search_path TO {copy}")];
+        run.extend(
+            split_statements(&generated.text, Dialect::Postgres)
+                .into_iter()
+                .map(|range| generated.text[range].to_owned()),
+        );
+        let ran = apply(&mut engine, postgres.id, run);
+        let source_schema = read_schema(&mut engine, postgres.id, &source);
+        let copy_schema = read_schema(&mut engine, postgres.id, &copy);
+        let copied = {
+            engine.send(Command::LoadDdl {
+                data_source: postgres.id,
+                path: schema
+                    .child(NodeKind::Folder(FolderKind::Tables), "tables")
+                    .child(NodeKind::Table, "orders"),
+                rules: rules.clone(),
+            });
+            loop {
+                match engine.next_event() {
+                    Event::DdlLoaded {
+                        result, left_out, ..
+                    } => break (result.unwrap(), left_out),
+                    Event::SessionChanged { .. } => {}
+                    other => panic!("expected DdlLoaded, got {other:?}"),
+                }
+            }
+        };
+        let cleaned = apply(
+            &mut engine,
+            postgres.id,
+            vec![
+                format!("DROP SCHEMA {copy} CASCADE"),
+                format!("DROP SCHEMA {source} CASCADE"),
+            ],
+        );
+        assert_eq!(ran, Ok(()), "{}", generated.text);
+        assert_eq!(
+            warnings, 2,
+            "both primary keys named tenant_id: {:?}",
+            generated.left_out
+        );
+        let mut expected = source_schema.without_ruled_out_columns(&rules);
+        expected.name = copy_schema.name.clone();
+        let comparison = dbrover_schema::compare(&expected, &copy_schema).unwrap();
+        assert!(comparison.is_empty(), "{}", comparison.report());
+        assert!(!copied.0.contains("tenant_id"), "{}", copied.0);
+        assert_eq!(
+            copied.1.as_deref(),
+            Some("without 2 columns (postgres's rules) and 2 more that name them")
+        );
+        assert_eq!(cleaned, Ok(()));
+    }
+
+    for (config, password) in mysql_test_servers() {
+        let mysql = data_source("mysql", ConnectionConfig::Mysql(config));
+        save(&mut engine, &mysql, Some(password));
+        let table = unique("w20x_items", &mysql);
+        let created = apply(
+            &mut engine,
+            mysql.id,
+            vec![format!(
+                "CREATE TABLE {table} (id int NOT NULL PRIMARY KEY, note varchar(10) INVISIBLE, \
+                 price int) COMMENT = 'items'"
+            )],
+        );
+        assert_eq!(created, Ok(()));
+        let path = default_schema(&mysql)
+            .child(NodeKind::Folder(FolderKind::Tables), "tables")
+            .child(NodeKind::Table, table.clone());
+        let as_stored = load_ddl(&mut engine, mysql.id, path.clone());
+        engine.send(Command::LoadDdl {
+            data_source: mysql.id,
+            path,
+            rules: DdlRules {
+                leave_out_kinds: [ColumnKind::Hidden].into_iter().collect(),
+                ..DdlRules::default()
+            },
+        });
+        let without = loop {
+            match engine.next_event() {
+                Event::DdlLoaded { result, .. } => break result.unwrap(),
+                Event::SessionChanged { .. } => {}
+                other => panic!("expected DdlLoaded, got {other:?}"),
+            }
+        };
+        let cleaned = apply(&mut engine, mysql.id, vec![format!("DROP TABLE {table}")]);
+        assert!(as_stored.contains("INVISIBLE"), "{as_stored}");
+        let expected: String = as_stored
+            .lines()
+            .filter(|line| !line.contains("`note`"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            without.trim_end().trim_end_matches(';'),
+            expected.trim_end_matches(';')
+        );
+        assert_eq!(cleaned, Ok(()));
+    }
+
+    if let Some((config, password)) = sqlserver_test_server() {
+        let sqlserver = data_source("sqlserver", ConnectionConfig::SqlServer(config));
+        save(&mut engine, &sqlserver, Some(password));
+        let table = unique("w20x_prices", &sqlserver);
+        let history = format!("{table}_history");
+        let created = apply(
+            &mut engine,
+            sqlserver.id,
+            vec![format!(
+                "CREATE TABLE dbo.{table} (id int NOT NULL PRIMARY KEY, amount int, \
+                 valid_from datetime2 GENERATED ALWAYS AS ROW START HIDDEN NOT NULL, \
+                 valid_to datetime2 GENERATED ALWAYS AS ROW END HIDDEN NOT NULL, \
+                 PERIOD FOR SYSTEM_TIME (valid_from, valid_to)) \
+                 WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.{history}))"
+            )],
+        );
+        assert_eq!(created, Ok(()));
+        let path = default_schema(&sqlserver)
+            .child(NodeKind::Folder(FolderKind::Tables), "tables")
+            .child(NodeKind::Table, table.clone());
+        let scope = load_scope(&mut engine, sqlserver.id, path.clone());
+        let generated = generate(
+            &Generation {
+                tables: &scope.tables,
+                views: &[],
+                rules: &DdlRules {
+                    leave_out_kinds: [ColumnKind::Hidden].into_iter().collect(),
+                    ..DdlRules::default()
+                },
+                choices: &choices,
+                options: GenerateOptions::TAB,
+            },
+            Dialect::SqlServer,
+        );
+        let mut run = vec![
+            format!("ALTER TABLE dbo.{table} SET (SYSTEM_VERSIONING = OFF)"),
+            format!("DROP TABLE dbo.{table}"),
+        ];
+        run.extend(
+            split_statements(&generated.text, Dialect::SqlServer)
+                .into_iter()
+                .map(|range| generated.text[range].to_owned()),
+        );
+        let ran = apply(&mut engine, sqlserver.id, run);
+        let read = load_scope(&mut engine, sqlserver.id, path);
+        let cleaned = apply(
+            &mut engine,
+            sqlserver.id,
+            vec![
+                format!("DROP TABLE dbo.{table}"),
+                format!("DROP TABLE dbo.{history}"),
+            ],
+        );
+        assert_eq!(ran, Ok(()), "{}", generated.text);
+        assert_eq!(read.tables[0].columns(Dialect::SqlServer), ["id", "amount"]);
+        assert!(
+            !generated.text.contains("SYSTEM_VERSIONING"),
+            "{}",
+            generated.text
+        );
+        assert_eq!(cleaned, Ok(()));
+    }
+
+    // With no rules, a stored statement is copied as it always was.
+    let database = dir.path().join("w20.db");
+    let stored = "CREATE TABLE t (id INTEGER PRIMARY KEY, _batch TEXT)";
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(stored)
+        .unwrap();
+    let sqlite = sqlite_data_source(database);
+    save(&mut engine, &sqlite, None);
+    let path = CatalogPath::root()
+        .child(NodeKind::Schema, "main")
+        .child(NodeKind::Folder(FolderKind::Tables), "tables")
+        .child(NodeKind::Table, "t");
+    assert_eq!(load_ddl(&mut engine, sqlite.id, path), format!("{stored};"));
+    engine.shut_down();
+}

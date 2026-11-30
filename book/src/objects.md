@@ -14,7 +14,7 @@ database can do:
 | Right-click on | Menu items |
 | --- | --- |
 | A schema, or its **tables** folder | **New › Table…** |
-| A table | **Modify table…**, **New index…**, **Rename…**, **Copy DDL**, **Truncate…**, **Drop…** |
+| A table | **Modify table…**, **New index…**, **Rename…**, **Copy DDL**, **Generate DDL…**, **Truncate…**, **Drop…** |
 | A table's **indexes** folder | **New › Index…** |
 | An index | **Drop index…** |
 
@@ -23,7 +23,8 @@ database can do:
 - **ClickHouse** has no index helpers: its data-skipping indexes need a type and a granularity;
   write `ALTER TABLE … ADD INDEX` in a console.
 - **Copy DDL** is offered where there is a `CREATE TABLE` statement to copy (see
-  [Copy DDL](#copy-ddl)).
+  [Copy DDL](#copy-ddl)), and **Generate DDL…** there too, and on a schema and its **tables**
+  folder (see [Generate DDL](#generate-ddl)).
 - Views, materialized views and schemas have helpers of their own: see
   [Views and schemas](views-schemas.md).
 - On PostgreSQL, SQL Server and DuckDB, the helpers, **Copy DDL** and **Import CSV…** appear
@@ -210,14 +211,91 @@ says so.
 
 ## Copy DDL
 
-**Copy DDL** on a table copies its `CREATE TABLE` statement.
+**Copy DDL** on a table copies its `CREATE TABLE` statement, without the columns the data
+source's [DDL rules](#ddl-rules) leave out.
 
 - **SQLite**, **MySQL**, **MariaDB**, **DuckDB** and **ClickHouse** keep the statement, so
-  DbRover copies theirs, the same one **Show definition** shows.
+  DbRover copies theirs, the same one **Show definition** shows. When a rule leaves out one of
+  its columns, DbRover takes that column out of the statement, with whatever names it, and
+  leaves the rest exactly as the server wrote it.
 - **PostgreSQL** and **SQL Server** keep no such statement, so DbRover writes one from the
   table's columns (their types, defaults and `NOT NULL`) and primary key, the same way New
   table does, followed by an `ALTER TABLE … ADD CONSTRAINT …` for each of its unique keys,
   foreign keys, checks and (on PostgreSQL) exclusion constraints, as the database defines
   them. Running it recreates the table, identity columns included (PostgreSQL's
-  `GENERATED … AS IDENTITY`, SQL Server's `IDENTITY(seed, increment)`). What it leaves out:
-  indexes that aren't constraints, comments, storage parameters and partitioning.
+  `GENERATED … AS IDENTITY`, SQL Server's `IDENTITY(seed, increment)`), and so are generated
+  and computed columns (`GENERATED ALWAYS AS (…) STORED`, SQL Server's `AS (…) PERSISTED`) and
+  a SQL Server table's system versioning, with its period columns. What it leaves out: indexes
+  that aren't constraints, comments, storage parameters and partitioning, which
+  [Generate DDL](#generate-ddl) writes.
+
+When a rule left something out, the status bar says what: *Copied the DDL of orders, without 2
+columns (shop's rules) and 1 more that names them.* Click it to dismiss it.
+
+## Generate DDL
+
+**Generate DDL…** on a table, a schema or a schema's **tables** folder opens a tab with its DDL,
+and what to write beside it.
+
+![Generate DDL, with a column unticked](images/generate-ddl.png)
+
+- **Columns** lists the data source's rules, each with how many of the tab's columns it leaves
+  out, and then each table's columns with a tick box. A column a rule leaves out is unticked,
+  with the rule beside it; tick it to keep it this time. Untick any other to leave it out this
+  time. **Remember these columns** turns the ones you unticked into rules, `table.column`,
+  so they are left out every time.
+- **Parts** are what to write besides the columns: **Constraints**, **Indexes**, **Comments**,
+  **Partitioning**, **Storage options**, the **Sequences the columns use** (PostgreSQL's
+  `serial`), and **DROP first**. A part the database doesn't have writes nothing.
+- **Style**: **Schema-qualified names**, or bare ones to run in another schema; and
+  **IF NOT EXISTS**, which SQL Server doesn't have.
+- **Left out with the columns** lists what went with a column: a key, a constraint, an index,
+  a computed column, partitioning or system versioning that names it, and a foreign key from
+  another table of the tab that points at it. A primary key is never shrunk to the columns
+  left: the table is written without one, and the line says so in the warning colour. A
+  column the table can't exist without stays, whatever a rule says, with the reason:
+  ClickHouse's sorting, primary, partition and sampling keys, SQL Server's ledger and graph
+  columns. A view that reads a left-out column is still written, and flagged.
+- **Copy** copies the text, **Open in console** puts it in a new console (it runs only when you
+  run it there), and **Save…** writes it to a `.sql` file.
+
+The tab reads the tables once; every tick and option writes the text again at once. Several
+tables come in an order that runs: sequences, tables, their constraints with foreign keys last,
+indexes, views and comments. On MySQL and MariaDB the foreign keys move out of the tables'
+statements into `ALTER TABLE … ADD`, so tables that point at each other still run; on DuckDB,
+which can't add one later, the tables come in an order where each one's targets come first.
+
+### DDL rules
+
+**DDL rules…** on a data source's menu, or **Edit rules…** in the tab, sets the columns its
+Generate DDL and Copy DDL leave out:
+
+![DDL rules](images/ddl-rules.png)
+
+- **Leave out columns named** takes name patterns: `*` stands for any characters and `?` for
+  one, ignoring case; `table.column` matches one table's column (`orders.legacy_flag`,
+  `*_history.valid_*`). **Add a loader's columns…** adds the names Fivetran, Airbyte, Stitch,
+  dbt snapshots and Databricks Auto Loader add to the tables they write.
+- **But keep** takes patterns of the same form that win over every rule: `_id` when `_*` would
+  leave it out.
+- **Leave out columns that are** takes the kinds the database itself marks:
+  - **Hidden by the engine**: MySQL's and MariaDB's `INVISIBLE` columns, SQL Server's `HIDDEN`
+    ones, ClickHouse's `MATERIALIZED`, `ALIAS` and `EPHEMERAL` columns, and a SQLite virtual
+    table's hidden columns;
+  - **Maintained by the system**: MySQL's generated invisible primary key (`my_row_id`), SQL
+    Server's and MariaDB's period columns, SQL Server's ledger and graph columns;
+  - **Computed from other columns**: generated and computed columns on every engine.
+- **Copy rules from…** copies another data source's rules, for the same application's other
+  databases.
+
+The rules are kept with the data source in `data_sources.toml`, as `[data_source.ddl]`, and
+travel with **File › Export data sources…**:
+
+```toml
+[data_source.ddl]
+leave_out = ["_*", "tenant_id", "orders.legacy_flag"]
+keep = ["_id"]
+leave_out_kinds = ["hidden", "system"]
+```
+
+**Show definition** doesn't follow them: it shows what the server keeps.

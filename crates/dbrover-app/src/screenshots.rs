@@ -721,6 +721,22 @@ const SCENES: &[Scene] = &[
         needs: &[],
     },
     Scene {
+        name: "generate-ddl",
+        data_sources: FixtureSources::Shop,
+        play: generate_ddl,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
+        name: "ddl-rules",
+        data_sources: FixtureSources::Shop,
+        play: ddl_rules,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
         name: "workspace",
         data_sources: FixtureSources::Shop,
         play: workspace,
@@ -2863,6 +2879,35 @@ fn definition(harness: &mut Harness<'static, DbRoverApp>, _: &Fixture) {
         );
         harness.step();
     }
+}
+
+/// Generate DDL… on `customers`, with `email` unticked (W20).
+fn generate_ddl(harness: &mut Harness<'static, DbRoverApp>, _: &Fixture) {
+    expand(harness, &["shop", "main", "tables"]);
+    step_until_visible(harness, "customers");
+    harness.get_by_label("customers").click_secondary();
+    harness.run_ok();
+    harness.get_by_label("Generate DDL\u{2026}").click();
+    step_until_visible(harness, "email");
+    harness.get_by_label("email").click();
+    harness.run_ok();
+}
+
+/// The shop's DDL rules, with a loader's columns added (W20).
+fn ddl_rules(harness: &mut Harness<'static, DbRoverApp>, _: &Fixture) {
+    step_until_visible(harness, "shop");
+    harness.get_by_label("shop").click_secondary();
+    harness.run_ok();
+    harness.get_by_label("DDL rules\u{2026}").click();
+    step_until_visible(harness, "Add a loader's columns\u{2026}");
+    harness
+        .get_by_label("Add a loader's columns\u{2026}")
+        .click();
+    harness.run_ok();
+    harness.get_by_label("Fivetran").click();
+    harness.run_ok();
+    harness.get_by_label("Hidden by the engine").click();
+    harness.run_ok();
 }
 
 fn workspace(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {

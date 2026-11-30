@@ -1,8 +1,11 @@
 # Generating DDL with options
 
-Status: **planned on 2026-11-30** (W20a); its sixteen open questions were answered the same day,
-all as proposed. The [roadmap](roadmap.md#well-rounded-track) tracks it as W20 in the
-well-rounded track. It starts
+Status: **built on 2026-11-30**, in one stack, #764 and the layers above it; the manual's
+sections are [Copy DDL](../book/src/objects.md#copy-ddl), [Generate
+DDL](../book/src/objects.md#generate-ddl) and [DDL rules](../book/src/objects.md#ddl-rules),
+and the departures are in the roadmap's demo note and [As built](#as-built) below. Planned the
+same day (W20a), its sixteen open questions answered as proposed. The
+[roadmap](roadmap.md#well-rounded-track) tracks it as W20 in the well-rounded track. It starts
 with PostgreSQL, then MySQL and MariaDB, then SQL Server, and builds on the object helpers'
 **Copy DDL** ([Creating and changing database objects](entity-helpers.md), E1 and E4).
 
@@ -402,8 +405,8 @@ Two ways, by engine (question 7):
 
 MySQL, MariaDB, DuckDB and ClickHouse write their statement themselves from the catalog, so
 its shape is regular: one definition per line on MySQL, MariaDB and ClickHouse, one line on
-DuckDB. SQLite keeps the statement as the user typed it, comments included. The lexer keeps a
-comment with the definition it follows, and a golden test covers it.
+DuckDB. SQLite keeps the statement as the user typed it, comments included. A comment after a
+comma goes with the definition after it, and a golden test covers it.
 
 The splitter recognises each part by its first tokens, and refuses rather than guesses. A
 statement it can't split (a SQLite table written with an unusual layout, a ClickHouse engine it
@@ -704,6 +707,40 @@ confirmed as their layers are built.
 - **Data:** `INSERT` statements for a table's rows are an export: the **SQL INSERT** format in
   [Exporting](../book/src/exporting.md) writes them already.
 - **Rules for Show definition** and for the cloud engines' DDL (question 8).
+
+## As built
+
+The layers went as planned, with these departures:
+
+- **Copy DDL's rebuild** moved into `dbrover_sql::generate` with PostgreSQL's reads (W20c),
+  rather than on its own in W20b, which stayed to `dbrover-core` and `dbrover-sql`.
+- **The engine reads, the app writes:** `Command::LoadDdlScope` reads a scope once as
+  `generate::Scope`, and the tab calls `generate` itself on every tick, in place of a
+  `GenerateDdl` command; MCP's `generate_ddl` shares the reading as
+  `dbrover_engine::read_ddl_scope`.
+- **Copy DDL carries the rules:** `Command::LoadDdl` takes the data source's rules from the app,
+  since a session keeps the data source it connected with, and a rule saved a moment ago would
+  otherwise wait for a reconnection.
+- **The rules dialog** opens from **DDL rules…** on a data source's menu and **Edit rules…** in
+  the tab, not as a page in the data source's dialog, which carries the rules through unchanged.
+  `DataSource::ddl` is boxed, so the events that carry a data source stay small.
+- **The tab's naming** is schema-qualified or bare; Copy DDL keeps names as stored.
+- **Stated kinds:** DuckDB's `duckdb_columns()` doesn't mark generated columns, so the kinds a
+  stored statement states itself (`AS (…)` at a column's top level, ClickHouse's
+  `MATERIALIZED`, `ALIAS`, `EPHEMERAL`) are read with the lexer and added to every stored
+  engine's.
+- **MariaDB** adds `row_end` to a system-versioned table's primary key itself; a key that loses
+  only a period column keeps the columns the user gave it. Its implicit `ROW_START` and
+  `ROW_END` are in neither `information_schema` nor `SHOW CREATE TABLE`, and `WITH SYSTEM
+  VERSIONING` goes with the declared period columns.
+- **Schema compare's filter** applies name patterns only: a schema compared, or a snapshot,
+  knows no column's kind.
+- **Round trips:** the MySQL and MariaDB test login may use only its own database and can't turn
+  on `sql_generate_invisible_primary_key`, so their round trips drop each table and create it
+  again from what was generated, and the invisible primary key is declared as MySQL would add
+  it. SQL Server's and DuckDB's do the same; PostgreSQL's runs into a new schema.
+- **Not read:** DuckDB's sequences, SQL Server's partition schemes (a filegroup only), and
+  PostgreSQL's virtual generated columns are golden tested only, on the compose PostgreSQL 17.
 
 ## Open questions
 

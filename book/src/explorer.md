@@ -289,7 +289,8 @@ Right-click an object for what you can do with it:
 | **Copy name** | Objects inside a schema; roles; Redis keys, MongoDB collections, Elasticsearch indices and templates | Copies the name to use in a query: schema-qualified for tables, views, sequences, indexes and functions (`main."Order Items"`), bare for columns, constraints and triggers. Quoted where needed. |
 | **Show definition** | Objects whose source the database keeps (see below) | Opens the source in a tab. |
 | **Refresh** | Anything with children | Reloads the node's children and collapses everything below it. |
-| **Copy DDL** | Tables, views, materialized views, where the object helpers are offered; PostgreSQL roles | Copies the statement that creates it; see [Copy DDL](objects.md#copy-ddl). |
+| **Copy DDL** | Tables, views, materialized views, where the object helpers are offered; PostgreSQL roles | Copies the statement that creates it, without the columns the data source's DDL rules leave out; see [Copy DDL](objects.md#copy-ddl). |
+| **Generate DDL…** | Tables, schemas and their tables folders, where the object helpers are offered | Opens a tab with their DDL, with the columns, parts and style to write; see [Generate DDL](objects.md#generate-ddl). |
 
 Below those come the object helpers, **New › Table…**, **New index…**, **Rename…**,
 **Truncate…**, **Drop…** and **Drop index…**, which [Creating and changing tables](objects.md)

@@ -18,7 +18,9 @@ choose **Dump…**. The dialog dumps what you right-clicked:
 
 ![The Dump dialog on a PostgreSQL data source, with the pg_dump DbRover chose](images/dump-dialog.png)
 
-- **Content**: schema and data, schema only, or data only.
+- **Content**: schema and data, schema only, or data only. A schema-only dump is the program's
+  own and has every column; for a schema's DDL without the columns a data source's
+  [DDL rules](objects.md#ddl-rules) leave out, use **Generate DDL…** and **Save…**.
 - **Format**: the engine's own, with what each is good for beside it.
 
   | Engine | Formats |

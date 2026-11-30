@@ -167,6 +167,7 @@ engine has no such setting). Results are limited to `max_rows`.
   | `list_objects` | read | One level of the catalog, as the explorer loads it (`Connection::children`) |
   | `describe_table` | read | Columns, types, keys and indexes |
   | `get_definition` | read | A view's, function's or index's source |
+  | `generate_ddl` | read | A table's or schema's DDL with the data source's DDL rules applied (W20h) |
   | `query` | read | Runs one read statement and returns its rows (up to `max_rows`), as JSON or, with `format`, as CSV, Markdown or JSON Lines text (W7i) |
   | `explain` | read | The plan of one statement, without running it |
   | `chart` | read | Runs one read statement as `query` does and returns a chart of its rows as a PNG image or SVG text ([Charts as code](charts-as-code.md#a-chart-tool-for-mcp-clients), CH4) |

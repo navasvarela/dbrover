@@ -2480,7 +2480,7 @@ three to five, **L** a track of its own).
   geography values, which are golden tested from their documentation only; OpenStreetMap's real
   tiles, pictured and tested through a stand-in tile server.
 
-- **W20 — DDL generation with options (L):** planned on 2026-11-30 in
+- **W20 — DDL generation with options (L):** built; planned on 2026-11-30 in
   [Generating DDL with options](ddl-generation.md), its sixteen questions answered the same day
   as proposed.
   **Generate DDL…** for a table, some tables or a schema, with a preview, Copy, Open in console
@@ -2518,6 +2518,33 @@ three to five, **L** a track of its own).
   - **W20h — Schema compare and MCP:** the compare's filter and `generate_ddl`.
   - **W20i — Manual and demo note:** the chapter sections, pictures, and the exit as an engine
     test.
+
+  **W20 demo note:** built in #764 and the eight layers stacked on it, described in
+  [Creating and changing tables](../book/src/objects.md#generate-ddl). On the shop, right-click
+  `customers` → **Generate DDL…**: a tab with its columns ticked, the parts and style, and
+  `CREATE TABLE main.customers (…)`. Untick `email` and the preview loses it at once; **Remember
+  these columns** saves `customers.email` as a rule, and **Copy DDL** on `customers` then
+  copies it without `email`, the status bar saying *without 1 column (shop's rules)*.
+  **DDL rules…** on the data source adds a loader's columns (`_fivetran_*`) and the kinds. On
+  PostgreSQL, a schema with `tenant_id` in composite keys and `_loaded_at` everywhere generates
+  without them, lists the primary keys in the warning colour and the foreign key that went,
+  flags the view that reads `tenant_id`, writes a generated column as `GENERATED ALWAYS AS (…)
+  STORED`, and runs into a new schema. On MySQL an `INVISIBLE` column and the generated
+  invisible primary key go and the rest of `SHOW CREATE TABLE` stays as the server wrote it; on
+  MariaDB a system-versioned table loses its period and keeps `PRIMARY KEY (id)`; on SQL Server
+  Copy DDL writes computed and period columns as what they are and recreates the table, and
+  without its hidden columns it is a plain table; on ClickHouse the sorting key's columns stay,
+  with the reason. Schema compare ignores ruled-out columns, in the tab and with
+  `--ignore-ruled-columns`, and MCP has `generate_ddl`. Departures from the design: Copy DDL's
+  rebuild moved in W20c; the engine reads a scope once (`LoadDdlScope`) and the tab writes it;
+  `LoadDdl` carries the rules from the app; the rules have a dialog of their own, from the data
+  source's menu; DuckDB's generated columns, which its catalog doesn't mark, are read from the
+  statement; MariaDB's self-extended primary key keeps its own columns; schema compare applies
+  name patterns only; MySQL's round trips stay in the test login's database. Covered by golden
+  tests per dialect, each driver's round trip against the compose servers, the app's tab and
+  compare tests, the MCP test, and the exit as an engine test, `w20_exit`. Still to come, if
+  asked: Snowflake's, Databricks' and BigQuery's DDL; owners, privileges and triggers as parts;
+  DDL for another engine.
 
   **Exit:** on PostgreSQL, a schema with a `_loaded_at` column on every table and `tenant_id`
   in a composite key generates without them under the rules `_*` and `tenant_id`, lists the
