@@ -51,6 +51,23 @@ impl Dialect {
         }
     }
 
+    /// `bytes` as a literal of the dialect's binary type, for **Copy as a literal** and for
+    /// setting a column to a file's bytes. Each is the form the engine's documentation gives.
+    pub fn binary_literal(self, bytes: &[u8]) -> String {
+        let upper = BinarySpelling::PlainHex(HexCase::Upper).write(bytes);
+        let lower = BinarySpelling::PlainHex(HexCase::Lower).write(bytes);
+        match self {
+            Self::Postgres => format!("'\\x{lower}'"),
+            Self::Sqlite | Self::Trino | Self::Databricks => format!("X'{upper}'"),
+            Self::Mysql | Self::SqlServer => format!("0x{upper}"),
+            Self::Cassandra => format!("0x{lower}"),
+            Self::DuckDb => format!("'{}'::BLOB", BinarySpelling::EscapedBytes.write(bytes)),
+            Self::ClickHouse => format!("unhex('{upper}')"),
+            Self::BigQuery => format!("FROM_HEX('{lower}')"),
+            Self::Snowflake => format!("TO_BINARY('{upper}', 'HEX')"),
+        }
+    }
+
     fn is_bytes(self, base: &str) -> bool {
         match self {
             Self::Postgres => base == "bytea",
@@ -194,5 +211,28 @@ mod tests {
             );
         }
         assert_eq!(Dialect::ClickHouse.binary_spelling(), None);
+    }
+
+    #[test]
+    fn writes_each_dialects_binary_literal() {
+        for (dialect, literal) in [
+            (Dialect::Postgres, "'\\x1f8b'"),
+            (Dialect::Sqlite, "X'1F8B'"),
+            (Dialect::Mysql, "0x1F8B"),
+            (Dialect::SqlServer, "0x1F8B"),
+            (Dialect::Cassandra, "0x1f8b"),
+            (Dialect::DuckDb, "'\\x1F\\x8B'::BLOB"),
+            (Dialect::ClickHouse, "unhex('1F8B')"),
+            (Dialect::Trino, "X'1F8B'"),
+            (Dialect::BigQuery, "FROM_HEX('1f8b')"),
+            (Dialect::Snowflake, "TO_BINARY('1F8B', 'HEX')"),
+            (Dialect::Databricks, "X'1F8B'"),
+        ] {
+            assert_eq!(
+                dialect.binary_literal(&[0x1f, 0x8b]),
+                literal,
+                "{dialect:?}"
+            );
+        }
     }
 }

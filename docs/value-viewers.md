@@ -134,7 +134,8 @@ what the value is, and a **Show as** menu on the right:
 - **Copy ▾** copies the selection, or the whole value with nothing selected: **as hex**
   (`1F 8B 08 00`), **as a literal** in the engine's own spelling (`'\x1f8b0800'` for
   PostgreSQL, `X'1F8B0800'` for SQLite, `0x1F8B0800` for MySQL, MariaDB and SQL Server), **as
-  Base64**, or **as text** (UTF-8, with any invalid byte replaced). ⌘C copies as hex.
+  Base64**, or **as text** (UTF-8, with any invalid byte replaced). ⌘C stays the grid's,
+  copying its selected cells.
 - **Save…** writes the raw bytes of the whole value to a file, named after the column and the
   row's key where it has one (`avatar-42.png`), with the extension of what was recognised, or
   `.bin`.
@@ -312,7 +313,9 @@ Two limits, both in **Settings › Grid** (question 2):
   holds its first 64 bytes, for recognising it, and its length: `<PNG image, 2.3 MB>`. A page
   of 500 rows of large blobs then costs at most 64 MB, against the unbounded `bytea` of today.
 - **Read for the panel: up to 64 MiB.** When the panel shows a value that wasn't kept whole, it
-  fetches it, by the row's key, with one statement on the console's connection:
+  fetches it, by the row's key, with one statement on the explorer's connection, so the
+  console's unread rows and open transaction are left alone (a row the console's own
+  transaction hasn't committed isn't seen there):
 
   ```sql
   SELECT substring("avatar" FROM 1 FOR 67108864), octet_length("avatar")
@@ -320,14 +323,15 @@ Two limits, both in **Settings › Grid** (question 2):
   ```
 
   (`SUBSTR` and `LENGTH` on SQLite, `SUBSTRING` and `LENGTH` on MySQL, `SUBSTRING` and
-  `DATALENGTH` on SQL Server, *to check* on DuckDB's `BLOB`.) The panel says *Loading 2.3 MB…*
+  `DATALENGTH` on SQL Server; DuckDB 1.5's `substring` takes only text, so its part is cut
+  from the value's hex, `unhex(substring(hex(…), 1, 2n))`.) The panel says *Reading 2.3 MB…*
   with **Cancel**, and the grid stays usable meanwhile; one fetch at a time, the next selection
   cancelling the last. A value past 64 MiB shows its first 64 MiB, says so, and **Save…** saves
   only what was read, saying that too.
 - **Without a key** (a join, an aggregate, a view without one, a console query the grid can't
   tie to a table), a value longer than what was kept can't be fetched again: the panel shows
-  what it has, says why the rest isn't there, and offers **Raise the limit** (the setting) for
-  the next run.
+  what it has, says why the rest isn't there, and that **Settings › Grid** keeps more from the
+  next run.
 - **Nothing is fetched while the panel is shut,** and the grid never fetches a whole value to
   draw a cell.
 - **The fetch is recorded nowhere** (question 12), as the explorer's reads aren't; it is in the
@@ -453,7 +457,7 @@ was read only if confirmed.
   `bytea` text): the shared writer instead of each one's own 64-byte rule; `read_value`; SQL
   Server's UDT type names.
 - **`dbrover-geometry`** (new): the model, readers, writers and simplification, pure.
-- **`dbrover-engine`:** `Command::ReadValue`, answered on the console's connection and
+- **`dbrover-engine`:** `Command::ReadValue`, answered on the explorer's connection and
   cancellable; the tile fetcher, behind a `TileSource` trait, through the `ureq` client the
   engine already has, with its disk cache.
 - **`dbrover-app`:** `ViewedCell` with the column's type and the row's key; the viewers as one
@@ -539,14 +543,17 @@ every web application's data; other SRIDs are drawn on their own axes, which is 
    PostgreSQL's `bytea` text); `ViewedCell` with the column's type, and the panel's line
    saying what a value is; **Settings › Grid › Keep in each cell up to**. Tests: every spelling both ways, every signature, each
    driver's cell for a short and a long blob on the compose servers.
-3. **W19c — The hex view and whole values:** `ViewedCell` with the row's key,
-   `Connection::read_value` per dialect,
+3. **W19c — The hex view and whole values:** `ViewedCell` with the row's key, the statement
+   that reads part of a value by its key per dialect (`RowSql::read_value`),
    `Command::ReadValue` with Cancel; the hex view, its selection, **Go to…**, **Copy ▾**,
-   **Save…**, the UUID line, **Show as** with Text and Hex; **Load from file…** if question 5 says
-   so. Kittest tests, and `read_value` on each compose server past the inline limit.
-4. **W19d — The image view:** `image`'s decoders, SVG through the renderer already shipped, the
-   limits, decoding off the UI thread, fit and zoom, orientation, Base64 and `data:` images,
-   Copy and Save. Tests with images the tests make, and a hostile header refused.
+   **Save…**, the UUID line, **Show as** with Text and Hex; **Settings › Grid › Read for the
+   value panel up to**. Kittest tests, and the read on each compose server past the inline
+   limit.
+4. **W19d — The image view, and loading a file:** `image`'s decoders, SVG through the renderer
+   already shipped, the limits, decoding off the UI thread, fit and zoom, orientation, Base64
+   and `data:` images, Copy and Save; **Load from file…** in the hex and image views (moved
+   from W19c, whose pull request was large enough). Tests with images the tests make, and a
+   hostile header refused.
 5. **W19e — Reading geometries:** `dbrover-geometry`'s model, readers and writers, with server-
    made vectors; the drivers' geometry columns (MySQL's and MariaDB's, SQL Server's UDT names
    and bytes, ClickHouse's types, DuckDB's `GEOMETRY`, SQLite's GeoPackage and SpatiaLite

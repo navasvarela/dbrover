@@ -12,8 +12,9 @@ The sidebar lists its pages:
   chooses it.
 - **Editor**: how [Format SQL](consoles.md) writes keywords and indents, and which
   [problems](consoles.md) the console points out while you type.
-- **Grid**: how much of each binary value, such as an image or a blob, a result's cell keeps.
-  A longer value's cell says what it is and how big, `<PNG image, 2.3 MB>`.
+- **Grid**: how much of each binary value, such as an image or a blob, a result's cell keeps,
+  and how much of a longer one the value panel reads again by its row's key. A longer value's
+  cell says what it is and how big, `<PNG image, 2.3 MB>`.
 - **Query history**: how long [the history](history.md) keeps statements, and how many it keeps
   for each data source.
 - **Server activity**: how often a new [Server activity](server-activity.md) tab reads its

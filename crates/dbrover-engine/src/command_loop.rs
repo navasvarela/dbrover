@@ -49,6 +49,7 @@ use crate::sql_files;
 use crate::transfer;
 use crate::tunnels::Tunnels;
 use crate::updater::{self, UpdateInstaller};
+use crate::value_files;
 use crate::{
     Command, ConsoleId, Document, EditFailure, EngineConfig, Event, ExportAll, Exporter, HostKey,
     PasswordKept, PasswordUpdate, ProcessEnvironment, RunOutcome, SearchEnd, StatementCheck,
@@ -555,6 +556,20 @@ impl Engine {
                 data_source,
                 tables,
             } => self.request(data_source, SessionRequest::DescribeTables(tables)),
+            Command::ReadValue {
+                data_source,
+                read,
+                request,
+            } => self.request(data_source, SessionRequest::ReadValue(read, request)),
+            Command::SaveValue { path, bytes } => {
+                let events = self.events.clone();
+                tokio::spawn(async move { events.send(value_files::save(path, bytes).await) });
+            }
+            Command::CancelReadValue { data_source, read } => {
+                if let Some(session) = self.sessions.get(&data_source) {
+                    session.cancel(read);
+                }
+            }
             Command::DescribeRole { data_source, path } => {
                 self.request(data_source, SessionRequest::DescribeRole(path));
             }

@@ -323,6 +323,10 @@ pub(super) fn refuse(context: &SessionContext, request: SessionRequest, reason: 
                 })
                 .collect(),
         },
+        (SessionRequest::ReadValue(read, _), _) => Event::ValueRead {
+            read,
+            result: Err(message),
+        },
         (SessionRequest::DescribeRole(path), _) => Event::RoleDescribed {
             data_source: id,
             path,

@@ -18,7 +18,7 @@ use crate::picture::PictureFormat;
 use crate::split::VerticalSplit;
 use crate::theme::Palette;
 use crate::widgets::{self, IconButton};
-use dbrover_core::{CatalogPath, RelationName};
+use dbrover_core::{CatalogPath, RelationName, ValueAddress};
 use dbrover_core::{CostEstimate, JobProgress, SafetyLevel, TransactionStatus};
 use dbrover_engine::{
     CostApproval, RunId, RunOrigin, RunOutcome, SessionState, TransactionEnd, TransactionMode,
@@ -111,6 +111,28 @@ pub enum ConsoleAction {
         command: String,
         then: KeyView,
     },
+    /// Reads the value panel's value again by its row's key; the app gives the read its id and
+    /// its limit (W19c).
+    ReadValue(ValueAddress),
+    /// Stops reading the value panel's value.
+    CancelReadValue(RunId),
+    /// Writes the value panel's bytes to a file; the app asks where.
+    SaveValue {
+        file_name: String,
+        bytes: Vec<u8>,
+    },
+}
+
+impl From<cell_viewer::PanelAction> for ConsoleAction {
+    fn from(action: cell_viewer::PanelAction) -> Self {
+        match action {
+            cell_viewer::PanelAction::Read(address) => Self::ReadValue(address),
+            cell_viewer::PanelAction::CancelRead(read) => Self::CancelReadValue(read),
+            cell_viewer::PanelAction::Save { file_name, bytes } => {
+                Self::SaveValue { file_name, bytes }
+            }
+        }
+    }
 }
 
 /// What a console draws with besides its own state.
@@ -162,7 +184,12 @@ pub fn show(
                 .resizable(true)
                 .default_size(VALUE_PANEL_WIDTH)
                 .show(ui, |ui| {
-                    cell_viewer::show(ui, &mut console.value_panel, console.id.0);
+                    let context = cell_viewer::PanelContext {
+                        console: console.id.0,
+                        dialect: console.dialect(),
+                    };
+                    let action = cell_viewer::show(ui, &mut console.value_panel, context);
+                    actions.extend(action.map(ConsoleAction::from));
                 });
         }
         results::show(ui, console, keymap, context.cell_menu, actions);

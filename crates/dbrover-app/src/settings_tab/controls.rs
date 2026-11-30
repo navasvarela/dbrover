@@ -3,7 +3,9 @@
 use std::num::NonZeroU32;
 
 use dbrover_core::{ByteSize, KeptInGrid};
-use dbrover_store::{ActivitySettings, DataSearchSettings, KeywordCase, McpPermissions, Settings};
+use dbrover_store::{
+    ActivitySettings, DataSearchSettings, GridSettings, KeywordCase, McpPermissions, Settings,
+};
 use egui::{Button, RichText, ThemePreference, Ui};
 
 use super::setting::Setting;
@@ -71,6 +73,7 @@ fn control(ui: &mut Ui, setting: Setting, title: &str, draft: &mut Draft<'_>) {
             }
         }
         Setting::KeptInGrid => kept_in_grid(ui, &mut settings.grid.kept_in_grid),
+        Setting::ReadForPanel => read_for_panel(ui, &mut settings.grid.read_for_panel),
         Setting::HistoryAge => limit_choice(
             ui,
             "history_max_age",
@@ -297,6 +300,22 @@ fn kept_in_grid(ui: &mut Ui, kept: &mut Option<ByteSize>) {
             }
         });
     *kept = (chosen != default).then_some(chosen);
+}
+
+/// The sizes offered for what the value panel reads again, in bytes.
+const READ_SIZES: [u64; 4] = [16 << 20, 64 << 20, 256 << 20, 1 << 30];
+
+fn read_for_panel(ui: &mut Ui, read: &mut Option<ByteSize>) {
+    let default = GridSettings::DEFAULT_READ_FOR_PANEL;
+    let mut chosen = read.unwrap_or(default);
+    egui::ComboBox::from_id_salt("read_for_panel")
+        .selected_text(chosen.to_string())
+        .show_ui(ui, |ui| {
+            for size in READ_SIZES.map(ByteSize) {
+                ui.selectable_value(&mut chosen, size, size.to_string());
+            }
+        });
+    *read = (chosen != default).then_some(chosen);
 }
 
 /// How long a data search may spend on one table, in seconds; 0 for no limit.

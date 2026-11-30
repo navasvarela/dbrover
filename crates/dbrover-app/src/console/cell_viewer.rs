@@ -1,12 +1,19 @@
-//! The value panel beside a console's results, showing the selected cell's whole value, for
-//! text too long for the grid. It follows the grid's selection. JSON objects and arrays show
-//! as a tree, or as text pretty-printed, and XML (SQL Server's plans and `FOR XML` results) is
-//! indented.
+//! The value panel beside a console's results, showing the selected cell's whole value. It
+//! follows the grid's selection. JSON objects and arrays show as a tree, or as text
+//! pretty-printed, and XML (SQL Server's plans and `FOR XML` results) is indented. Bytes show
+//! in a hex view, or as text (W19c, `docs/value-viewers.md`); a value the grid didn't keep
+//! whole is read again by its row's key.
 
+use std::collections::HashMap;
+
+use dbrover_core::{BinarySpelling, ByteCount, HexCase, ValueAddress};
 use dbrover_document::Value;
+use dbrover_engine::{RunId, ValueBytes};
+use dbrover_sql::Dialect;
 use egui::{Id, RichText, ScrollArea, TextEdit};
 
-use super::{CellAt, ViewedCell};
+use super::cell_content::CellContent;
+use super::{CellAt, ViewedCell, hex_view};
 use crate::icons;
 use crate::json_tree::JsonTree;
 use crate::widgets::IconButton;
@@ -16,7 +23,23 @@ use crate::widgets::IconButton;
 pub enum ValuePanel {
     #[default]
     Closed,
-    Open(Option<ViewedCell>),
+    Open(Box<OpenPanel>),
+}
+
+/// The open panel: the cell it shows, and the viewer chosen for each column of a result.
+#[derive(Default)]
+pub struct OpenPanel {
+    shown: Option<ViewedCell>,
+    /// **Show as**, kept for a column of a result so the arrow keys move down a column without
+    /// switching back.
+    chosen: HashMap<ColumnAt, Viewer>,
+}
+
+/// A column of one statement's result in one run.
+type ColumnAt = (RunId, usize, usize);
+
+fn column_at(at: CellAt) -> ColumnAt {
+    (at.run, at.statement, at.cell.column)
 }
 
 impl ValuePanel {
@@ -25,16 +48,33 @@ impl ValuePanel {
     }
 
     /// The grid toolbar's switch: opens the panel empty, until a cell is selected, or shuts it.
-    pub fn toggle(&mut self) {
+    /// Shutting it stops a read in flight, whose id it returns.
+    pub fn toggle(&mut self) -> Option<RunId> {
+        let reading = self.reading();
         *self = match self {
-            Self::Closed => Self::Open(None),
+            Self::Closed => Self::Open(Box::default()),
             Self::Open(_) => Self::Closed,
         };
+        reading
     }
 
-    /// Shows `cell`, opening the panel if it is shut.
-    pub fn view(&mut self, cell: ViewedCell) {
-        *self = Self::Open(Some(cell));
+    /// Shows `cell`, opening the panel if it is shut, with the viewer chosen for its column.
+    /// Returns the read in flight for the cell it replaces, to stop.
+    pub fn view(&mut self, mut cell: ViewedCell) -> Option<RunId> {
+        let reading = self.reading();
+        if let Self::Closed = self {
+            *self = Self::Open(Box::default());
+        }
+        let Self::Open(open) = self else {
+            return reading;
+        };
+        if let Some(&viewer) = open.chosen.get(&column_at(cell.at))
+            && cell.viewers().contains(&viewer)
+        {
+            cell.shown_as = viewer;
+        }
+        open.shown = Some(cell);
+        reading
     }
 
     /// Whether the open panel should show the cell at `at`, the grid's selection, instead of
@@ -42,50 +82,225 @@ impl ValuePanel {
     pub fn follows_to(&self, at: CellAt) -> bool {
         match self {
             Self::Closed => false,
-            Self::Open(shown) => shown.as_ref().is_none_or(|shown| shown.at != at),
+            Self::Open(open) => open.shown.as_ref().is_none_or(|shown| shown.at != at),
+        }
+    }
+
+    fn shown_mut(&mut self) -> Option<&mut ViewedCell> {
+        match self {
+            Self::Closed => None,
+            Self::Open(open) => open.shown.as_mut(),
+        }
+    }
+
+    /// The read the shown cell waits for.
+    fn reading(&mut self) -> Option<RunId> {
+        match self.shown_mut()?.whole {
+            Whole::Reading(read) => Some(read),
+            _ => None,
+        }
+    }
+
+    /// The shown cell's value is being read as `read`.
+    pub fn reading_as(&mut self, read: RunId) {
+        if let Some(shown) = self.shown_mut()
+            && shown.whole == Whole::Asking
+        {
+            shown.whole = Whole::Reading(read);
+        }
+    }
+
+    /// The answer to the read `read`, if the shown cell still waits for it.
+    pub fn read(&mut self, read: RunId, result: &Result<ValueBytes, String>) {
+        if let Some(shown) = self.shown_mut()
+            && shown.whole == Whole::Reading(read)
+        {
+            shown.whole = match result {
+                Ok(bytes) => Whole::Read(bytes.clone()),
+                Err(error) => Whole::Failed(error.clone()),
+            };
         }
     }
 }
 
-/// Draws the open panel's contents: the cell's column and **Close**, then its value.
-pub fn show(ui: &mut egui::Ui, panel: &mut ValuePanel, console: u64) {
-    let ValuePanel::Open(shown) = panel else {
-        return;
-    };
-    let title = shown.as_ref().map_or_else(
-        || "Value".to_owned(),
-        |viewed| format!("Value of {}", viewed.column),
-    );
-    let close = ui
-        .horizontal(|ui| {
-            ui.strong(title);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                IconButton::new(icons::X, "Close the value panel")
-                    .show(ui)
-                    .clicked()
-            })
-            .inner
-        })
-        .inner;
-    if let Some(summary) = shown.as_ref().and_then(|viewed| viewed.content.summary()) {
-        ui.weak(summary);
-    }
-    match shown {
-        Some(viewed) => contents(ui, viewed, console),
-        None => {
-            ui.weak("Select a cell to see its whole value here.");
-        }
-    }
-    if close {
-        *panel = ValuePanel::Closed;
-    }
-}
-
-/// How a value with a tree is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShownAs {
+/// How a value is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Viewer {
     Tree,
     Text,
+    Hex,
+}
+
+impl Viewer {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Tree => "Tree",
+            Self::Text => "Text",
+            Self::Hex => "Hex",
+        }
+    }
+}
+
+/// A value the cell didn't keep whole, read again by its row's key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Whole {
+    /// The cell holds the whole value, or the value isn't bytes.
+    InCell,
+    /// The rows don't come from one table with a primary key, so the value can't be read
+    /// again.
+    Unreadable,
+    /// To be read: the panel asks, and the console gives the read an id.
+    Wanted,
+    Asking,
+    Reading(RunId),
+    Read(ValueBytes),
+    Failed(String),
+    Cancelled,
+}
+
+impl Whole {
+    /// What is known of a value recognised as `content`, which can be read again if
+    /// `addressed`.
+    pub fn of(content: &CellContent, addressed: bool) -> Self {
+        match (content, addressed) {
+            (CellContent::NotKept { .. }, true) => Self::Wanted,
+            (CellContent::NotKept { .. }, false) => Self::Unreadable,
+            (CellContent::Bytes { .. } | CellContent::Text, _) => Self::InCell,
+        }
+    }
+}
+
+impl ViewedCell {
+    /// The viewers that can read the value, the one chosen by itself first.
+    pub fn viewers(&self) -> Vec<Viewer> {
+        if self.value.is_none() {
+            return vec![Viewer::Text];
+        }
+        match (&self.content, &self.tree) {
+            (CellContent::Bytes { .. } | CellContent::NotKept { .. }, _) => {
+                vec![Viewer::Hex, Viewer::Text]
+            }
+            (CellContent::Text, Some(_)) => vec![Viewer::Tree, Viewer::Text],
+            (CellContent::Text, None) => vec![Viewer::Text],
+        }
+    }
+
+    /// The value's bytes as far as they are known: kept in the cell, or read again.
+    fn bytes(&self) -> Option<&[u8]> {
+        match (&self.content, &self.whole) {
+            (CellContent::Bytes { bytes, .. }, _) => Some(bytes),
+            (_, Whole::Read(read)) => Some(&read.bytes),
+            _ => None,
+        }
+    }
+
+    /// The name **Save…** suggests: the column, the row's key where it is one value, and the
+    /// extension of what was recognised.
+    fn file_name(&self) -> String {
+        let format = match &self.content {
+            CellContent::Bytes { format, .. } | CellContent::NotKept { format, .. } => *format,
+            CellContent::Text => None,
+        };
+        let extension = format.map_or("bin", dbrover_core::Format::extension);
+        let key = match self.address.as_ref().map(|address| address.key.as_slice()) {
+            Some([(_, Some(key))]) => format!("-{key}"),
+            _ => String::new(),
+        };
+        let name: String = format!("{}{key}", self.column)
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || "-_.".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        format!("{name}.{extension}")
+    }
+}
+
+/// What the panel asks of the console.
+pub enum PanelAction {
+    /// Read the value at the address again, whole.
+    Read(ValueAddress),
+    /// Stop the read in flight.
+    CancelRead(RunId),
+    /// Write the value's bytes to a file the user picks.
+    Save { file_name: String, bytes: Vec<u8> },
+}
+
+/// What the panel draws with besides the cell.
+#[derive(Debug, Clone, Copy)]
+pub struct PanelContext {
+    pub console: u64,
+    /// The console's dialect, for **Copy as a literal**.
+    pub dialect: Option<Dialect>,
+}
+
+/// Draws the open panel's contents: the cell's column, **Show as** and **Close**, what the
+/// value is, then the value.
+pub fn show(
+    ui: &mut egui::Ui,
+    panel: &mut ValuePanel,
+    context: PanelContext,
+) -> Option<PanelAction> {
+    let ValuePanel::Open(open) = panel else {
+        return None;
+    };
+    let mut close = false;
+    ui.horizontal(|ui| {
+        let title = open.shown.as_ref().map_or_else(
+            || "Value".to_owned(),
+            |viewed| format!("Value of {}", viewed.column),
+        );
+        ui.strong(title);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            close = IconButton::new(icons::X, "Close the value panel")
+                .show(ui)
+                .clicked();
+            if let Some(viewed) = open.shown.as_mut()
+                && show_as(ui, viewed)
+            {
+                open.chosen.insert(column_at(viewed.at), viewed.shown_as);
+            }
+        });
+    });
+    let action = match open.shown.as_mut() {
+        Some(viewed) => {
+            if let Some(summary) = viewed.content.summary() {
+                ui.weak(summary);
+            }
+            contents(ui, viewed, context)
+        }
+        None => {
+            ui.weak("Select a cell to see its whole value here.");
+            None
+        }
+    };
+    if close {
+        let reading = panel.reading();
+        *panel = ValuePanel::Closed;
+        return reading.map(PanelAction::CancelRead);
+    }
+    action
+}
+
+/// **Show as**, when more than one viewer can read the value. Whether the choice changed.
+fn show_as(ui: &mut egui::Ui, viewed: &mut ViewedCell) -> bool {
+    let viewers = viewed.viewers();
+    if viewers.len() < 2 {
+        return false;
+    }
+    let before = viewed.shown_as;
+    egui::ComboBox::from_id_salt(("show_as", viewed.at.run.0))
+        .selected_text(format!("Show as {}", viewed.shown_as.label()))
+        .show_ui(ui, |ui| {
+            for viewer in viewers {
+                ui.selectable_value(&mut viewed.shown_as, viewer, viewer.label());
+            }
+        });
+    viewed.shown_as != before
 }
 
 /// `text` read as JSON, if it is an object or an array: a scalar has nothing to unfold.
@@ -98,23 +313,206 @@ pub fn json_tree(text: &str) -> Option<Value> {
         .filter(|value| matches!(value, Value::Object(_) | Value::Array(_)))
 }
 
-fn contents(ui: &mut egui::Ui, viewed: &mut ViewedCell, console: u64) {
-    let Some(value) = &viewed.value else {
+fn contents(
+    ui: &mut egui::Ui,
+    viewed: &mut ViewedCell,
+    context: PanelContext,
+) -> Option<PanelAction> {
+    if viewed.value.is_none() {
         ui.label(RichText::new("NULL").italics().weak());
-        return;
-    };
-    if viewed.tree.is_none() {
-        copyable_text_view(ui, value);
-        return;
+        return None;
     }
-    ui.horizontal(|ui| {
-        ui.selectable_value(&mut viewed.shown_as, ShownAs::Tree, "Tree");
-        ui.selectable_value(&mut viewed.shown_as, ShownAs::Text, "Text");
-    });
+    if let Some(action) = whole_value(ui, viewed) {
+        return Some(action);
+    }
     match viewed.shown_as {
-        ShownAs::Tree => tree_view(ui, viewed, console),
-        ShownAs::Text => copyable_text_view(ui, value),
+        Viewer::Tree => {
+            tree_view(ui, viewed, context.console);
+            None
+        }
+        Viewer::Text => {
+            match viewed.bytes() {
+                Some(bytes) => bytes_as_text(ui, bytes),
+                None => copyable_text_view(ui, viewed.value.as_deref().unwrap_or_default()),
+            }
+            None
+        }
+        Viewer::Hex => hex_viewer(ui, viewed, context.dialect),
     }
+}
+
+/// What is known of a value the cell didn't keep whole: being read, read in part, or why it
+/// can't be. Asks for it to be read when it is wanted.
+fn whole_value(ui: &mut egui::Ui, viewed: &mut ViewedCell) -> Option<PanelAction> {
+    let size = match &viewed.content {
+        CellContent::NotKept { size, .. } => size.clone(),
+        CellContent::Bytes { .. } | CellContent::Text => return None,
+    };
+    match &viewed.whole {
+        Whole::InCell => None,
+        Whole::Wanted => {
+            viewed.whole = Whole::Asking;
+            viewed.address.clone().map(PanelAction::Read)
+        }
+        Whole::Asking => {
+            ui.weak(format!("Reading {size}…"));
+            None
+        }
+        Whole::Reading(read) => {
+            let read = *read;
+            let cancel = ui
+                .horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("Reading {size}…"));
+                    ui.button("Cancel").clicked()
+                })
+                .inner;
+            cancel.then(|| {
+                viewed.whole = Whole::Cancelled;
+                PanelAction::CancelRead(read)
+            })
+        }
+        Whole::Read(read) => {
+            let shown = read.bytes.len() as u64;
+            if shown < read.length {
+                ui.weak(format!(
+                    "Shows the first {} of {}: the panel reads up to Settings › Grid's limit, and \
+                     Save… saves only what was read.",
+                    ByteCount(shown),
+                    ByteCount(read.length)
+                ));
+            }
+            None
+        }
+        Whole::Unreadable => {
+            ui.label(
+                "The grid didn't keep this value whole, and these rows don't come from one table \
+                 with a primary key, so it can't be read again. Settings › Grid keeps more of \
+                 each value from the next run.",
+            );
+            None
+        }
+        Whole::Failed(error) => {
+            let error = error.clone();
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                format!("Couldn't read it: {error}"),
+            );
+            read_again(ui, viewed);
+            None
+        }
+        Whole::Cancelled => {
+            ui.weak("Reading was cancelled.");
+            read_again(ui, viewed);
+            None
+        }
+    }
+}
+
+fn read_again(ui: &mut egui::Ui, viewed: &mut ViewedCell) {
+    if ui.button("Read again").clicked() {
+        viewed.whole = Whole::Wanted;
+    }
+}
+
+/// The bytes in the hex view, with **Copy ▾** and **Save…**, and the bytes as a UUID where
+/// there are 16 of them.
+fn hex_viewer(
+    ui: &mut egui::Ui,
+    viewed: &mut ViewedCell,
+    dialect: Option<Dialect>,
+) -> Option<PanelAction> {
+    let bytes = viewed.bytes()?.to_vec();
+    let selected = viewed
+        .hex
+        .selected()
+        .and_then(|range| bytes.get(range))
+        .unwrap_or(&bytes)
+        .to_vec();
+    let mut save = false;
+    ui.horizontal(|ui| {
+        copy_menu(ui, &selected, dialect);
+        save = ui.button("Save…").clicked();
+    });
+    if let Some(uuid) = as_uuid(&bytes) {
+        ui.horizontal(|ui| {
+            ui.label(format!("As a UUID: {uuid}"));
+            if ui.small_button("Copy").clicked() {
+                ui.ctx().copy_text(uuid);
+            }
+        });
+    }
+    hex_view::show(ui, &bytes, &mut viewed.hex);
+    save.then(|| PanelAction::Save {
+        file_name: viewed.file_name(),
+        bytes,
+    })
+}
+
+/// **Copy ▾**: the selected bytes, or the whole value with none selected, four ways.
+fn copy_menu(ui: &mut egui::Ui, bytes: &[u8], dialect: Option<Dialect>) {
+    ui.menu_button("Copy ▾", |ui| {
+        if ui.button("As hex").clicked() {
+            ui.ctx().copy_text(spaced_hex(bytes));
+        }
+        if let Some(dialect) = dialect
+            && ui.button("As a literal").clicked()
+        {
+            ui.ctx().copy_text(dialect.binary_literal(bytes));
+        }
+        if ui.button("As Base64").clicked() {
+            ui.ctx().copy_text(BinarySpelling::Base64.write(bytes));
+        }
+        if ui.button("As text").clicked() {
+            ui.ctx()
+                .copy_text(String::from_utf8_lossy(bytes).into_owned());
+        }
+    });
+}
+
+/// `1F 8B 08 00`, as the hex view shows bytes.
+fn spaced_hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Sixteen bytes as a UUID, as many schemas keep one in a `BINARY(16)`: 8, 4, 4, 4 and 12
+/// hex digits, in the bytes' order.
+fn as_uuid(bytes: &[u8]) -> Option<String> {
+    if bytes.len() != 16 {
+        return None;
+    }
+    let hex = |range: std::ops::Range<usize>| {
+        BinarySpelling::PlainHex(HexCase::Lower).write(bytes.get(range).unwrap_or_default())
+    };
+    Some(format!(
+        "{}-{}-{}-{}-{}",
+        hex(0..4),
+        hex(4..6),
+        hex(6..8),
+        hex(8..10),
+        hex(10..16)
+    ))
+}
+
+/// Bytes decoded as UTF-8, saying how many weren't valid.
+fn bytes_as_text(ui: &mut egui::Ui, bytes: &[u8]) {
+    let invalid: usize = bytes.utf8_chunks().map(|chunk| chunk.invalid().len()).sum();
+    let text = String::from_utf8_lossy(bytes);
+    if invalid > 0 {
+        let plural = if invalid == 1 {
+            "byte isn't"
+        } else {
+            "bytes aren't"
+        };
+        ui.weak(format!(
+            "{invalid} {plural} valid UTF-8, shown as \u{fffd}."
+        ));
+    }
+    copyable_text_view(ui, &text);
 }
 
 /// A JSON value as a tree, with **Copy** for it as stored.

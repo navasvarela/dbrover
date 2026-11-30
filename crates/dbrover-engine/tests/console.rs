@@ -1932,6 +1932,7 @@ fn keeps_as_much_of_each_blob_as_the_settings_say() {
     engine.send(Command::SaveSettings(dbrover_store::Settings {
         grid: dbrover_store::GridSettings {
             kept_in_grid: Some(dbrover_core::ByteSize(16 << 10)),
+            ..dbrover_store::GridSettings::default()
         },
         ..dbrover_store::Settings::default()
     }));
@@ -1953,6 +1954,201 @@ fn keeps_as_much_of_each_blob_as_the_settings_say() {
                 ]]
             );
             break;
+        }
+    }
+}
+
+/// W19c: a value longer than what the panel asks for is read in part, by its row's key, on the
+/// explorer's connection, with its whole length; a key that names no row says so; and Save
+/// writes the bytes.
+#[test]
+fn reads_a_value_by_its_rows_key_and_saves_its_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut engine, id) = engine_with_sqlite(dir.path());
+    execute(
+        &engine,
+        id,
+        1,
+        &[
+            "CREATE TABLE photos (id INTEGER PRIMARY KEY, photo BLOB)",
+            "INSERT INTO photos VALUES (7, zeroblob(200000))",
+        ],
+    );
+    finish_run(&mut engine, 1);
+
+    let read = read_value(&mut engine, id, "main", "photos", "7");
+    assert_eq!((read.bytes.len(), read.length), (100_000, 200_000));
+    assert!(read.bytes.iter().all(|&byte| byte == 0));
+
+    engine.send(Command::ReadValue {
+        data_source: id,
+        read: RunId(11),
+        request: value_request("main", "photos", "8"),
+    });
+    match next_answer(&mut engine) {
+        Event::ValueRead {
+            read: RunId(11),
+            result: Err(error),
+        } => assert!(error.contains("matches nothing"), "{error}"),
+        other => panic!("expected the read to fail, got {other:?}"),
+    }
+
+    let path = dir.path().join("photo.bin");
+    engine.send(Command::SaveValue {
+        path: path.clone(),
+        bytes: read.bytes.clone(),
+    });
+    match next_answer(&mut engine) {
+        Event::ValueSaved {
+            path: saved,
+            result,
+        } => {
+            assert_eq!((saved, result), (path.clone(), Ok(())));
+        }
+        other => panic!("expected the value saved, got {other:?}"),
+    }
+    assert_eq!(std::fs::read(path).unwrap(), read.bytes);
+}
+
+/// W19c: each compose server reads part of a long binary value back by its row's key, in its
+/// own spelling: PostgreSQL's `bytea`, MySQL's and MariaDB's `LONGBLOB`, SQL Server's
+/// `varbinary(max)`. Skipped for servers that aren't set.
+#[test]
+fn reads_a_long_binary_value_by_its_rows_key_on_each_server() {
+    let table = format!("w19_photos_{}", std::process::id());
+    let mut servers = Vec::new();
+    if let Some(server) = postgres_test_server() {
+        servers.push(LongValueServer {
+            config: ConnectionConfig::Postgres(server.config),
+            password: server.password,
+            schema: "public".to_owned(),
+            create: format!("CREATE TABLE {table} (id int PRIMARY KEY, photo bytea)"),
+            insert: format!("INSERT INTO {table} VALUES (7, decode(repeat('ab', 200000), 'hex'))"),
+        });
+    }
+    for (config, password) in mysql_test_servers() {
+        servers.push(LongValueServer {
+            schema: config.server.database.clone(),
+            config: ConnectionConfig::Mysql(config),
+            password,
+            create: format!("CREATE TABLE {table} (id int PRIMARY KEY, photo LONGBLOB)"),
+            insert: format!("INSERT INTO {table} VALUES (7, UNHEX(REPEAT('AB', 200000)))"),
+        });
+    }
+    if let Some((config, password)) = sqlserver_test_server() {
+        servers.push(LongValueServer {
+            config: ConnectionConfig::SqlServer(config),
+            password,
+            schema: "dbo".to_owned(),
+            create: format!("CREATE TABLE {table} (id int PRIMARY KEY, photo varbinary(max))"),
+            insert: format!(
+                "INSERT INTO {table} VALUES \
+                 (7, CAST(REPLICATE(CAST(0xAB AS varbinary(max)), 200000) AS varbinary(max)))"
+            ),
+        });
+    }
+    for LongValueServer {
+        config,
+        password,
+        schema,
+        create,
+        insert,
+    } in servers
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = TestEngine::start(&dir.path().join("data_sources.toml"), Arc::default());
+        engine.expect_started(vec![]);
+        let data_source = DataSource {
+            id: DataSourceId::generate(),
+            name: "test server".to_owned(),
+            color: None,
+            safety: dbrover_core::SafetyLevel::Normal,
+            project: None,
+            mcp_login: None,
+            config,
+        };
+        let id = data_source.id;
+        engine.send(Command::SaveDataSource {
+            data_source,
+            password: PasswordUpdate::Set(password),
+            ssh_secret: PasswordUpdate::Keep,
+        });
+        assert!(matches!(engine.next_event(), Event::DataSourceSaved(_)));
+        let drop = format!("DROP TABLE IF EXISTS {table}");
+        execute(&engine, id, 1, &[&drop, &create, &insert]);
+        finish_run_ok(&mut engine, 1);
+
+        let read = read_value(&mut engine, id, &schema, &table, "7");
+        assert_eq!(
+            (read.bytes.len(), read.length),
+            (100_000, 200_000),
+            "{schema}"
+        );
+        assert!(read.bytes.iter().all(|&byte| byte == 0xab), "{schema}");
+
+        execute(&engine, id, 2, &[&drop]);
+        finish_run(&mut engine, 2);
+    }
+}
+
+/// Waits for `run` to end, failing on any statement that failed in it.
+fn finish_run_ok(engine: &mut TestEngine, run: u64) {
+    loop {
+        match next_run_event(engine) {
+            Event::StatementFinished {
+                result: Err(failure),
+                ..
+            } => panic!("a statement of run {run} failed: {}", failure.message),
+            Event::RunFinished { run: RunId(r), .. } if r == run => return,
+            _ => {}
+        }
+    }
+}
+
+/// A compose server, and the statements that make a table with a long binary value on it.
+struct LongValueServer {
+    config: ConnectionConfig,
+    password: dbrover_core::Password,
+    schema: String,
+    create: String,
+    insert: String,
+}
+
+fn value_request(schema: &str, table: &str, key: &str) -> dbrover_engine::ValueRequest {
+    dbrover_engine::ValueRequest {
+        address: dbrover_core::ValueAddress {
+            table: dbrover_core::TableName {
+                schema: schema.to_owned(),
+                name: table.to_owned(),
+            },
+            column: "photo".to_owned(),
+            key: vec![("id".to_owned(), Some(key.to_owned()))],
+        },
+        max_bytes: 100_000,
+    }
+}
+
+/// Reads `photo` in the row whose `id` is `key`, up to 100,000 bytes.
+fn read_value(
+    engine: &mut TestEngine,
+    data_source: DataSourceId,
+    schema: &str,
+    table: &str,
+    key: &str,
+) -> dbrover_engine::ValueBytes {
+    engine.send(Command::ReadValue {
+        data_source,
+        read: RunId(10),
+        request: value_request(schema, table, key),
+    });
+    loop {
+        match next_answer(engine) {
+            Event::ValueRead {
+                read: RunId(10),
+                result,
+            } => return result.unwrap(),
+            Event::TransactionChanged { .. } => {}
+            other => panic!("expected the value, got {other:?}"),
         }
     }
 }

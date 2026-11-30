@@ -108,6 +108,8 @@ pub enum Setting {
     Lint(LintRule),
     /// How much of each binary value a result's cell keeps (W19).
     KeptInGrid,
+    /// How much of a longer value the value panel reads again (W19).
+    ReadForPanel,
     HistoryAge,
     HistoryCount,
     ActivityRefresh,
@@ -134,6 +136,7 @@ impl Setting {
         settings.extend(LintRule::ALL.into_iter().map(Self::Lint));
         settings.extend([
             Self::KeptInGrid,
+            Self::ReadForPanel,
             Self::HistoryAge,
             Self::HistoryCount,
             Self::ActivityRefresh,
@@ -157,7 +160,7 @@ impl Setting {
             Self::KeywordCase | Self::IndentWidth | Self::AskDatabase | Self::Lint(_) => {
                 Category::Editor
             }
-            Self::KeptInGrid => Category::Grid,
+            Self::KeptInGrid | Self::ReadForPanel => Category::Grid,
             Self::HistoryAge | Self::HistoryCount => Category::History,
             Self::ActivityRefresh => Category::Activity,
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => Category::DataSearch,
@@ -175,7 +178,7 @@ impl Setting {
             Self::Theme => "Theme",
             Self::KeywordCase | Self::IndentWidth => "SQL formatting",
             Self::AskDatabase | Self::Lint(_) => "Problems while typing",
-            Self::KeptInGrid => "Binary values",
+            Self::KeptInGrid | Self::ReadForPanel => "Binary values",
             Self::HistoryAge | Self::HistoryCount => "Keeping statements",
             Self::ActivityRefresh => "Refreshing",
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => "Each table",
@@ -195,6 +198,7 @@ impl Setting {
             Self::AskDatabase => "Ask the database to prepare statements".into(),
             Self::Lint(rule) => rule.description().into(),
             Self::KeptInGrid => "Keep in each cell up to".into(),
+            Self::ReadForPanel => "Read for the value panel up to".into(),
             Self::HistoryAge => "Keep statements for".into(),
             Self::HistoryCount => "Keep per data source".into(),
             Self::ActivityRefresh => "Read a new tab".into(),
@@ -220,6 +224,9 @@ impl Setting {
                 "Longer images and blobs show what they are and their size; the value panel \
                  reads them again by the row's key. Applies to the next run."
                     .into()
+            }
+            Self::ReadForPanel => {
+                "A longer value shows its start, and Save… saves only that.".into()
             }
             Self::HistoryAge => {
                 "Older statements are deleted at start-up and when this changes.".into()
@@ -264,7 +271,7 @@ impl Setting {
             Self::KeywordCase => &["format", "upper", "lower", "case"],
             Self::IndentWidth => &["format", "spaces", "width"],
             Self::AskDatabase | Self::Lint(_) => &["lint", "check", "warning"],
-            Self::KeptInGrid => &[
+            Self::KeptInGrid | Self::ReadForPanel => &[
                 "grid", "blob", "bytes", "binary", "image", "bytea", "hex", "limit", "memory",
             ],
             Self::HistoryAge | Self::HistoryCount => &["history", "delete", "limit", "prune"],

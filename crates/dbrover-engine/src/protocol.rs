@@ -9,6 +9,7 @@ use dbrover_core::{
     PrincipalDescription, ProjectId, ReadPace, Rejection, RelationName, ResultShape,
     RoleDescription, Row, SearchableTable, ServerActivity, ServerInfo, SessionId, StopKind,
     StopOutcome, TableDescription, TableName, TablesToSearch, TransactionStatus, UserManagement,
+    ValueAddress,
 };
 use dbrover_export::{ExportSpec, SqlTable};
 
@@ -268,6 +269,25 @@ pub enum Command {
     DescribeTable {
         data_source: DataSourceId,
         table: RelationName,
+    },
+    /// Reads a value the grid didn't keep whole, by its row's key, on the explorer's
+    /// connection, so a console's unread rows and open transaction aren't disturbed (W19c).
+    /// Answered by [`Event::ValueRead`] with `read`.
+    ReadValue {
+        data_source: DataSourceId,
+        read: RunId,
+        request: ValueRequest,
+    },
+    /// Writes a value's raw bytes to `path`, from the value panel's **Save…**. Answered by
+    /// [`Event::ValueSaved`].
+    SaveValue {
+        path: PathBuf,
+        bytes: Vec<u8>,
+    },
+    /// Stops the [`Command::ReadValue`] `read`, if it is still running.
+    CancelReadValue {
+        data_source: DataSourceId,
+        read: RunId,
     },
     /// Describes each table, in order, on the explorer's connection, connecting first if
     /// needed, for a diagram. Answered by one [`Event::TablesDescribed`] once all are. The
@@ -857,6 +877,17 @@ pub enum Event {
         table: RelationName,
         result: Result<Option<TableDescription>, String>,
     },
+    /// The answer to [`Command::ReadValue`] `read`: the value's first bytes, up to what was
+    /// asked for, and its whole length.
+    ValueRead {
+        read: RunId,
+        result: Result<ValueBytes, String>,
+    },
+    /// The answer to [`Command::SaveValue`].
+    ValueSaved {
+        path: PathBuf,
+        result: Result<(), String>,
+    },
     /// The answer to [`Command::DescribeTables`]: each table asked for, in order.
     TablesDescribed {
         data_source: DataSourceId,
@@ -1185,6 +1216,23 @@ pub enum StatementCheck {
     /// Not asked: the console isn't connected, holds unread rows or an open transaction, the
     /// statement isn't a data query or change, or the database couldn't be asked.
     Skipped,
+}
+
+/// A value to read again by its row's key, and how much of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueRequest {
+    pub address: ValueAddress,
+    /// The most bytes read: the panel's limit (**Settings › Grid**).
+    pub max_bytes: usize,
+}
+
+/// A value read by [`Command::ReadValue`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueBytes {
+    /// Up to the bytes asked for.
+    pub bytes: Vec<u8>,
+    /// The whole value's length, which is more than `bytes` holds when it was cut.
+    pub length: u64,
 }
 
 /// One statement of the grid's Submit, and what it does to its row, for the history.

@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dbrover_core::{Cell, ColumnInfo, Identifier, RelationName, Row, TableDescription};
+use dbrover_core::{
+    Cell, ColumnInfo, Identifier, RelationName, Row, TableDescription, TableName, ValueAddress,
+};
 use dbrover_engine::RowEdit;
 use dbrover_export::{SourceTable, SqlTable};
 use dbrover_language::DocumentView;
@@ -86,6 +88,32 @@ impl EditTarget {
     /// column where keys are fixed.
     fn edits_loaded(&self, column: usize) -> bool {
         self.is_editable(column) && !(self.keys_fixed && self.key.contains(&column))
+    }
+
+    /// Where `column`'s value in `row` can be read again: the table's column, in the row its
+    /// primary key names. `None` for a column the table doesn't have, or a table without a key.
+    pub fn address(
+        &self,
+        columns: &[ColumnInfo],
+        row: &Row,
+        column: usize,
+    ) -> Option<ValueAddress> {
+        if self.key.is_empty() || !self.is_editable(column) {
+            return None;
+        }
+        let key = self
+            .key
+            .iter()
+            .map(|&part| Some((columns.get(part)?.name.clone(), row.get(part)?.clone())))
+            .collect::<Option<Vec<_>>>()?;
+        Some(ValueAddress {
+            table: TableName {
+                schema: self.table.schema.clone(),
+                name: self.table.name.clone(),
+            },
+            column: columns.get(column)?.name.clone(),
+            key,
+        })
     }
 
     /// The table, its columns and its key among the result's, for the SQL export formats.

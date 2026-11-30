@@ -38,6 +38,7 @@ mod role;
 mod schema;
 mod sql_template;
 mod table;
+mod value_address;
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
@@ -135,3 +136,4 @@ pub use table::{
     IdentityGeneration, ReferentialAction, RelationName, TableConstraints, TableDescription,
     TableName, UniqueConstraint,
 };
+pub use value_address::ValueAddress;

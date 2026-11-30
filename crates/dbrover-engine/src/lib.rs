@@ -57,6 +57,7 @@ mod stop_signals;
 mod transfer;
 mod tunnels;
 mod updater;
+mod value_files;
 mod whole_file;
 
 pub use data_search::{
@@ -88,7 +89,7 @@ pub use protocol::{
     EditFailure, Event, Exporter, ImportFailure, OwnSession, PasswordKept, PasswordUpdate, Picture,
     QueryFolderProblem, ReportSaveFailure, ReportText, RowEdit, RowsImport, RunId, RunOrigin,
     RunOutcome, RunPurpose, SessionState, StatementCheck, StatementFailure, StatementSummary,
-    TableExport, TransactionEnd, TransactionMode,
+    TableExport, TransactionEnd, TransactionMode, ValueBytes, ValueRequest,
 };
 pub use releases::{GithubReleases, Release, ReleaseError, ReleaseFeed};
 pub use repaint::Repaint;

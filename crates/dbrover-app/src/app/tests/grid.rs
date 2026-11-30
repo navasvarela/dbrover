@@ -726,6 +726,121 @@ fn the_value_panel_names_a_blob_by_its_first_bytes() {
     harness.get_by_label("JPEG image, 100.0 KB, longer than the grid keeps");
 }
 
+/// W19c: bytes show in the hex view, with the offset, each byte and the bytes as text. A click
+/// and a Shift-click select bytes, which Copy ▾ copies; Show as › Text decodes them; Save…
+/// writes the value whole.
+#[test]
+fn shows_bytes_in_the_hex_view_and_copies_and_saves_them() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        r#"CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB);
+           INSERT INTO orders VALUES (1, x'89504e470d0a1a0a');"#,
+    );
+    let saved = dir.path().join("photo-1.png");
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    let answer = saved.clone();
+    harness.state_mut().pick_value_path = Box::new(move |name| {
+        assert_eq!(name, "photo-1.png");
+        Some(answer.clone())
+    });
+    open_orders(&mut harness, "1 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label("x'89504e470d0a1a0a'").click();
+    harness.run();
+    harness.get_by_label("00000000  ");
+    show_as(&harness, "Hex");
+
+    harness.get_by_label("50").click();
+    harness.run();
+    harness
+        .get_by_label("47")
+        .click_modifiers(egui::Modifiers::SHIFT);
+    harness.run();
+    harness.get_by_label("Offset 0x1, 3 bytes selected");
+    harness.get_by_label("Copy ▾").click();
+    harness.run();
+    harness.get_by_label("As hex").click();
+    harness.step();
+    assert_eq!(copied(&harness).as_deref(), Some("50 4E 47"));
+    harness.run();
+
+    harness.get_by_label("Save…").click();
+    step_until(&mut harness, "the value to be saved", |harness| {
+        harness
+            .query_by_label_contains("Saved the value to")
+            .is_some()
+    });
+    assert_eq!(
+        std::fs::read(&saved).unwrap(),
+        [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]
+    );
+
+    show_as(&harness, "Hex").click();
+    harness.run();
+    harness.get_by_label("Text").click();
+    harness.run();
+    harness.get_by_label("1 byte isn't valid UTF-8, shown as \u{fffd}.");
+}
+
+/// W19c: a value longer than the grid keeps is read again by its row's key when the panel
+/// shows it; in rows that come from no one table with a key, the panel says why it can't be.
+#[test]
+fn reads_a_long_value_again_by_its_rows_key() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB);",
+    );
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    jpeg.resize(100_004, 0);
+    rusqlite::Connection::open(dir.path().join("shop.db"))
+        .unwrap()
+        .execute("INSERT INTO orders VALUES (2, ?1)", [jpeg])
+        .unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "1 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label("<JPEG image, 100.0 KB>").click();
+    step_until_visible(&mut harness, "00000000  ");
+    harness.get_by_label("D8");
+    harness.get_by_label("E0");
+}
+
+/// W19c: rows that come from no one table with a key can't be read again, and the panel says
+/// so for a value longer than the grid keeps.
+#[test]
+fn says_why_a_long_value_of_a_join_cant_be_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB);\
+         INSERT INTO orders VALUES (2, zeroblob(100000));",
+    );
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_console(&mut harness);
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("SELECT o.photo FROM orders o JOIN orders p ON p.id = o.id");
+    harness.run();
+    harness.get_by_label("Run all").click();
+    step_until_visible(&mut harness, "<bytes, 100.0 KB>");
+    step_until_runs_finish(&mut harness);
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label("<bytes, 100.0 KB>").click();
+    harness.run();
+    harness.get_by_label_contains("so it can't be read again");
+}
+
 /// The value panel (D8g) opens from the grid's toolbar, follows the selected cell, and closes.
 #[test]
 fn the_value_panel_follows_the_selected_cell() {

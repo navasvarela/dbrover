@@ -194,6 +194,59 @@ impl<'a> RowSql<'a> {
         )
     }
 
+    /// The first `max_bytes` of `column`'s value in the row `key` names, and the value's whole
+    /// length in bytes, for the value panel to read a value the grid didn't keep whole. `None`
+    /// on a dialect with no way to read part of a binary value.
+    pub fn read_value(
+        &self,
+        column: &str,
+        key: &[ColumnValue<'_>],
+        max_bytes: usize,
+    ) -> Option<String> {
+        let column = self.name(column);
+        let (part, length) = match self.dialect {
+            Dialect::Postgres => (
+                format!("substring({column} FROM 1 FOR {max_bytes})"),
+                format!("octet_length({column})"),
+            ),
+            // DuckDB's `substring` takes text only (1.5), so the part is cut from the value's
+            // hex, two digits a byte.
+            Dialect::DuckDb => (
+                format!(
+                    "unhex(substring(hex({column}), 1, {}))",
+                    max_bytes.saturating_mul(2)
+                ),
+                format!("octet_length({column})"),
+            ),
+            Dialect::Sqlite => (
+                format!("substr({column}, 1, {max_bytes})"),
+                format!("length({column})"),
+            ),
+            Dialect::Mysql => (
+                format!("SUBSTRING({column}, 1, {max_bytes})"),
+                format!("LENGTH({column})"),
+            ),
+            Dialect::SqlServer => (
+                format!("SUBSTRING({column}, 1, {max_bytes})"),
+                format!("DATALENGTH({column})"),
+            ),
+            Dialect::ClickHouse => (
+                format!("substring({column}, 1, {max_bytes})"),
+                format!("length({column})"),
+            ),
+            Dialect::Cassandra
+            | Dialect::Trino
+            | Dialect::BigQuery
+            | Dialect::Snowflake
+            | Dialect::Databricks => return None,
+        };
+        Some(format!(
+            "SELECT {part}, {length} FROM {} WHERE {}",
+            self.table_name(),
+            self.condition(key)
+        ))
+    }
+
     fn quoting(&self) -> Quoting {
         self.dialect.quoting()
     }
@@ -291,6 +344,62 @@ mod tests {
 
     fn text(value: &str) -> Cell {
         Some(value.to_owned())
+    }
+
+    /// W19c: the first bytes of a value and its length, by the row's key, in each dialect's
+    /// functions for binary values.
+    #[test]
+    fn reads_part_of_a_value_and_its_length_by_the_rows_key() {
+        let id = text("42");
+        let key = [ColumnValue {
+            column: "id",
+            value: &id,
+        }];
+        let read = |dialect| {
+            RowSql::new(
+                dialect,
+                Table {
+                    schema: Some("public"),
+                    name: "users",
+                },
+            )
+            .read_value("avatar", &key, 1024)
+        };
+        for (dialect, sql) in [
+            (
+                Dialect::Postgres,
+                "SELECT substring(\"avatar\" FROM 1 FOR 1024), octet_length(\"avatar\") \
+                 FROM \"public\".\"users\" WHERE \"id\" = '42'",
+            ),
+            (
+                Dialect::DuckDb,
+                "SELECT unhex(substring(hex(\"avatar\"), 1, 2048)), octet_length(\"avatar\") \
+                 FROM \"public\".\"users\" WHERE \"id\" = '42'",
+            ),
+            (
+                Dialect::Sqlite,
+                "SELECT substr(\"avatar\", 1, 1024), length(\"avatar\") \
+                 FROM \"public\".\"users\" WHERE \"id\" = '42'",
+            ),
+            (
+                Dialect::Mysql,
+                "SELECT SUBSTRING(`avatar`, 1, 1024), LENGTH(`avatar`) \
+                 FROM `public`.`users` WHERE `id` = '42'",
+            ),
+            (
+                Dialect::SqlServer,
+                "SELECT SUBSTRING([avatar], 1, 1024), DATALENGTH([avatar]) \
+                 FROM [public].[users] WHERE [id] = N'42'",
+            ),
+            (
+                Dialect::ClickHouse,
+                "SELECT substring(`avatar`, 1, 1024), length(`avatar`) \
+                 FROM `public`.`users` WHERE `id` = '42'",
+            ),
+        ] {
+            assert_eq!(read(dialect).as_deref(), Some(sql), "{dialect:?}");
+        }
+        assert_eq!(read(Dialect::Cassandra), None);
     }
 
     /// The statements for one row of `TABLE`, in each dialect: an update, an insert of two

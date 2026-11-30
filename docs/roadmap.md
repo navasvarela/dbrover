@@ -2431,10 +2431,10 @@ three to five, **L** a track of its own).
   - **W19b — Bytes in the grid:** the shared spellings and inline limit, content signatures,
     `Dialect::value_content`, the drivers moved onto them, the cell's type in the panel, and
     **Settings › Grid**.
-  - **W19c — The hex view and whole values:** the row's key in the panel, `read_value` by key
-    with Cancel, the hex view, Copy, Save, Load from file.
-  - **W19d — The image view:** the decoders and their limits, fit and zoom, Base64 and `data:`
-    images.
+  - **W19c — The hex view and whole values:** the row's key in the panel, reading a value
+    again by its key with Cancel, the hex view, Copy, Save.
+  - **W19d — The image view, and loading a file:** the decoders and their limits, fit and
+    zoom, Base64 and `data:` images; Load from file.
   - **W19e — Reading geometries:** a `dbrover-geometry` crate with each engine's readers, tested
     on values the servers made, and the drivers' geometry columns.
   - **W19f — The map on plain axes:** drawing, zoom, pan, hover, **Map of column**, **Show on

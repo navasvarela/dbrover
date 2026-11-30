@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use dbrover_core::{CatalogPath, CostEstimate, DataSource, DataSourceId, NodeKind, SafetyLevel};
+use dbrover_core::{
+    CatalogPath, CostEstimate, DataSource, DataSourceId, NodeKind, SafetyLevel, ValueAddress,
+};
 use dbrover_engine::{
     Command, ConsoleId, CostApproval, Document, Event, RunId, RunOrigin, RunPurpose,
-    TransactionMode, WatchedFile,
+    TransactionMode, ValueRequest, WatchedFile,
 };
 use dbrover_export::ExportSpec;
 use dbrover_language::QueryLanguage;
@@ -536,6 +538,10 @@ impl Consoles {
                 data_source: self.open.get(key)?.data_source(),
                 table,
             }),
+            ConsoleAction::CancelReadValue(read) => Some(Command::CancelReadValue {
+                data_source: self.open.get(key)?.data_source(),
+                read,
+            }),
             ConsoleAction::SubmitEdits => self.submit_edits(key),
             ConsoleAction::KeyCommand { command, then } => {
                 let run = self.open.get_mut(key)?.key_command_run(command, &then)?;
@@ -571,13 +577,33 @@ impl Consoles {
             | ConsoleAction::Format(_)
             | ConsoleAction::OpenRows(_)
             | ConsoleAction::RunAction(..)
-            | ConsoleAction::ExportChart(_) => None,
+            | ConsoleAction::ExportChart(_)
+            | ConsoleAction::ReadValue(_)
+            | ConsoleAction::SaveValue { .. } => None,
         }
     }
 
     /// The language of the console's data source, if the console is open.
     pub fn language(&self, key: &ConsoleKey) -> Option<QueryLanguage> {
         self.open.get(key).map(QueryConsole::language)
+    }
+
+    /// Reads the value panel's value again at `address`, up to `max_bytes`, on the data
+    /// source's explorer connection, giving the read an id the panel waits for.
+    pub fn read_value(
+        &mut self,
+        key: &ConsoleKey,
+        address: ValueAddress,
+        max_bytes: usize,
+    ) -> Option<Command> {
+        let read = self.new_run_id();
+        let console = self.open.get_mut(key)?;
+        console.reading_value_as(read);
+        Some(Command::ReadValue {
+            data_source: console.data_source(),
+            read,
+            request: ValueRequest { address, max_bytes },
+        })
     }
 
     /// A new run's id, for a run the app starts itself: a table's export.

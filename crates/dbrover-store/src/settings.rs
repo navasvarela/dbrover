@@ -38,9 +38,21 @@ pub struct GridSettings {
     /// [`KeptInGrid::DEFAULT`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept_in_grid: Option<ByteSize>,
+    /// How much of a longer value the value panel reads again by its row's key. Unset for
+    /// DbRover's default, [`GridSettings::DEFAULT_READ_FOR_PANEL`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_for_panel: Option<ByteSize>,
 }
 
 impl GridSettings {
+    /// 64 MiB: a large photo or document whole, while a page of a hex view stays a page.
+    pub const DEFAULT_READ_FOR_PANEL: ByteSize = ByteSize(64 << 20);
+
+    pub fn read_for_panel(self) -> usize {
+        let size = self.read_for_panel.unwrap_or(Self::DEFAULT_READ_FOR_PANEL);
+        usize::try_from(size.0).unwrap_or(usize::MAX)
+    }
+
     pub fn kept_in_grid(self) -> KeptInGrid {
         self.kept_in_grid
             .and_then(|size| usize::try_from(size.0).ok())
@@ -555,6 +567,7 @@ mod tests {
             },
             grid: GridSettings {
                 kept_in_grid: Some(ByteSize(1 << 20)),
+                read_for_panel: Some(ByteSize(256 << 20)),
             },
         };
 

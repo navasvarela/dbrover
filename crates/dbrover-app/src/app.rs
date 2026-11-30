@@ -253,6 +253,9 @@ pub struct DbRoverApp {
     /// Asks where to export a diagram's picture, suggesting a name. The platform's save
     /// dialog, except in tests.
     pub(crate) pick_picture: Box<PickPicturePath>,
+    /// Where to save the value panel's bytes, suggesting a name. The platform's save dialog,
+    /// except in tests.
+    pub(crate) pick_value_path: Box<PickSnapshotPath>,
     /// A schema snapshot for a compare tab's side.
     pub(crate) pick_schema_snapshot: Box<PickSnapshot>,
     /// Where to save a schema's snapshot, by the schema's name.
@@ -381,6 +384,7 @@ impl DbRoverApp {
             pick_sql_file: Box::new(file_picker::pick_sql_file),
             pick_sql_save_path: Box::new(file_picker::pick_sql_save_path),
             pick_picture: Box::new(file_picker::pick_picture),
+            pick_value_path: Box::new(file_picker::pick_value_path),
             pick_schema_snapshot: Box::new(file_picker::pick_schema_snapshot),
             pick_schema_snapshot_path: Box::new(file_picker::pick_schema_snapshot_path),
             snapshot_notice: None,
@@ -1511,6 +1515,17 @@ impl DbRoverApp {
             .get_mut(key)
             .and_then(|console| console.export_chart(format, &path));
         self.send_if(export);
+    }
+
+    /// Asks where to save the value panel's bytes, suggesting `file_name`, and writes them.
+    fn save_value(&mut self, key: &ConsoleKey, file_name: &str, bytes: Vec<u8>) {
+        let Some(path) = (self.pick_value_path)(file_name) else {
+            return;
+        };
+        if let Some(console) = self.consoles.get_mut(key) {
+            console.saving_value_to(&path);
+        }
+        self.send(Command::SaveValue { path, bytes });
     }
 
     fn send_all(&self, commands: impl IntoIterator<Item = Command>) {
@@ -3558,6 +3573,14 @@ impl eframe::App for DbRoverApp {
                 ConsoleAction::Copy(copy) => self.copy_cells(&console, copy, &ctx),
                 ConsoleAction::OpenRows(rows) => self.open_rows(&console, &rows),
                 ConsoleAction::ExportChart(format) => self.export_chart(&console, format),
+                ConsoleAction::ReadValue(address) => {
+                    let limit = self.settings.settings().grid.read_for_panel();
+                    let command = self.consoles.read_value(&console, address, limit);
+                    self.send_if(command);
+                }
+                ConsoleAction::SaveValue { file_name, bytes } => {
+                    self.save_value(&console, &file_name, bytes);
+                }
                 ConsoleAction::RunAction(action, cells) => {
                     self.run_action(&action, console.data_source, &Subject::Cells(cells));
                 }
@@ -6594,6 +6617,8 @@ mod tests {
         harness.run();
         harness.get_by_label("Value of note");
         harness.get_by_label("gift");
+        show_as(&harness, "Tree").click();
+        harness.run();
         harness.get_by_label("Text").click();
         harness.run();
         harness.get_by_value("{\n  \"gift\": true\n}");
@@ -6773,6 +6798,14 @@ mod tests {
     }
 
     /// The text the app last put on the clipboard, if any.
+    /// The value panel's **Show as** box, showing `viewer`.
+    fn show_as<'a>(harness: &'a Harness<'_, DbRoverApp>, viewer: &str) -> egui_kittest::Node<'a> {
+        let value = format!("Show as {viewer}");
+        harness.get_by(move |node| {
+            node.role() == Role::ComboBox && node.value().as_deref() == Some(value.as_str())
+        })
+    }
+
     fn copied(harness: &Harness<'_, DbRoverApp>) -> Option<String> {
         harness
             .output()

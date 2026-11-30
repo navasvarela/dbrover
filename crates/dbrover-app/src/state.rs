@@ -222,6 +222,8 @@ impl AppState {
             | Event::ExportProgress { .. }
             | Event::ExportFinished { .. }
             | Event::TableDescribed { .. }
+            | Event::ValueRead { .. }
+            | Event::ValueSaved { .. }
             | Event::TablesDescribed { .. }
             | Event::EditsApplied { .. }
             | Event::RoleDescribed { .. }

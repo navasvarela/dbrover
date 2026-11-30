@@ -19,6 +19,7 @@ mod schema;
 mod search;
 mod transaction;
 mod validate;
+mod value;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -47,7 +48,7 @@ use crate::read_only;
 use crate::tunnels::Tunnels;
 use crate::{
     ConsoleId, CostApproval, Event, ExportAll, Exporter, RowEdit, RowsImport, RunId, RunOrigin,
-    RunPurpose, SessionState, TableExport, TransactionEnd, TransactionMode,
+    RunPurpose, SessionState, TableExport, TransactionEnd, TransactionMode, ValueRequest,
 };
 use guard::ReadOnly;
 use loss::{Loss, Watched};
@@ -64,6 +65,8 @@ pub(crate) enum SessionRequest {
     EndTransaction(TransactionEnd),
     DescribeTable(RelationName),
     DescribeTables(Vec<RelationName>),
+    /// Reads a value by its row's key; see [`crate::Command::ReadValue`].
+    ReadValue(RunId, ValueRequest),
     ApplyEdits(Vec<RowEdit>),
     DescribeRole(CatalogPath),
     DescribePrincipal(CatalogPath),
@@ -701,6 +704,12 @@ impl Worker<'_> {
             SessionRequest::DescribeTables(tables) => {
                 let work = catalog::describe_tables(self.context, &mut *self.connection, tables);
                 self.signals.guard(work, None, self.cancel_handle).await
+            }
+            SessionRequest::ReadValue(read, request) => {
+                let work = value::read(self.context, &mut *self.connection, read, request);
+                self.signals
+                    .guard(work, Some(read), self.cancel_handle)
+                    .await
             }
             SessionRequest::DescribeRole(path) => {
                 let work = catalog::describe_role(self.context, &mut *self.connection, path);

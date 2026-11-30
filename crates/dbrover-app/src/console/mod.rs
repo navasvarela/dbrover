@@ -15,6 +15,7 @@ mod documents;
 mod edit;
 mod file;
 mod grid;
+mod hex_view;
 mod keys;
 pub(crate) mod plan;
 mod problems;
@@ -29,7 +30,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use dbrover_core::{
     Cell, ColumnInfo, CostEstimate, DataSource, DataSourceId, Identifier, JobProgress,
-    RelationName, ResultShape, Row, SafetyLevel, TableDescription, TransactionStatus,
+    RelationName, ResultShape, Row, SafetyLevel, TableDescription, TransactionStatus, ValueAddress,
 };
 use dbrover_engine::{
     Command, ConsoleId, CostApproval, Document, EditFailure, Event, Export, ExportAll, Exporter,
@@ -217,6 +218,8 @@ pub struct QueryConsole {
     last_export: Option<ExportSpec>,
     /// Where the chart's picture is being written, until the engine says it was.
     chart_export: Option<PathBuf>,
+    /// Where the value panel's bytes are being saved, until the engine says how it went.
+    value_save: Option<PathBuf>,
     /// The file the last run went to, run to file rather than into the grid; the results
     /// panel shows how that went in place of rows.
     to_file: Option<PathBuf>,
@@ -558,12 +561,17 @@ pub struct ViewedCell {
     value: Cell,
     /// What the value was recognised as: bytes, or text.
     content: cell_content::CellContent,
+    /// Where the value can be read again, for a row of one table with a primary key.
+    address: Option<ValueAddress>,
+    /// The whole value, for one the cell didn't keep whole.
+    whole: cell_viewer::Whole,
     /// The value read as JSON, when it is an object or an array, for the tree.
     tree: Option<dbrover_document::Value>,
     /// How the tree reads it: Extended JSON from a document, plain JSON otherwise.
     syntax: dbrover_document::Syntax,
-    /// Whether the tree or the text is shown, for a value with a tree.
-    shown_as: cell_viewer::ShownAs,
+    /// How the value is shown, of the viewers that can read it.
+    shown_as: cell_viewer::Viewer,
+    hex: hex_view::HexState,
 }
 
 impl ViewedCell {
@@ -579,14 +587,30 @@ impl ViewedCell {
             .map_or(cell_content::CellContent::Text, |value| {
                 cell_content::CellContent::of(value, column.content)
             });
-        Self {
+        let whole = cell_viewer::Whole::of(&content, false);
+        let mut viewed = Self {
             at,
             column: column.name,
             value,
             content,
+            address: None,
+            whole,
             tree,
             syntax,
-            shown_as: cell_viewer::ShownAs::Tree,
+            shown_as: cell_viewer::Viewer::Text,
+            hex: hex_view::HexState::default(),
+        };
+        viewed.shown_as = viewed.viewers()[0];
+        viewed
+    }
+
+    /// The cell, which can be read again at `address`.
+    fn at_address(self, address: Option<ValueAddress>) -> Self {
+        let whole = cell_viewer::Whole::of(&self.content, address.is_some());
+        Self {
+            address,
+            whole,
+            ..self
         }
     }
 }
@@ -622,6 +646,7 @@ impl QueryConsole {
             exporting: None,
             last_export: None,
             chart_export: None,
+            value_save: None,
             to_file: None,
             storage: Storage::Config(ConfigFile::default()),
             parameters: ParameterValues::default(),
@@ -1911,6 +1936,16 @@ impl QueryConsole {
         self.language.dialect()
     }
 
+    /// The value panel's value is being read as `read`.
+    pub fn reading_value_as(&mut self, read: RunId) {
+        self.value_panel.reading_as(read);
+    }
+
+    /// The value panel's bytes are being saved to `path`, whose outcome the status line shows.
+    pub fn saving_value_to(&mut self, path: &Path) {
+        self.value_save = Some(path.to_owned());
+    }
+
     pub fn transaction_mode(&self) -> TransactionMode {
         self.transactions
     }
@@ -2197,6 +2232,15 @@ impl QueryConsole {
                     .map(|&rows| self.exported(rows, path))
                     .map_err(Clone::clone);
                 self.written_status = Some(status);
+            }
+            Event::ValueRead { read, result } => self.value_panel.read(*read, result),
+            Event::ValueSaved { path, result } if self.value_save.as_ref() == Some(path) => {
+                self.value_save = None;
+                self.written_status = Some(
+                    result
+                        .clone()
+                        .map(|()| format!("Saved the value to {}", path.display())),
+                );
             }
             Event::PictureExported { path, result } if self.chart_export.as_ref() == Some(path) => {
                 self.chart_export = None;

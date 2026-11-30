@@ -143,7 +143,8 @@ pub fn show(
             .filter(|cell| console.value_panel.follows_to(at(*cell)))
     });
     if let Some(viewed) = shown.and_then(|cell| viewed_cell(statement, at(cell), dialect)) {
-        console.value_panel.view(viewed);
+        let replaced = console.value_panel.view(viewed);
+        actions.extend(replaced.map(ConsoleAction::CancelReadValue));
     }
     actions.extend(grid_output.open.map(ConsoleAction::OpenRows));
     actions.extend(
@@ -357,7 +358,7 @@ fn grid_toolbar(
         statement.grid.refresh(&statement.rows);
         arrangement_note(ui, statement);
         export_button(ui, toolbar, actions);
-        value_panel_switch(ui, toolbar.value_panel);
+        value_panel_switch(ui, toolbar.value_panel, actions);
         ui.separator();
         edit_status(ui, statement, actions);
         rearrange
@@ -479,18 +480,18 @@ fn file_run(
     });
 }
 
-/// Export…, which opens the export dialog, and how the last export went, or, while every row
-/// is being exported, its progress and Cancel.
-/// Shows or hides the value panel beside the grid.
-fn value_panel_switch(ui: &mut Ui, panel: &mut ValuePanel) {
+/// Shows or hides the value panel beside the grid. Hiding it stops reading its value.
+fn value_panel_switch(ui: &mut Ui, panel: &mut ValuePanel, actions: &mut Vec<ConsoleAction>) {
     let switch = ui
         .selectable_label(panel.is_open(), "Value")
         .on_hover_text("Show the selected cell's whole value beside the grid");
     if switch.clicked() {
-        panel.toggle();
+        actions.extend(panel.toggle().map(ConsoleAction::CancelReadValue));
     }
 }
 
+/// Export…, which opens the export dialog, and how the last export went, or, while every row
+/// is being exported, its progress and Cancel.
 fn export_button(ui: &mut Ui, toolbar: &Toolbar<'_>, actions: &mut Vec<ConsoleAction>) {
     if let Some((run, rows)) = toolbar.exporting {
         ui.weak(format!("Exporting… {rows} rows"));
@@ -1611,12 +1612,19 @@ fn viewed_cell(
         name: statement.columns.get(cell.column)?.name.clone(),
         content: column_content(statement, cell.column, dialect),
     };
-    Some(ViewedCell::new(
-        at,
-        column,
-        row.get(cell.column)?.clone(),
-        documents::cell_syntax(statement.documents.as_ref()),
-    ))
+    let address = statement
+        .edits
+        .target()
+        .and_then(|target| target.address(&statement.columns, row, cell.column));
+    Some(
+        ViewedCell::new(
+            at,
+            column,
+            row.get(cell.column)?.clone(),
+            documents::cell_syntax(statement.documents.as_ref()),
+        )
+        .at_address(address),
+    )
 }
 
 /// What `column`'s values are, from the type the result gives it or, where the result gives

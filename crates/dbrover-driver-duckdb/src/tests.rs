@@ -209,6 +209,20 @@ async fn counts_changed_rows_but_shows_returned_ones() {
     }
 }
 
+/// W19c: the value panel reads part of a long blob, and its length, with the functions
+/// `RowSql::read_value` writes for DuckDB.
+#[tokio::test]
+async fn reads_part_of_a_blob_and_its_length() {
+    let mut connection = connect(&in_memory()).await.unwrap();
+    let values = rows(
+        &mut connection,
+        "SELECT unhex(substring(hex(b), 1, 4)), octet_length(b) \
+         FROM (SELECT '\\xDE\\xAD\\xBE\\xEF'::BLOB AS b)",
+    )
+    .await;
+    assert_eq!(values, [text(&[Some("\\xDE\\xAD"), Some("4")])]);
+}
+
 #[tokio::test]
 async fn shows_values_as_duckdb_does() {
     let mut connection = connect(&in_memory()).await.unwrap();
