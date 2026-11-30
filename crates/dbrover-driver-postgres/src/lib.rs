@@ -4,6 +4,7 @@
 
 mod activity;
 mod catalog;
+mod ddl_detail;
 mod execution;
 pub mod redshift;
 mod roles;
@@ -24,7 +25,8 @@ use dbrover_core::{
     ChildrenQuery, Connection, DriverError, KeptInGrid, ManagedService, NodeKind, Password,
     PostgresConfig, Rejection, RelationName, ResultCursor, RoleDescription, Route,
     SchemaDescription, SearchableTable, ServerActivity, ServerInfo, SessionId, SessionStop,
-    StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch, TransactionStatus,
+    StopOutcome, TableConstraints, TableDescription, TableDetail, TableName, TablesToSearch,
+    TransactionStatus,
 };
 use tokio::task::{JoinError, JoinHandle};
 use tokio_postgres::tls::MakeTlsConnect;
@@ -387,6 +389,18 @@ impl Connection for PostgresConnection {
         match self.catalog {
             Catalog::Postgres => table::describe_constraints(&self.primary.client, table).await,
             Catalog::Redshift => Ok(TableConstraints::default()),
+        }
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        match self.catalog {
+            Catalog::Postgres => {
+                ddl_detail::describe_table_detail(&self.primary.client, table).await
+            }
+            Catalog::Redshift => Ok(TableDetail::default()),
         }
     }
 

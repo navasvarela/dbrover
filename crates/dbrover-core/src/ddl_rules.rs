@@ -196,6 +196,31 @@ pub struct TableOptions {
     pub system_versioning: Option<TableName>,
 }
 
+/// What generated DDL needs about a table beyond `describe_table` and its constraints,
+/// from [`Connection::describe_table_detail`](crate::Connection::describe_table_detail).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableDetail {
+    /// The columns that are more than ordinary; an ordinary one may be missing.
+    pub columns: Vec<ColumnDetail>,
+    pub options: TableOptions,
+    /// Indexes that aren't constraints, as the catalog writes them.
+    pub indexes: Vec<DdlStatement>,
+    /// The sequences the columns' defaults use, which a column owns (PostgreSQL's
+    /// `serial`).
+    pub sequences: Vec<DdlStatement>,
+    /// `(view, column)` for each column of the table a view of the same schema reads, where
+    /// the catalog records it (PostgreSQL).
+    pub read_by: Vec<(String, String)>,
+}
+
+/// A statement that belongs with a table, and the table's columns it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DdlStatement {
+    pub name: String,
+    pub sql: String,
+    pub columns: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

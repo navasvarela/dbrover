@@ -11,7 +11,7 @@ use dbrover_core::{
     ChildrenQuery, Connection, CostEstimate, DataSourceId, DriverError, HandedOver, Handoff,
     KeptInGrid, PrincipalDescription, ProgressHandle, Rejection, RelationName, ResultCursor,
     RoleDescription, SchemaDescription, SearchableTable, ServerInfo, SshConfig, TableConstraints,
-    TableDescription, TableName, TablesToSearch, TransactionStatus, UserManagement,
+    TableDescription, TableDetail, TableName, TablesToSearch, TransactionStatus, UserManagement,
 };
 use dbrover_ssh::{SshError, Tunnel, TunnelRequest};
 
@@ -186,6 +186,13 @@ impl Connection for Tunnelled {
         path: &CatalogPath,
     ) -> Result<PrincipalDescription, DriverError> {
         self.connection.describe_principal(path).await
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        self.connection.describe_table_detail(table).await
     }
 
     async fn describe_schema(

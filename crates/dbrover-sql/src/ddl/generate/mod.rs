@@ -166,6 +166,50 @@ impl TableModel {
     }
 }
 
+/// What a Generate DDL tab works on: the tables and views read once from the catalog, which
+/// [`generate`] writes again as the options change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub dialect: Dialect,
+    /// In an order that creates each table before those whose foreign keys point at it.
+    pub tables: Vec<TableModel>,
+    pub views: Vec<ViewDdl>,
+}
+
+impl TableModel {
+    /// The table's columns, in order, for the tab's list.
+    pub fn columns(&self, dialect: Dialect) -> Vec<String> {
+        match self {
+            Self::Catalog(table) => table
+                .spec
+                .columns
+                .iter()
+                .map(|column| column.name.clone())
+                .collect(),
+            Self::Stored(table) => stored::StoredStatement::split(&table.statement, dialect)
+                .map(|statement| {
+                    statement
+                        .items
+                        .into_iter()
+                        .filter_map(|item| match item.kind {
+                            stored::ItemKind::Column(name) => Some(name),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    /// What the catalog says about the table's columns beyond their types.
+    pub fn details(&self) -> &[ColumnDetail] {
+        match self {
+            Self::Catalog(table) => &table.details,
+            Self::Stored(table) => &table.details,
+        }
+    }
+}
+
 /// A statement that belongs with a table: a constraint, an index, a sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dependent {
@@ -176,6 +220,17 @@ pub struct Dependent {
     pub columns: Vec<String>,
     /// For a foreign key, the table it points at and the columns there.
     pub references: Option<(ObjectName, Vec<String>)>,
+}
+
+impl From<dbrover_core::DdlStatement> for Dependent {
+    fn from(statement: dbrover_core::DdlStatement) -> Self {
+        Self {
+            name: statement.name,
+            sql: statement.sql,
+            columns: statement.columns,
+            references: None,
+        }
+    }
 }
 
 impl Dependent {

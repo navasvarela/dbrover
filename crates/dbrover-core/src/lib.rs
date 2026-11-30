@@ -89,7 +89,8 @@ pub use data_source::{
     SshConfig, SshLogin, TlsMode, TrinoConfig, TrinoProtocol,
 };
 pub use ddl_rules::{
-    ColumnDetail, ColumnKind, ComputedColumn, DdlRules, PeriodColumn, RuleMatch, TableOptions,
+    ColumnDetail, ColumnKind, ComputedColumn, DdlRules, DdlStatement, PeriodColumn, RuleMatch,
+    TableDetail, TableOptions,
 };
 pub use dump::{
     DumpContent, DumpEngine, DumpFormat, DumpOptions, DumpRequest, DumpScope, RestoreOptions,

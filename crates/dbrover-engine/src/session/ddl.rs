@@ -2,20 +2,23 @@
 //! loading a table's, view's or role's `CREATE` statement for Copy DDL, and loading a table
 //! for Modify table.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use dbrover_core::{
-    CatalogNode, CatalogPath, Connection, DriverError, FolderKind, Identifier, ManagedUsers,
-    NodeKind, PrincipalDescription, RelationName, Row, TableDescription, describe_error,
+    CatalogNode, CatalogPath, Connection, DdlRules, DriverError, FolderKind, Identifier,
+    ManagedUsers, NodeKind, PrincipalDescription, RelationName, Row, TableDescription,
+    describe_error,
 };
+use dbrover_sql::generate::{GenerateOptions, Generation};
 use dbrover_sql::{
-    ColumnSpec, DdlOperation, Dialect, ExistingTable, ForeignKeySwitch, ObjectName, RoleSpec,
-    TableSpec, UserModel, account_ddl, rebuild_refusal,
+    DdlOperation, Dialect, ExistingTable, ForeignKeySwitch, RoleSpec, UserModel, account_ddl,
+    rebuild_refusal,
 };
 use dbrover_store::{HistoryEntry, HistoryOutcome, HistorySource, redact_secrets};
 use jiff::Timestamp;
 
-use super::{Disconnected, SessionContext, Worker, transaction};
+use super::{Disconnected, SessionContext, Worker, generate, transaction};
 use crate::{DdlFailure, Event};
 
 /// Runs `statements` and reports [`Event::DdlApplied`]: in one transaction where the
@@ -283,7 +286,7 @@ fn rebuilds_table_ddl(context: &SessionContext) -> bool {
 }
 
 /// The dialect to write a statement in, or why there is none.
-fn sql_dialect(context: &SessionContext) -> Result<Dialect, String> {
+pub(super) fn sql_dialect(context: &SessionContext) -> Result<Dialect, String> {
     context
         .dialect()
         .ok_or_else(|| context.needs_sql("DbRover can't write its DDL"))
@@ -292,52 +295,30 @@ fn sql_dialect(context: &SessionContext) -> Result<Dialect, String> {
 /// `CREATE TABLE` from the table's description, through the same builder as New table,
 /// followed by an `ALTER TABLE … ADD CONSTRAINT` per constraint, as the catalog defines them:
 /// the order `pg_dump` writes them in, so a foreign key to a table created later still works
-/// once both exist.
+/// once both exist. Generated DDL writes it, with Copy DDL's parts (W20).
 async fn rebuild(
     context: &SessionContext,
     connection: &mut dyn Connection,
     path: &CatalogPath,
 ) -> Result<String, String> {
     let dialect = sql_dialect(context)?;
-    let description = describe_at(connection, path).await?;
-    let spec = TableSpec {
-        name: ObjectName::new(Some(&description.schema), &description.name),
-        columns: description
-            .columns
-            .into_iter()
-            .map(ColumnSpec::from)
-            .collect(),
-        primary_key: description.primary_key,
-        unique_keys: Vec::new(),
-        foreign_keys: Vec::new(),
-        checks: Vec::new(),
-    };
-    let mut statements = DdlOperation::CreateTable(spec)
-        .statements(dialect)
-        .map_err(|error| error.to_string())?;
-    let constraints = connection
-        .children(&path.child(
-            NodeKind::Folder(FolderKind::Constraints),
-            FolderKind::Constraints.label(),
-        ))
-        .await
-        .map_err(|error| describe_error(&error))?;
-    for constraint in constraints.iter().filter(|node| is_copied(node)) {
-        let definition = connection
-            .definition(&constraint.path)
-            .await
-            .map_err(|error| describe_error(&error))?;
-        statements.push(definition.trim_end().trim_end_matches(';').to_owned());
-    }
-    Ok(statements
-        .iter()
-        .map(|statement| format!("{statement};\n"))
-        .collect::<Vec<_>>()
-        .join("\n"))
+    let (model, _, _) = generate::read_table(connection, path, dialect).await?;
+    let options = GenerateOptions::copy_ddl(&model);
+    let generated = dbrover_sql::generate::generate(
+        &Generation {
+            tables: &[model],
+            views: &[],
+            rules: &DdlRules::default(),
+            choices: &BTreeMap::new(),
+            options,
+        },
+        dialect,
+    );
+    Ok(generated.text)
 }
 
 /// Describes the table at `path`, named exactly as the tree shows it.
-async fn describe_at(
+pub(super) async fn describe_at(
     connection: &mut dyn Connection,
     path: &CatalogPath,
 ) -> Result<TableDescription, String> {
@@ -477,7 +458,7 @@ async fn rebuild_account(
         .collect())
 }
 
-fn is_copied(constraint: &CatalogNode) -> bool {
+pub(super) fn is_copied(constraint: &CatalogNode) -> bool {
     constraint.has_definition
         && constraint
             .detail

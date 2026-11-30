@@ -9,6 +9,8 @@
 #[path = "ddl/accounts.rs"]
 mod accounts;
 mod common;
+#[path = "ddl/generated.rs"]
+mod generated;
 #[path = "ddl/schema_compare.rs"]
 mod schema_compare;
 

@@ -616,6 +616,9 @@ impl Engine {
             Command::LoadTable { data_source, path } => {
                 self.request(data_source, SessionRequest::LoadTable(path));
             }
+            Command::LoadDdlScope { data_source, path } => {
+                self.request(data_source, SessionRequest::LoadDdlScope(path));
+            }
             Command::RunProgram(request) => self.run_program(*request),
             Command::StopProgram(program) => {
                 if let Some(stop) = self.programs.remove(&program) {

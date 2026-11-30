@@ -9,8 +9,8 @@ use dbrover_core::{
     ChildrenQuery, ColumnInfo, Connection, CostEstimate, DriverError, JobProgress, KeptInGrid,
     PrincipalDescription, ProgressHandle, Rejection, RelationName, ResultCursor, ResultShape,
     RoleDescription, Row, SchemaDescription, SearchableTable, ServerActivity, ServerInfo,
-    SessionId, SessionStop, StopOutcome, TableConstraints, TableDescription, TableName,
-    TablesToSearch, TransactionStatus, UserManagement, describe_error,
+    SessionId, SessionStop, StopOutcome, TableConstraints, TableDescription, TableDetail,
+    TableName, TablesToSearch, TransactionStatus, UserManagement, describe_error,
 };
 
 use super::{SessionContext, SessionOwner, SessionRequest};
@@ -144,6 +144,14 @@ impl Connection for Watched {
     ) -> Result<PrincipalDescription, DriverError> {
         self.loss
             .watch(self.connection.describe_principal(path).await)
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        self.loss
+            .watch(self.connection.describe_table_detail(table).await)
     }
 
     async fn describe_schema(
@@ -357,6 +365,11 @@ pub(super) fn refuse(context: &SessionContext, request: SessionRequest, reason: 
             }),
         },
         (SessionRequest::Ddl(path), _) => Event::DdlLoaded {
+            data_source: id,
+            path,
+            result: Err(message),
+        },
+        (SessionRequest::LoadDdlScope(path), _) => Event::DdlScopeLoaded {
             data_source: id,
             path,
             result: Err(message),

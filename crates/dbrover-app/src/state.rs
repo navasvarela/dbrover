@@ -242,6 +242,7 @@ impl AppState {
             | Event::DdlApplied { .. }
             | Event::DdlLoaded { .. }
             | Event::TableLoaded { .. }
+            | Event::DdlScopeLoaded { .. }
             | Event::SchemaDescribed { .. }
             | Event::SchemaSnapshotSaved { .. }
             | Event::SchemaSnapshotRead { .. }

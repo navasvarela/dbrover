@@ -9,6 +9,7 @@ mod cost;
 mod ddl;
 mod edits;
 mod export;
+mod generate;
 mod guard;
 mod import;
 mod loss;
@@ -74,6 +75,7 @@ pub(crate) enum SessionRequest {
     ApplyDdl(Vec<String>),
     Ddl(CatalogPath),
     LoadTable(CatalogPath),
+    LoadDdlScope(CatalogPath),
     DescribeSchema(String),
     SaveSchemaSnapshot {
         schema: String,
@@ -734,6 +736,10 @@ impl Worker<'_> {
             }
             SessionRequest::LoadTable(path) => {
                 let work = ddl::load_table(self.context, &mut *self.connection, path);
+                self.signals.guard(work, None, self.cancel_handle).await
+            }
+            SessionRequest::LoadDdlScope(path) => {
+                let work = generate::load_scope(self.context, &mut *self.connection, path);
                 self.signals.guard(work, None, self.cancel_handle).await
             }
             SessionRequest::DescribeSchema(schema) => {

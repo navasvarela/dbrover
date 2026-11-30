@@ -9,7 +9,7 @@ use crate::{
     ChildrenQuery, CostEstimate, DriverError, HandedOver, Handoff, ManagedService,
     PrincipalDescription, ProgressHandle, RelationName, ResultCursor, RoleDescription,
     SchemaDescription, SearchableTable, ServerActivity, SessionId, SessionStop, StopOutcome,
-    TableConstraints, TableDescription, TableName, TablesToSearch, TransactionStatus,
+    TableConstraints, TableDescription, TableDetail, TableName, TablesToSearch, TransactionStatus,
     UserManagement,
 };
 
@@ -224,6 +224,24 @@ pub trait Connection: Send {
         &mut self,
         table: &TableName,
     ) -> Result<TableConstraints, DriverError>;
+
+    /// What generated DDL needs about `table` beyond its description and constraints: the
+    /// kinds of its columns, a computed column's expression, comments, partitioning, storage,
+    /// its indexes and sequences (see `docs/ddl-generation.md`).
+    ///
+    /// # Errors
+    ///
+    /// [`DriverError::Unsupported`] where the driver doesn't read them yet, which generated
+    /// DDL takes as "nothing more"; [`DriverError::Connection`] if a catalog query fails.
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        let _ = table;
+        Err(DriverError::Unsupported(
+            "This database's columns aren't described for generated DDL yet.",
+        ))
+    }
 
     /// Describes every table, index and view of `schema` in the configured database, for
     /// comparing schemas and saving snapshots (see `docs/schema-compare.md`). Names inside

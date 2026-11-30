@@ -15,6 +15,7 @@ use dbrover_export::{ExportSpec, SqlTable};
 
 use crate::data_search::{SearchEnd, SearchPlan, SearchRequest, TableSearched};
 use dbrover_schema::Schema;
+use dbrover_sql::generate::Scope;
 use dbrover_sql::{ExistingTable, ParameterValues};
 use dbrover_store::{
     ActionId, ConsoleKey, CustomFile, CustomFileKind, DiagramFile, DiagramKey, HistoryEntry,
@@ -380,6 +381,14 @@ pub enum Command {
     /// description and its constraints. A role's is rebuilt from its description, without
     /// its password. Answered by [`Event::DdlLoaded`].
     LoadDdl {
+        data_source: DataSourceId,
+        path: CatalogPath,
+    },
+    /// Reads the table, schema or schema's tables folder at `path` as generated DDL's models
+    /// (W20), on the explorer's connection: each table, and a schema's views, read once, so
+    /// the Generate DDL tab writes them again as its options change without asking the server.
+    /// Answered by [`Event::DdlScopeLoaded`].
+    LoadDdlScope {
         data_source: DataSourceId,
         path: CatalogPath,
     },
@@ -981,6 +990,12 @@ pub enum Event {
         data_source: DataSourceId,
         path: CatalogPath,
         result: Result<String, String>,
+    },
+    /// The answer to [`Command::LoadDdlScope`].
+    DdlScopeLoaded {
+        data_source: DataSourceId,
+        path: CatalogPath,
+        result: Result<Scope, String>,
     },
     /// The answer to [`Command::LoadTable`].
     TableLoaded {
