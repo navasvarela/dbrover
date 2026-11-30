@@ -19,6 +19,7 @@ mod content;
 mod cost;
 mod data_search;
 mod data_source;
+mod ddl_rules;
 mod dump;
 mod error;
 mod execution;
@@ -86,6 +87,9 @@ pub use data_source::{
     MongoConfig, MysqlConfig, Port, PostgresConfig, ProjectId, RedisConfig, Route, SafetyLevel,
     ServerConfig, SnowflakeConfig, SnowflakeSignIn, SourceColor, SqlServerConfig, SqliteConfig,
     SshConfig, SshLogin, TlsMode, TrinoConfig, TrinoProtocol,
+};
+pub use ddl_rules::{
+    ColumnDetail, ColumnKind, ComputedColumn, DdlRules, PeriodColumn, RuleMatch, TableOptions,
 };
 pub use dump::{
     DumpContent, DumpEngine, DumpFormat, DumpOptions, DumpRequest, DumpScope, RestoreOptions,

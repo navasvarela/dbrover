@@ -8,6 +8,7 @@
 
 mod account;
 mod alter;
+pub mod generate;
 mod index;
 mod login;
 mod reserved;

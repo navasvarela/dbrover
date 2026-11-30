@@ -38,6 +38,7 @@ pub use check::{LintRule, Problem, ProblemSource, Severity, check_statement, is_
 pub use classify::{
     Analysis, NamePart, NamedSchemas, StatementKind, Unclassified, analyze, classify,
 };
+pub use ddl::generate;
 pub use ddl::{
     AccountOperation, AccountPassword, AccountSpec, Check, ColumnSpec, DatabaseUserSpec, DdlError,
     DdlOperation, ExistingTable, ForeignKey, IndexMethod, IndexSpec, LoginPolicy, LoginSource,
