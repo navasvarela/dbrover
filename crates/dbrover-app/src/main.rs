@@ -43,6 +43,7 @@ mod keymap;
 mod log_console;
 #[cfg(target_os = "macos")]
 mod macos;
+mod map_tiles;
 mod mcp;
 mod mcp_client_config;
 mod mcp_reports;
@@ -98,7 +99,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
-use dbrover_engine::{EngineConfig, GithubReleases, PackagerInstaller, ProcessRunner};
+use dbrover_engine::{EngineConfig, GithubReleases, HttpTiles, PackagerInstaller, ProcessRunner};
 use dbrover_store::{
     APP_NAME, AppPaths, ConsoleFiles, DataSourceFile, DiagramFiles, HistoryFile, KeymapFile,
     ProjectFile, SettingsFile, os_keychain,
@@ -210,6 +211,7 @@ fn open_window(session: Session, log_feed: LogFeed, files: Vec<PathBuf>) -> anyh
             updates::UPDATE_PUBLIC_KEY,
             version::VERSION,
         )),
+        tiles: Arc::new(HttpTiles::new(&format!("dbrover/{}", version::VERSION))),
         known_hosts: paths.ssh_known_hosts_file(),
         idle_ping_after: dbrover_engine::IDLE_PING_AFTER,
     };

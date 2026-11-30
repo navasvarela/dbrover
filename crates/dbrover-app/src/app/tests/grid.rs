@@ -982,6 +982,48 @@ fn shows_a_json_fields_geojson_on_a_map() {
     harness.get_by_label("where");
 }
 
+/// W19g: with a tile server chosen, a WGS 84 shape is drawn over its tiles with its
+/// attribution, the tiles coming from the engine; a shape in another system stays on plain
+/// axes and says why. With none chosen, as in every other test, no tile is asked for: the
+/// tests' tile source fails on any server but its own.
+#[test]
+fn draws_geographic_shapes_over_the_chosen_tiles() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        format!(
+            "[value_panel.map_background.tile_server]\n\
+             url = \"{}{{z}}/{{x}}/{{y}}.png\"\nattribution = \"© Test tiles\"\n",
+            crate::test_support::FAKE_TILE_HOST
+        ),
+    )
+    .unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, area TEXT);\
+         INSERT INTO orders VALUES\
+           (1, 'SRID=4326;POLYGON((2.33 48.85, 2.36 48.85, 2.36 48.87, 2.33 48.85))'),\
+           (2, 'SRID=27700;POINT(530000 180000)');",
+    );
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "2 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label_contains("SRID=4326;POLYGON").click();
+    harness.run();
+    show_as(&harness, "Map");
+    step_until_visible(&mut harness, "© Test tiles");
+
+    harness.get_by_label_contains("SRID=27700").click();
+    harness.run();
+    harness.get_by_label(
+        "SRID 27700 isn't placed on the map; DbRover converts only between WGS 84 and Web \
+         Mercator.",
+    );
+}
+
 /// W19c: a value longer than the grid keeps is read again by its row's key when the panel
 /// shows it; in rows that come from no one table with a key, the panel says why it can't be.
 #[test]

@@ -12,7 +12,7 @@ use tokio::task::{JoinError, JoinHandle};
 
 use crate::command_loop;
 use crate::events::EventSink;
-use crate::{Command, Event, ProgramRunner, ReleaseFeed, Repaint, UpdateInstaller};
+use crate::{Command, Event, ProgramRunner, ReleaseFeed, Repaint, TileSource, UpdateInstaller};
 
 /// How long [`EngineHandle::shutdown`] waits for in-flight work before abandoning it.
 ///
@@ -50,6 +50,9 @@ pub struct EngineConfig {
     pub programs: Arc<dyn ProgramRunner>,
     pub releases: Arc<dyn ReleaseFeed>,
     pub updater: Arc<dyn UpdateInstaller>,
+    /// Where the value panel's map tiles come from, normally [`crate::HttpTiles`]; asked only
+    /// once the user chose a map background.
+    pub tiles: Arc<dyn TileSource>,
     /// OpenSSH's `known_hosts`, which SSH tunnels check host keys against.
     pub known_hosts: PathBuf,
     /// How long a connection may sit unused before it is pinged ahead of its next request,

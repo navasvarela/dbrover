@@ -46,10 +46,14 @@ const ENGINE_RUNS: u64 = 1 << 62;
 use crate::session::{OwnSessions, Script, Services, Session, SessionOwner, SessionRequest};
 use crate::settings;
 use crate::sql_files;
+use crate::tiles;
 use crate::transfer;
 use crate::tunnels::Tunnels;
 use crate::updater::{self, UpdateInstaller};
 use crate::value_files;
+
+/// The data folder's folder of map tiles, beside the run files' folder.
+const TILE_FOLDER: &str = "map-tiles";
 use crate::{
     Command, ConsoleId, Document, EditFailure, EngineConfig, Event, ExportAll, Exporter, HostKey,
     PasswordKept, PasswordUpdate, ProcessEnvironment, RunOutcome, SearchEnd, StatementCheck,
@@ -84,6 +88,7 @@ pub(crate) async fn run(
         events.send(event);
     }
     let dump_files = program_run::run_files_folder(&config.trusted_commands);
+    let tile_folder = dump_files.with_file_name(TILE_FOLDER);
     let saved_dumps = {
         let settings_folder = config.settings.path().parent().unwrap_or(Path::new("."));
         let data_folder = config
@@ -139,6 +144,7 @@ pub(crate) async fn run(
         saved_dumps,
         next_engine_run: ENGINE_RUNS,
         releases: config.releases,
+        tiles: tiles::Tiles::new(config.tiles, tile_folder),
         updater: config.updater,
         events,
         sessions: HashMap::new(),
@@ -214,6 +220,8 @@ struct Engine {
     next_engine_run: u64,
     releases: Arc<dyn ReleaseFeed>,
     updater: Arc<dyn UpdateInstaller>,
+    /// The value panel's map tiles and their cache (W19g).
+    tiles: tiles::Tiles,
     events: EventSink,
     /// The explorer's sessions, one per data source.
     sessions: HashMap<DataSourceId, Session>,
@@ -561,6 +569,9 @@ impl Engine {
                 read,
                 request,
             } => self.request(data_source, SessionRequest::ReadValue(read, request)),
+            Command::FetchTile(url) => {
+                tokio::spawn(self.tiles.clone().fetch(url, self.events.clone()));
+            }
             Command::SaveValue { path, bytes } => {
                 let events = self.events.clone();
                 tokio::spawn(async move { events.send(value_files::save(path, bytes).await) });

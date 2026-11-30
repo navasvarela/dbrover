@@ -234,6 +234,7 @@ impl TestEngine {
             programs: Arc::new(ProcessRunner),
             releases: Arc::new(releases),
             updater: Arc::new(installer),
+            tiles: Arc::new(NoTiles),
             known_hosts: dir.join("known_hosts"),
             idle_ping_after: dbrover_engine::IDLE_PING_AFTER,
         }
@@ -753,4 +754,13 @@ pub fn sql_dialect(driver: DriverKind) -> Dialect {
     QueryLanguage::from(driver)
         .dialect()
         .expect("every driver with a test server speaks SQL")
+}
+
+/// A tile source no test asks: the map's background is off unless a test chooses one.
+pub struct NoTiles;
+
+impl dbrover_engine::TileSource for NoTiles {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
+        panic!("a map tile was fetched from {url} with no map background chosen");
+    }
 }

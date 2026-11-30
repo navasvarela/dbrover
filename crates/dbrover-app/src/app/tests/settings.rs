@@ -290,6 +290,11 @@ fn lists_each_project_and_keeps_its_unsaved_changes() {
         .get_by_role_and_label(Role::Button, "Keymap")
         .click();
     harness.run();
+    // Below the pages' entries, which can be taller than the window.
+    harness
+        .get_by_role_and_label(Role::Button, "Reporting")
+        .scroll_to_me();
+    harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Reporting")
         .click();

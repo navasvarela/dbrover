@@ -4,7 +4,8 @@ use std::num::NonZeroU32;
 
 use dbrover_core::{ByteSize, KeptInGrid};
 use dbrover_store::{
-    ActivitySettings, DataSearchSettings, GridSettings, KeywordCase, McpPermissions, Settings,
+    ActivitySettings, DataSearchSettings, GridSettings, KeywordCase, MapBackground, McpPermissions,
+    Settings,
 };
 use egui::{Button, RichText, ThemePreference, Ui};
 
@@ -74,6 +75,7 @@ fn control(ui: &mut Ui, setting: Setting, title: &str, draft: &mut Draft<'_>) {
         }
         Setting::KeptInGrid => kept_in_grid(ui, &mut settings.grid.kept_in_grid),
         Setting::ReadForPanel => read_for_panel(ui, &mut settings.grid.read_for_panel),
+        Setting::MapBackground => map_background(ui, &mut settings.value_panel.map_background),
         Setting::HistoryAge => limit_choice(
             ui,
             "history_max_age",
@@ -300,6 +302,54 @@ fn kept_in_grid(ui: &mut Ui, kept: &mut Option<ByteSize>) {
             }
         });
     *kept = (chosen != default).then_some(chosen);
+}
+
+/// None, OpenStreetMap, or a tile server of one's own with its URL and attribution.
+fn map_background(ui: &mut Ui, background: &mut MapBackground) {
+    let label = match background {
+        MapBackground::None => "None: plain axes",
+        MapBackground::OpenStreetMap => "OpenStreetMap",
+        MapBackground::TileServer { .. } => "A tile server of my own",
+    };
+    egui::ComboBox::from_id_salt("map_background")
+        .selected_text(label)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(background.is_none(), "None: plain axes")
+                .clicked()
+            {
+                *background = MapBackground::None;
+            }
+            if ui
+                .selectable_label(*background == MapBackground::OpenStreetMap, "OpenStreetMap")
+                .clicked()
+            {
+                *background = MapBackground::OpenStreetMap;
+            }
+            let own = matches!(background, MapBackground::TileServer { .. });
+            if ui
+                .selectable_label(own, "A tile server of my own")
+                .clicked()
+                && !own
+            {
+                *background = MapBackground::TileServer {
+                    url: String::new(),
+                    attribution: String::new(),
+                };
+            }
+        });
+    if let MapBackground::TileServer { url, attribution } = background {
+        ui.add(
+            egui::TextEdit::singleline(url)
+                .hint_text("https://tiles.example.com/{z}/{x}/{y}.png")
+                .desired_width(320.0),
+        );
+        ui.add(
+            egui::TextEdit::singleline(attribution)
+                .hint_text("Attribution, as the server's terms ask")
+                .desired_width(320.0),
+        );
+    }
 }
 
 /// The sizes offered for what the value panel reads again, in bytes.

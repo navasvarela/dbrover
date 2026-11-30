@@ -157,6 +157,8 @@ pub struct ConsoleContext<'a> {
     pub cell_menu: CellMenuItems<'a>,
     /// The snippets completion offers, for this console's driver.
     pub snippets: &'a [&'a Snippet],
+    /// The tile server the value panel's map draws over, if the user chose one (W19g).
+    pub basemap: Option<&'a crate::map_tiles::Basemap>,
 }
 
 pub fn show(
@@ -196,6 +198,7 @@ pub fn show(
                     let context = cell_viewer::PanelContext {
                         console: console.id.0,
                         dialect: console.dialect(),
+                        basemap: context.basemap,
                     };
                     let action = cell_viewer::show(ui, &mut console.value_panel, context);
                     actions.extend(action.map(ConsoleAction::from));

@@ -303,10 +303,12 @@ pub enum PanelAction {
 
 /// What the panel draws with besides the cell.
 #[derive(Debug, Clone, Copy)]
-pub struct PanelContext {
+pub struct PanelContext<'a> {
     pub console: u64,
     /// The console's dialect, for **Copy as a literal**.
     pub dialect: Option<Dialect>,
+    /// The tile server the map draws over, if the user chose one (W19g).
+    pub basemap: Option<&'a crate::map_tiles::Basemap>,
 }
 
 /// Draws the open panel's contents: the cell's column, **Show as** and **Close**, what the
@@ -314,7 +316,7 @@ pub struct PanelContext {
 pub fn show(
     ui: &mut egui::Ui,
     panel: &mut ValuePanel,
-    context: PanelContext,
+    context: PanelContext<'_>,
 ) -> Option<PanelAction> {
     let ValuePanel::Open(open) = panel else {
         return None;
@@ -392,7 +394,7 @@ fn contents(
     ui: &mut egui::Ui,
     viewed: &mut ViewedCell,
     column_map: Option<&mut ColumnMap>,
-    context: PanelContext,
+    context: PanelContext<'_>,
 ) -> Option<PanelAction> {
     if viewed.value.is_none() {
         ui.label(RichText::new("NULL").italics().weak());
@@ -403,7 +405,7 @@ fn contents(
     }
     match viewed.shown_as {
         Viewer::Tree => {
-            tree_view(ui, viewed, context.console);
+            tree_view(ui, viewed, context.console, context.basemap);
             None
         }
         Viewer::Text => {
@@ -415,7 +417,7 @@ fn contents(
         }
         Viewer::Hex => hex_viewer(ui, viewed, context.dialect),
         Viewer::Image => image_viewer(ui, viewed, context.dialect),
-        Viewer::Map => map_viewer(ui, viewed, column_map),
+        Viewer::Map => map_viewer(ui, viewed, column_map, context.basemap),
         Viewer::Geometry => {
             geometry_viewer(ui, viewed);
             None
@@ -429,6 +431,7 @@ fn map_viewer(
     ui: &mut egui::Ui,
     viewed: &mut ViewedCell,
     column_map: Option<&mut ColumnMap>,
+    basemap: Option<&crate::map_tiles::Basemap>,
 ) -> Option<PanelAction> {
     let CellContent::Geometry { spatial, .. } = &viewed.content else {
         return None;
@@ -480,7 +483,7 @@ fn map_viewer(
             if let Some(hint) = hint {
                 ui.colored_label(ui.visuals().warn_fg_color, hint);
             }
-            let output = map_view::show(ui, &shapes, &mut map.map);
+            let output = map_view::show(ui, &shapes, &mut map.map, basemap);
             let clicked = output.clicked.and_then(|index| map.shapes.get(index));
             let select = clicked.map(|(row, _)| {
                 let mut at = viewed.at;
@@ -500,7 +503,7 @@ fn map_viewer(
                 spatial,
                 selected: false,
             };
-            map_view::show(ui, std::slice::from_ref(&shape), &mut viewed.map);
+            map_view::show(ui, std::slice::from_ref(&shape), &mut viewed.map, basemap);
         }
     }
     action
@@ -812,14 +815,19 @@ pub struct TreeMap {
     map: map_view::MapState,
 }
 
-fn tree_view(ui: &mut egui::Ui, viewed: &mut ViewedCell, console: u64) {
+fn tree_view(
+    ui: &mut egui::Ui,
+    viewed: &mut ViewedCell,
+    console: u64,
+    basemap: Option<&crate::map_tiles::Basemap>,
+) {
     if let Some(shown) = &mut viewed.tree_map {
         let back = ui.button("Back to the tree").clicked();
         let shape = MapShape {
             spatial: &shown.spatial,
             selected: false,
         };
-        map_view::show(ui, std::slice::from_ref(&shape), &mut shown.map);
+        map_view::show(ui, std::slice::from_ref(&shape), &mut shown.map, basemap);
         if back {
             viewed.tree_map = None;
         }

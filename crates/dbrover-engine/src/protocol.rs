@@ -284,6 +284,10 @@ pub enum Command {
         path: PathBuf,
         bytes: Vec<u8>,
     },
+    /// Fetches the map tile at `url` for the value panel's basemap, from the tile cache or the
+    /// tile server. Answered by [`Event::TileFetched`]. Sent only while the user has chosen a
+    /// map background (W19g).
+    FetchTile(String),
     /// Stops the [`Command::ReadValue`] `read`, if it is still running.
     CancelReadValue {
         data_source: DataSourceId,
@@ -882,6 +886,11 @@ pub enum Event {
     ValueRead {
         read: RunId,
         result: Result<ValueBytes, String>,
+    },
+    /// The answer to [`Command::FetchTile`]: the tile's bytes, or why there are none.
+    TileFetched {
+        url: String,
+        result: Result<Vec<u8>, String>,
     },
     /// The answer to [`Command::SaveValue`].
     ValueSaved {

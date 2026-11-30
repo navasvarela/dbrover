@@ -15,6 +15,9 @@ The sidebar lists its pages:
 - **Grid**: how much of each binary value, such as an image or a blob, a result's cell keeps,
   and how much of a longer one the value panel reads again by its row's key. A longer value's
   cell says what it is and how big, `<PNG image, 2.3 MB>`.
+- **Value panel**: what the value panel's map draws behind geographic shapes: nothing, as by
+  default, OpenStreetMap, or a tile server of your own. Any of them fetches tiles for the area
+  on screen, so the server learns which part of the world you look at.
 - **Query history**: how long [the history](history.md) keeps statements, and how many it keeps
   for each data source.
 - **Server activity**: how often a new [Server activity](server-activity.md) tab reads its
@@ -52,7 +55,7 @@ in the sidebar to leave the search.
 
 ## Where each page saves
 
-- **Appearance, Editor, Grid, Query history, Server activity, Data search, Dumps, Reports and Updates** save every
+- **Appearance, Editor, Grid, Value panel, Query history, Server activity, Data search, Dumps, Reports and Updates** save every
   change at once in `settings.toml` (see [Where DbRover keeps its files](files.md)), except the
   theme, which is kept with the window's layout. After editing `settings.toml` by hand, click **Reload** at the
   bottom of the page.

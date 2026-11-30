@@ -685,6 +685,9 @@ impl TabViewer for Panels<'_> {
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let basemap = crate::map_tiles::Basemap::from_setting(
+                        &self.settings.settings().value_panel.map_background,
+                    );
                     let context = ConsoleContext {
                         keymap: self.keymap,
                         lint: self.lint,
@@ -697,6 +700,7 @@ impl TabViewer for Panels<'_> {
                             copy_formats: self.custom_formats,
                         },
                         snippets: &snippets,
+                        basemap: basemap.as_ref(),
                     };
                     let mut actions = Vec::new();
                     console::show(ui, query_console, &context, &mut actions);

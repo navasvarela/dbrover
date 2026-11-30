@@ -96,6 +96,28 @@ impl ReleaseFeed for FixedReleases {
     }
 }
 
+/// Map tiles for tests, which never reach the network: a plain square for a tile server on
+/// `tiles.test`, as a test sets one, and a panic for any other, which no test may reach.
+pub struct FakeTiles;
+
+/// The host of the tile server tests choose.
+pub const FAKE_TILE_HOST: &str = "https://tiles.test/";
+
+impl dbrover_engine::TileSource for FakeTiles {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
+        assert!(
+            url.starts_with(FAKE_TILE_HOST),
+            "a test fetched a map tile from {url}"
+        );
+        let tile = image::RgbaImage::from_pixel(256, 256, image::Rgba([220, 225, 230, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(tile)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .map_err(|error| error.to_string())?;
+        Ok(png.into_inner())
+    }
+}
+
 /// An installer that never downloads or replaces anything: it can install, reports a
 /// download in two steps, and says it installed `version`.
 pub struct FakeInstaller {
@@ -220,6 +242,7 @@ pub fn start_app(
         programs: Arc::new(ScriptedPrograms),
         releases: Arc::new(FixedReleases::current()),
         updater: Arc::new(FakeInstaller::default()),
+        tiles: Arc::new(FakeTiles),
         known_hosts: dir.join("known_hosts"),
         idle_ping_after: dbrover_engine::IDLE_PING_AFTER,
     };

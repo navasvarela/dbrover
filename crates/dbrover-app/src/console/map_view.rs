@@ -7,7 +7,9 @@
 //! it, draw lines and points, each line simplified to what the screen shows; then answer the
 //! pointer.
 
-use dbrover_geometry::{Bounds, Coord, Geometry, Line, Spatial};
+use dbrover_geometry::{Bounds, Coord, Form, Geometry, Line, Spatial};
+
+use crate::map_tiles::{self, Basemap, TileView};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
@@ -33,6 +35,16 @@ pub struct MapShape<'a> {
 /// The map's view, and what was worked out for its shapes.
 #[derive(Default)]
 pub struct MapState {
+    canvas: Canvas,
+    /// The shapes in Web Mercator, while they are drawn over tiles.
+    projected: Vec<Spatial>,
+    /// Whether the canvas was last laid out over tiles, so a change of background fits again.
+    over_tiles: bool,
+}
+
+/// What a drawing keeps between frames: the view, and the shapes' triangles.
+#[derive(Default)]
+struct Canvas {
     /// `None` while fitted to the shapes.
     view: Option<View>,
     /// Each shape's polygons' triangles, by shape, then polygon.
@@ -42,8 +54,15 @@ pub struct MapState {
 impl MapState {
     /// Fits the view to the shapes again.
     pub fn fit(&mut self) {
-        self.view = None;
+        self.canvas.view = None;
     }
+}
+
+/// What the shapes are drawn over: plain axes, or a tile server's map in Web Mercator.
+#[derive(Clone, Copy)]
+enum Ground<'a> {
+    Axes,
+    Tiles(&'a Basemap),
 }
 
 /// What the map's pointer did: the shape clicked, by its place in the shapes given.
@@ -317,13 +336,183 @@ pub fn swapped_hint(spatials: &[&Spatial]) -> Option<String> {
 
 /// Draws `shapes` and answers the pointer. `geographic` labels the axes as longitude and
 /// latitude and corrects the horizontal scale.
-pub fn show(ui: &mut Ui, shapes: &[MapShape<'_>], state: &mut MapState) -> MapOutput {
+/// Draws `shapes` and answers the pointer: over `basemap`'s tiles where every shape can be
+/// placed on them, on plain axes otherwise.
+pub fn show(
+    ui: &mut Ui,
+    shapes: &[MapShape<'_>],
+    state: &mut MapState,
+    basemap: Option<&Basemap>,
+) -> MapOutput {
+    let unplaced = shapes
+        .iter()
+        .find(|shape| !placeable(shape.spatial))
+        .map(|shape| shape.spatial);
+    let ground = match (basemap, unplaced) {
+        (Some(basemap), None) => Ground::Tiles(basemap),
+        (Some(_), Some(spatial)) => {
+            ui.weak(unplaced_note(spatial));
+            Ground::Axes
+        }
+        (None, _) => Ground::Axes,
+    };
+    let over_tiles = matches!(ground, Ground::Tiles(_));
+    if over_tiles != state.over_tiles {
+        state.canvas = Canvas::default();
+        state.over_tiles = over_tiles;
+    }
+    match ground {
+        Ground::Axes => draw_map(ui, shapes, &mut state.canvas, ground),
+        Ground::Tiles(_) => {
+            if state.projected.len() != shapes.len() {
+                state.projected = shapes
+                    .iter()
+                    .map(|shape| projected(shape.spatial))
+                    .collect();
+                state.canvas = Canvas::default();
+            }
+            let on_tiles: Vec<MapShape<'_>> = state
+                .projected
+                .iter()
+                .zip(shapes)
+                .map(|(spatial, shape)| MapShape {
+                    spatial,
+                    selected: shape.selected,
+                })
+                .collect();
+            draw_map(ui, &on_tiles, &mut state.canvas, ground)
+        }
+    }
+}
+
+/// Whether a shape is placed on tiles: WGS 84 and the systems close enough to it at a map's
+/// scale (NAD83, ETRS89), Web Mercator, a `geography`, and GeoJSON, which is WGS 84.
+fn placeable(spatial: &Spatial) -> bool {
+    spatial.geography
+        || spatial.form == Form::GeoJson
+        || matches!(spatial.srid, Some(4326 | 4269 | 4258 | WEB_MERCATOR))
+}
+
+/// Why a shape stays on plain axes with a map background chosen.
+fn unplaced_note(spatial: &Spatial) -> String {
+    match spatial.srid {
+        Some(srid) => format!(
+            "SRID {srid} isn't placed on the map; DbRover converts only between WGS 84 and \
+             Web Mercator."
+        ),
+        None => "A shape without an SRID isn't placed on the map.".to_owned(),
+    }
+}
+
+/// Web Mercator's SRID, the tiles' own.
+const WEB_MERCATOR: i32 = 3857;
+/// The sphere Web Mercator is drawn on, in metres.
+const EARTH_RADIUS: f64 = 6_378_137.0;
+/// The latitude past which Web Mercator's square world ends.
+const MAX_LATITUDE: f64 = 85.051_128_78;
+
+fn to_mercator(longitude: f64, latitude: f64) -> (f64, f64) {
+    let latitude = latitude.clamp(-MAX_LATITUDE, MAX_LATITUDE).to_radians();
+    (
+        EARTH_RADIUS * longitude.to_radians(),
+        EARTH_RADIUS * (std::f64::consts::FRAC_PI_4 + latitude / 2.0).tan().ln(),
+    )
+}
+
+fn from_mercator(x: f64, y: f64) -> (f64, f64) {
+    (
+        (x / EARTH_RADIUS).to_degrees(),
+        (2.0 * (y / EARTH_RADIUS).exp().atan() - std::f64::consts::FRAC_PI_2).to_degrees(),
+    )
+}
+
+/// A shape in Web Mercator's metres, as tiles are drawn.
+fn projected(spatial: &Spatial) -> Spatial {
+    let mut placed = spatial.clone();
+    if spatial.srid != Some(WEB_MERCATOR) {
+        for coord in coords_mut(&mut placed.geometry) {
+            (coord.x, coord.y) = to_mercator(coord.x, coord.y);
+        }
+    }
+    placed
+}
+
+fn coords_mut(geometry: &mut Geometry) -> Box<dyn Iterator<Item = &mut Coord> + '_> {
+    match geometry {
+        Geometry::Point(point) => Box::new(point.iter_mut()),
+        Geometry::LineString(points) | Geometry::MultiPoint(points) => Box::new(points.iter_mut()),
+        Geometry::Polygon(lines) | Geometry::MultiLineString(lines) => {
+            Box::new(lines.iter_mut().flatten())
+        }
+        Geometry::MultiPolygon(polygons) => Box::new(polygons.iter_mut().flatten().flatten()),
+        Geometry::Collection(parts) => Box::new(parts.iter_mut().flat_map(coords_mut)),
+    }
+}
+
+/// The tiles under `rect` at the zoom that draws them nearest their own size, at most
+/// [`MAX_TILES`] of them: their zoom, column, row, and where each goes on screen.
+fn tiles_on_screen(view: View, rect: Rect) -> Vec<(u32, u32, u32, Rect)> {
+    let world = 2.0 * std::f64::consts::PI * EARTH_RADIUS;
+    // The zoom whose 256-pixel tiles are drawn at about 256 points.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let zoom = (view.scale * world / TILE_POINTS)
+        .log2()
+        .round()
+        .clamp(0.0, MAX_ZOOM) as u32;
+    let count = f64::from(1_u32 << zoom);
+    let (left, top) = view.to_world(rect, rect.left_top());
+    let (right, bottom) = view.to_world(rect, rect.right_bottom());
+    let column = |x: f64| {
+        ((x + world / 2.0) / world * count)
+            .floor()
+            .clamp(0.0, count - 1.0)
+    };
+    let row = |y: f64| {
+        ((world / 2.0 - y) / world * count)
+            .floor()
+            .clamp(0.0, count - 1.0)
+    };
+    let mut tiles = Vec::new();
+    // Whole tile numbers, within 2^19.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    for y in (row(top) as u32)..=(row(bottom) as u32) {
+        for x in (column(left) as u32)..=(column(right) as u32) {
+            let edge = |index: u32| f64::from(index) / count * world - world / 2.0;
+            let corner = view.to_screen(rect, edge(x), -edge(y));
+            let opposite = view.to_screen(rect, edge(x + 1), -edge(y + 1));
+            tiles.push((zoom, x, y, Rect::from_two_pos(corner, opposite)));
+            if tiles.len() == MAX_TILES {
+                return tiles;
+            }
+        }
+    }
+    tiles
+}
+
+/// A tile's size in pixels, which a tile server's tiles all have.
+const TILE_POINTS: f64 = 256.0;
+/// OpenStreetMap's deepest zoom.
+const MAX_ZOOM: f64 = 19.0;
+/// The most tiles one view asks for: a large panel at any zoom holds fewer.
+const MAX_TILES: usize = 64;
+
+/// Draws the shapes over `ground` and answers the pointer.
+fn draw_map(
+    ui: &mut Ui,
+    shapes: &[MapShape<'_>],
+    canvas: &mut Canvas,
+    ground: Ground<'_>,
+) -> MapOutput {
     let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-    let rect = Rect::from_min_max(
-        area.min + vec2(LABEL_ROOM.x, 0.0),
-        area.max - vec2(0.0, LABEL_ROOM.y),
-    );
-    let geographic = shapes.iter().all(|shape| shape.spatial.is_geographic());
+    let rect = match ground {
+        Ground::Axes => Rect::from_min_max(
+            area.min + vec2(LABEL_ROOM.x, 0.0),
+            area.max - vec2(0.0, LABEL_ROOM.y),
+        ),
+        Ground::Tiles(_) => area,
+    };
+    let geographic =
+        matches!(ground, Ground::Axes) && shapes.iter().all(|shape| shape.spatial.is_geographic());
     let bounds = shapes
         .iter()
         .filter_map(|shape| shape.spatial.geometry.bounds())
@@ -341,8 +530,8 @@ pub fn show(ui: &mut Ui, shapes: &[MapShape<'_>], state: &mut MapState) -> MapOu
         );
         return MapOutput { clicked: None };
     };
-    if state.triangles.len() != shapes.len() {
-        state.triangles = shapes
+    if canvas.triangles.len() != shapes.len() {
+        canvas.triangles = shapes
             .iter()
             .map(|shape| {
                 polygons(&shape.spatial.geometry)
@@ -352,21 +541,31 @@ pub fn show(ui: &mut Ui, shapes: &[MapShape<'_>], state: &mut MapState) -> MapOu
             })
             .collect();
     }
-    let mut view = state
+    let mut view = canvas
         .view
         .unwrap_or_else(|| View::fitted(bounds, rect.size(), geographic));
-    view = interact(ui, &response, rect, view, state);
-    let painter = ui.painter_at(area);
-    axes(ui, &painter, rect, view, geographic);
+    view = interact(ui, &response, rect, view, canvas);
+    match ground {
+        Ground::Axes => axes(ui, &ui.painter_at(area), rect, view, geographic),
+        Ground::Tiles(basemap) => tiles(ui, &ui.painter_at(rect), rect, view, basemap),
+    }
     let painter = ui.painter_at(rect);
     for (index, shape) in shapes.iter().enumerate() {
-        draw(ui, &painter, shape, &state.triangles[index], view, rect);
+        draw(ui, &painter, shape, &canvas.triangles[index], view, rect);
     }
     let pointer = response
         .hover_pos()
         .filter(|pointer| rect.contains(*pointer));
     if let Some(pointer) = pointer {
-        position_label(ui, &painter, rect, &hovered(shapes, view, rect, pointer));
+        let text = match ground {
+            Ground::Axes => hovered(shapes, view, rect, pointer),
+            Ground::Tiles(_) => {
+                let (x, y) = view.to_world(rect, pointer);
+                let (longitude, latitude) = from_mercator(x, y);
+                format!("{longitude:.4}, {latitude:.4}")
+            }
+        };
+        position_label(ui, &painter, rect, &text);
     }
     MapOutput {
         clicked: response
@@ -379,6 +578,33 @@ pub fn show(ui: &mut Ui, shapes: &[MapShape<'_>], state: &mut MapState) -> MapOu
                     .position(|shape| hit(&shape.spatial.geometry, view, rect, pointer))
             }),
     }
+}
+
+/// The tiles under the view, grey where one hasn't come, with the server's attribution in the
+/// lower left corner, as tile servers' terms ask.
+fn tiles(ui: &mut Ui, painter: &egui::Painter, rect: Rect, view: View, basemap: &Basemap) {
+    let missing = ui.visuals().faint_bg_color;
+    for (zoom, x, y, on_screen) in tiles_on_screen(view, rect) {
+        match map_tiles::tile(ui.ctx(), &basemap.tile_url(zoom, x, y)) {
+            TileView::Ready(texture) => {
+                painter.image(
+                    texture,
+                    on_screen,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            TileView::Pending | TileView::Missing => {
+                painter.rect_filled(on_screen, 0.0, missing);
+            }
+        }
+    }
+    let attribution = egui::Label::new(egui::RichText::new(&basemap.attribution).small());
+    let corner = Rect::from_min_size(
+        rect.left_bottom() - vec2(-4.0, 18.0),
+        vec2(rect.width(), 16.0),
+    );
+    ui.put(corner, attribution);
 }
 
 /// The coordinates under the pointer, in the map's lower right corner.
@@ -405,10 +631,10 @@ fn interact(
     response: &egui::Response,
     rect: Rect,
     view: View,
-    state: &mut MapState,
+    canvas: &mut Canvas,
 ) -> View {
     if response.double_clicked() {
-        state.view = None;
+        canvas.view = None;
         return view;
     }
     let mut moved = view;
@@ -423,7 +649,7 @@ fn interact(
         }
     }
     if moved != view {
-        state.view = Some(moved);
+        canvas.view = Some(moved);
     }
     moved
 }
@@ -642,6 +868,68 @@ mod tests {
         assert!(!hit(&polygon.geometry, view, rect(), screen(1.0, 3.0)));
         assert!(hit(&point.geometry, view, rect(), screen(-3.0, -3.2)));
         assert!(!hit(&point.geometry, view, rect(), screen(-2.0, -3.0)));
+    }
+
+    #[test]
+    fn projects_to_web_mercator_and_back() {
+        let (x, y) = to_mercator(2.35, 48.85);
+        assert!(
+            (x - 261_600.8).abs() < 1.0 && (y - 6_249_447.8).abs() < 1.0,
+            "{x} {y}"
+        );
+        let (longitude, latitude) = from_mercator(x, y);
+        assert!((longitude - 2.35).abs() < 1e-9 && (latitude - 48.85).abs() < 1e-9);
+        let pole = to_mercator(0.0, 90.0);
+        assert!(pole.1.is_finite());
+    }
+
+    #[test]
+    fn places_only_shapes_in_wgs_84_or_web_mercator() {
+        let srid = |srid| Spatial {
+            srid,
+            ..dbrover_geometry::from_text("POINT(1 2)").unwrap()
+        };
+        assert!(placeable(&srid(Some(4326))));
+        assert!(placeable(&srid(Some(3857))));
+        assert!(!placeable(&srid(Some(27_700))));
+        assert!(!placeable(&srid(None)));
+        assert!(placeable(
+            &dbrover_geometry::from_text(r#"{"type":"Point","coordinates":[1,2]}"#).unwrap()
+        ));
+        assert_eq!(
+            unplaced_note(&srid(Some(27_700))),
+            "SRID 27700 isn't placed on the map; DbRover converts only between WGS 84 and Web \
+             Mercator."
+        );
+    }
+
+    #[test]
+    fn asks_for_the_tiles_under_the_view_at_their_own_size() {
+        // The whole world, 256 points wide: zoom 0, one tile.
+        let world = 2.0 * std::f64::consts::PI * EARTH_RADIUS;
+        let whole = View {
+            center: (0.0, 0.0),
+            scale: 256.0 / world,
+            aspect: 1.0,
+        };
+        let square = Rect::from_min_size(Pos2::ZERO, vec2(256.0, 256.0));
+        let tiles = tiles_on_screen(whole, square);
+        assert_eq!(tiles.len(), 1);
+        assert_eq!((tiles[0].0, tiles[0].1, tiles[0].2), (0, 0, 0));
+        assert!((tiles[0].3.width() - 256.0).abs() < 0.01);
+        // Paris at zoom 12: the tile OpenStreetMap numbers 2074, 1408 is among those drawn.
+        let paris = to_mercator(2.35, 48.85);
+        let close = View {
+            center: paris,
+            scale: 256.0 * 4096.0 / world,
+            aspect: 1.0,
+        };
+        let tiles = tiles_on_screen(close, square);
+        assert!(tiles.iter().all(|tile| tile.0 == 12));
+        assert!(
+            tiles.iter().any(|tile| (tile.1, tile.2) == (2074, 1408)),
+            "{tiles:?}"
+        );
     }
 
     #[test]

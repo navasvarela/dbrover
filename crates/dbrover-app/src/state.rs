@@ -224,6 +224,7 @@ impl AppState {
             | Event::TableDescribed { .. }
             | Event::ValueRead { .. }
             | Event::ValueSaved { .. }
+            | Event::TileFetched { .. }
             | Event::TablesDescribed { .. }
             | Event::EditsApplied { .. }
             | Event::RoleDescribed { .. }

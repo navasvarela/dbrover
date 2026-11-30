@@ -27,6 +27,7 @@ pub struct Settings {
     pub data_search: DataSearchSettings,
     pub dumps: DumpSettings,
     pub grid: GridSettings,
+    pub value_panel: ValuePanelSettings,
 }
 
 /// What a result's grid holds (W19, `docs/value-viewers.md`). Each key is written only when it
@@ -57,6 +58,39 @@ impl GridSettings {
         self.kept_in_grid
             .and_then(|size| usize::try_from(size.0).ok())
             .map_or(KeptInGrid::DEFAULT, KeptInGrid::new)
+    }
+}
+
+/// The value panel's map (W19g, `docs/value-viewers.md`, "The basemap, when asked").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ValuePanelSettings {
+    /// What the map draws behind geographic shapes; nothing unless chosen.
+    #[serde(skip_serializing_if = "MapBackground::is_none")]
+    pub map_background: MapBackground,
+}
+
+/// What the value panel's map draws behind geographic shapes. Any choice but [`None`] fetches
+/// tiles from a server, which learns which part of the world is looked at.
+///
+/// [`None`]: MapBackground::None
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapBackground {
+    /// Plain axes: nothing is fetched.
+    #[default]
+    None,
+    /// OpenStreetMap's standard tiles, with their attribution.
+    #[serde(rename = "openstreetmap")]
+    OpenStreetMap,
+    /// A tile server of one's own: a URL with `{z}`, `{x}` and `{y}`, and the attribution its
+    /// terms ask for.
+    TileServer { url: String, attribution: String },
+}
+
+impl MapBackground {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
     }
 }
 
@@ -453,6 +487,29 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_map_background_as_written_by_hand() {
+        let cases = [
+            ("", MapBackground::None),
+            (
+                "[value_panel]\nmap_background = \"openstreetmap\"\n",
+                MapBackground::OpenStreetMap,
+            ),
+            (
+                "[value_panel.map_background.tile_server]\n\
+                 url = \"https://tiles.example.com/{z}/{x}/{y}.png\"\nattribution = \"© Example\"\n",
+                MapBackground::TileServer {
+                    url: "https://tiles.example.com/{z}/{x}/{y}.png".to_owned(),
+                    attribution: "© Example".to_owned(),
+                },
+            ),
+        ];
+        for (text, background) in cases {
+            let settings: Settings = toml::from_str(text).unwrap();
+            assert_eq!(settings.value_panel.map_background, background, "{text}");
+        }
+    }
+
+    #[test]
     fn reads_how_much_of_a_binary_value_the_grid_keeps() {
         let dir = tempfile::tempdir().unwrap();
         let file = SettingsFile::new(dir.path().join("settings.toml"));
@@ -568,6 +625,12 @@ mod tests {
             grid: GridSettings {
                 kept_in_grid: Some(ByteSize(1 << 20)),
                 read_for_panel: Some(ByteSize(256 << 20)),
+            },
+            value_panel: ValuePanelSettings {
+                map_background: MapBackground::TileServer {
+                    url: "https://tiles.example.com/{z}/{x}/{y}.png".to_owned(),
+                    attribution: "© Example".to_owned(),
+                },
             },
         };
 

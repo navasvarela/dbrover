@@ -54,6 +54,7 @@ mod session;
 mod settings;
 mod sql_files;
 mod stop_signals;
+mod tiles;
 mod transfer;
 mod tunnels;
 mod updater;
@@ -101,6 +102,7 @@ pub use saved_dump_runs::{HeadlessDump, run_saved_dump};
 pub use schema_snapshot::{read_schema, read_snapshot_file};
 pub use sql_files::WatchedFile;
 pub use stop_signals::StopSignals;
+pub use tiles::{HttpTiles, TileSource};
 pub use tunnels::Tunnels;
 pub use updater::{
     InstallError, InstallSupport, InstalledUpdate, PackagerInstaller, Restart, StagedInstaller,

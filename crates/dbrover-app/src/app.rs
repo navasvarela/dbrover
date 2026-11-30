@@ -55,6 +55,7 @@ use crate::host_key_prompt::{HostKeyAction, HostKeyPrompt};
 use crate::import_dialog::{ImportAction, ImportDialog};
 use crate::keymap::{self, Keymap};
 use crate::log_console::{LogConsole, LogFeed};
+use crate::map_tiles;
 use crate::mcp_client_config;
 use crate::mcp_settings::McpDefaultsEditor;
 use crate::menu_bar;
@@ -219,6 +220,8 @@ pub struct DbRoverApp {
     action_problem: Option<String>,
     /// What an export program wrote for Copy as, for the clipboard on the next frame.
     copied_by_program: Option<String>,
+    /// Map tiles the engine fetched, for the next frame to make textures of (W19g).
+    fetched_tiles: Vec<(String, Result<Vec<u8>, String>)>,
     command_runs: CommandRuns,
     about_open: bool,
     /// What happened to the settings folder at start-up, until dismissed.
@@ -379,6 +382,7 @@ impl DbRoverApp {
             theme_changed: false,
             action_problem: None,
             copied_by_program: None,
+            fetched_tiles: Vec::new(),
             command_runs: CommandRuns::default(),
             about_open: false,
             folder_notice: None,
@@ -539,6 +543,15 @@ impl DbRoverApp {
         )
     }
 
+    /// Hands the value panel's maps the tiles that came, and asks for those they want.
+    fn exchange_map_tiles(&mut self, ctx: &egui::Context) {
+        for (url, result) in std::mem::take(&mut self.fetched_tiles) {
+            map_tiles::receive(ctx, &url, &result);
+        }
+        let wanted = map_tiles::take_wanted(ctx);
+        self.send_all(wanted.into_iter().map(Command::FetchTile));
+    }
+
     fn drain_engine_events(&mut self) {
         loop {
             let Some(engine) = &mut self.engine else {
@@ -568,6 +581,9 @@ impl DbRoverApp {
             Event::ProjectsLoaded(projects) => self.mcp_defaults.follow(&projects.mcp_defaults),
             Event::McpDefaultsSaved(defaults) => self.mcp_defaults.follow(defaults),
             Event::McpDefaultsSaveFailed { error } => self.mcp_defaults.failed(error),
+            Event::TileFetched { url, result } => {
+                self.fetched_tiles.push((url.clone(), result.clone()));
+            }
             _ => {}
         }
         if self
@@ -3448,6 +3464,7 @@ impl eframe::App for DbRoverApp {
         }
         self.maximize_window_once(ctx);
         self.drain_engine_events();
+        self.exchange_map_tiles(ctx);
         let report_settings = &self.settings.settings().reports;
         self.reports
             .use_work_folder(report_settings.work_folder.as_deref());
@@ -3817,6 +3834,7 @@ mod tests {
             programs: Arc::new(crate::test_support::ScriptedPrograms),
             releases: Arc::new(releases),
             updater: Arc::new(crate::test_support::FakeInstaller::default()),
+            tiles: Arc::new(crate::test_support::FakeTiles),
             known_hosts: dir.join("known_hosts"),
             idle_ping_after: dbrover_engine::IDLE_PING_AFTER,
         }

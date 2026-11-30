@@ -18,6 +18,7 @@ pub enum Category {
     Appearance,
     Editor,
     Grid,
+    ValuePanel,
     History,
     Activity,
     DataSearch,
@@ -29,10 +30,11 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Appearance,
         Self::Editor,
         Self::Grid,
+        Self::ValuePanel,
         Self::History,
         Self::Activity,
         Self::DataSearch,
@@ -48,6 +50,7 @@ impl Category {
             Self::Appearance => "Appearance",
             Self::Editor => "Editor",
             Self::Grid => "Grid",
+            Self::ValuePanel => "Value panel",
             Self::History => "Query history",
             Self::Activity => "Server activity",
             Self::DataSearch => "Data search",
@@ -64,6 +67,7 @@ impl Category {
             Self::Appearance => icons::PALETTE,
             Self::Editor => icons::CODE,
             Self::Grid => icons::TABLE,
+            Self::ValuePanel => icons::MAP_TRIFOLD,
             Self::History => icons::CLOCK_COUNTER_CLOCKWISE,
             Self::Activity => icons::PULSE,
             Self::DataSearch => icons::MAGNIFYING_GLASS,
@@ -81,6 +85,7 @@ impl Category {
             Self::Appearance => "How DbRover looks.",
             Self::Editor => "How SQL is formatted, and what the console checks while you type.",
             Self::Grid => "What a result's grid keeps of each value.",
+            Self::ValuePanel => "What the value panel's map draws behind shapes.",
             Self::History => "How long the query history keeps what ran.",
             Self::Activity => "How often a Server activity tab reads its server's sessions.",
             Self::DataSearch => "How long Search data spends on each table, and what it reads.",
@@ -110,6 +115,8 @@ pub enum Setting {
     KeptInGrid,
     /// How much of a longer value the value panel reads again (W19).
     ReadForPanel,
+    /// What the value panel's map draws behind geographic shapes (W19g).
+    MapBackground,
     HistoryAge,
     HistoryCount,
     ActivityRefresh,
@@ -137,6 +144,7 @@ impl Setting {
         settings.extend([
             Self::KeptInGrid,
             Self::ReadForPanel,
+            Self::MapBackground,
             Self::HistoryAge,
             Self::HistoryCount,
             Self::ActivityRefresh,
@@ -161,6 +169,7 @@ impl Setting {
                 Category::Editor
             }
             Self::KeptInGrid | Self::ReadForPanel => Category::Grid,
+            Self::MapBackground => Category::ValuePanel,
             Self::HistoryAge | Self::HistoryCount => Category::History,
             Self::ActivityRefresh => Category::Activity,
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => Category::DataSearch,
@@ -179,6 +188,7 @@ impl Setting {
             Self::KeywordCase | Self::IndentWidth => "SQL formatting",
             Self::AskDatabase | Self::Lint(_) => "Problems while typing",
             Self::KeptInGrid | Self::ReadForPanel => "Binary values",
+            Self::MapBackground => "Map",
             Self::HistoryAge | Self::HistoryCount => "Keeping statements",
             Self::ActivityRefresh => "Refreshing",
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => "Each table",
@@ -199,6 +209,7 @@ impl Setting {
             Self::Lint(rule) => rule.description().into(),
             Self::KeptInGrid => "Keep in each cell up to".into(),
             Self::ReadForPanel => "Read for the value panel up to".into(),
+            Self::MapBackground => "Map background".into(),
             Self::HistoryAge => "Keep statements for".into(),
             Self::HistoryCount => "Keep per data source".into(),
             Self::ActivityRefresh => "Read a new tab".into(),
@@ -227,6 +238,12 @@ impl Setting {
             }
             Self::ReadForPanel => {
                 "A longer value shows its start, and Save… saves only that.".into()
+            }
+            Self::MapBackground => {
+                "Tiles are fetched from that server for the area on screen, so the server learns \
+                 which part of the world you look at. Only WGS 84 and Web Mercator shapes are \
+                 placed on it."
+                    .into()
             }
             Self::HistoryAge => {
                 "Older statements are deleted at start-up and when this changes.".into()
@@ -271,6 +288,15 @@ impl Setting {
             Self::KeywordCase => &["format", "upper", "lower", "case"],
             Self::IndentWidth => &["format", "spaces", "width"],
             Self::AskDatabase | Self::Lint(_) => &["lint", "check", "warning"],
+            Self::MapBackground => &[
+                "map",
+                "basemap",
+                "tiles",
+                "openstreetmap",
+                "geometry",
+                "gis",
+                "network",
+            ],
             Self::KeptInGrid | Self::ReadForPanel => &[
                 "grid", "blob", "bytes", "binary", "image", "bytea", "hex", "limit", "memory",
             ],
