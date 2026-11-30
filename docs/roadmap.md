@@ -2481,7 +2481,8 @@ three to five, **L** a track of its own).
   tiles, pictured and tested through a stand-in tile server.
 
 - **W20 — DDL generation with options (L):** planned on 2026-11-30 in
-  [Generating DDL with options](ddl-generation.md), its sixteen questions waiting for answers.
+  [Generating DDL with options](ddl-generation.md), its sixteen questions answered the same day
+  as proposed.
   **Generate DDL…** for a table, some tables or a schema, with a preview, Copy, Open in console
   and Save, that can leave out the columns the engine marks as hidden, maintained by the system
   or computed, and the user's own internal columns by name pattern.

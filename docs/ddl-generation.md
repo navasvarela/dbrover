@@ -1,7 +1,8 @@
 # Generating DDL with options
 
-Status: **planned on 2026-11-30** (W20a); its sixteen open questions wait for answers. The
-[roadmap](roadmap.md#well-rounded-track) tracks it as W20 in the well-rounded track. It starts
+Status: **planned on 2026-11-30** (W20a); its sixteen open questions were answered the same day,
+all as proposed. The [roadmap](roadmap.md#well-rounded-track) tracks it as W20 in the
+well-rounded track. It starts
 with PostgreSQL, then MySQL and MariaDB, then SQL Server, and builds on the object helpers'
 **Copy DDL** ([Creating and changing database objects](entity-helpers.md), E1 and E4).
 
@@ -652,7 +653,8 @@ table that runs. With no rules, Copy DDL copies what it copied before W20.
 
 ## Decisions
 
-Proposed; each is confirmed by the answers to the open questions below.
+The sixteen open questions below were answered on 2026-11-30, all as proposed; the rest are
+confirmed as their layers are built.
 
 | Question | Proposed | Consequence |
 | --- | --- | --- |
@@ -704,6 +706,8 @@ Proposed; each is confirmed by the answers to the open questions below.
 - **Rules for Show definition** and for the cloud engines' DDL (question 8).
 
 ## Open questions
+
+Answered 2026-11-30: all sixteen as proposed. Kept as they were asked.
 
 1. **What "system and internal columns" means.** The columns the engine itself marks (MySQL's
    and MariaDB's `INVISIBLE` columns and MySQL's generated invisible primary key, SQL Server's
