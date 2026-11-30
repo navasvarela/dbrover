@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use egui::{Id, ScrollArea, Ui, vec2};
 
 use super::{
-    Candidate, ClipboardCopy, Disk, FormatScope, LintOptions, QueryConsole, RecentCompletions,
-    RowsToOpen, RunDestination, RunScope, RunState, SubmittedRun, TreeCatalog, cell_viewer,
-    completion_popup, problems, results,
+    Candidate, CellAt, ClipboardCopy, Disk, FormatScope, LintOptions, QueryConsole,
+    RecentCompletions, RowsToOpen, RunDestination, RunScope, RunState, SubmittedRun, TreeCatalog,
+    cell_viewer, completion_popup, problems, results,
 };
 use crate::code_editor::highlight::Marks;
 use crate::code_editor::{self, EditorView, Found, find_bar};
@@ -121,6 +121,8 @@ pub enum ConsoleAction {
         file_name: String,
         bytes: Vec<u8>,
     },
+    /// Sets the cell at this place to a file's bytes; the app asks which (W19d).
+    LoadValue(CellAt),
 }
 
 impl From<cell_viewer::PanelAction> for ConsoleAction {
@@ -131,6 +133,7 @@ impl From<cell_viewer::PanelAction> for ConsoleAction {
             cell_viewer::PanelAction::Save { file_name, bytes } => {
                 Self::SaveValue { file_name, bytes }
             }
+            cell_viewer::PanelAction::Load(at) => Self::LoadValue(at),
         }
     }
 }

@@ -8,7 +8,9 @@
 //! implicit conversion), which is how text from the grid (ADR-0004) goes back in without
 //! DbRover knowing the types.
 
-use dbrover_core::{Cell, ColumnDescription, Quoting, TableDescription, TableName, ValueKind};
+use dbrover_core::{
+    Cell, ColumnDescription, Quoting, TableDescription, TableName, ValueContent, ValueKind,
+};
 
 use crate::Dialect;
 
@@ -272,19 +274,32 @@ impl<'a> RowSql<'a> {
     }
 
     /// `value` for `column`: a literal of its CQL type where the dialect needs one and the
-    /// table's columns are known, a string literal otherwise.
+    /// table's columns are known; for a binary column, bytes written as the driver writes them
+    /// (`x'89504e47'`) as the dialect's binary literal (W19d), since a string literal would be
+    /// stored as that text; a string literal otherwise.
     fn column_literal(&self, column: &str, value: &Cell) -> String {
-        let cql_type = (self.dialect == Dialect::Cassandra)
-            .then(|| {
-                self.columns
-                    .iter()
-                    .find(|described| described.name == column)
-            })
-            .flatten();
-        match (cql_type, value) {
-            (Some(described), Some(text)) => crate::cql_value::literal(&described.data_type, text),
-            _ => self.literal(value),
+        let described = self
+            .columns
+            .iter()
+            .find(|described| described.name == column);
+        let Some((described, text)) = described.zip(value.as_deref()) else {
+            return self.literal(value);
+        };
+        if self.dialect == Dialect::Cassandra {
+            return crate::cql_value::literal(&described.data_type, text);
         }
+        match self.binary_value(&described.data_type, text) {
+            Some(bytes) => self.dialect.binary_literal(&bytes),
+            None => self.literal(value),
+        }
+    }
+
+    /// The bytes `text` spells, for a column whose declared type holds bytes.
+    fn binary_value(&self, data_type: &str, text: &str) -> Option<Vec<u8>> {
+        let holds_bytes = self.dialect.value_content(Some(data_type)) == ValueContent::Bytes;
+        holds_bytes
+            .then(|| self.dialect.binary_spelling()?.read(text))
+            .flatten()
     }
 
     fn typed_literal(&self, value: &Cell, kind: ValueKind) -> String {
@@ -344,6 +359,61 @@ mod tests {
 
     fn text(value: &str) -> Cell {
         Some(value.to_owned())
+    }
+
+    /// W19d: bytes set in a binary column, written as the driver writes them, go back as the
+    /// dialect's binary literal; text in that spelling in a text column stays text, and so does
+    /// text in a binary column that isn't bytes.
+    #[test]
+    fn writes_bytes_in_a_binary_column_as_a_binary_literal() {
+        let column = |name: &str, data_type: &str| dbrover_core::ColumnDescription {
+            name: name.to_owned(),
+            data_type: data_type.to_owned(),
+            nullable: true,
+            default: None,
+            identity: None,
+        };
+        let id = text("7");
+        let key = [ColumnValue {
+            column: "id",
+            value: &id,
+        }];
+        let update = |dialect, data_type: &str, value: &str| {
+            let table = TableDescription {
+                schema: "main".to_owned(),
+                name: "photos".to_owned(),
+                columns: vec![column("id", "integer"), column("photo", data_type)],
+                primary_key: vec!["id".to_owned()],
+                foreign_keys: vec![],
+                referenced_by: vec![],
+            };
+            let value = text(value);
+            let set = [ColumnValue {
+                column: "photo",
+                value: &value,
+            }];
+            RowSql::for_table(dialect, &table).update(&set, &key)
+        };
+        assert_eq!(
+            update(Dialect::Sqlite, "blob", "x'89504e47'"),
+            r#"UPDATE "main"."photos" SET "photo" = X'89504E47' WHERE "id" = '7'"#
+        );
+        assert_eq!(
+            update(Dialect::Mysql, "longblob", "0x89504e47"),
+            "UPDATE `main`.`photos` SET `photo` = 0x89504E47 WHERE `id` = '7'"
+        );
+        assert_eq!(
+            update(Dialect::Postgres, "bytea", r"\x89504e47"),
+            r#"UPDATE "main"."photos" SET "photo" = '\x89504e47' WHERE "id" = '7'"#
+        );
+        assert_eq!(
+            update(Dialect::Sqlite, "text", "x'89504e47'"),
+            r#"UPDATE "main"."photos" SET "photo" = 'x''89504e47''' WHERE "id" = '7'"#
+        );
+        assert_eq!(
+            update(Dialect::Sqlite, "blob", "plain words"),
+            r#"UPDATE "main"."photos" SET "photo" = 'plain words' WHERE "id" = '7'"#
+        );
     }
 
     /// W19c: the first bytes of a value and its length, by the row's key, in each dialect's

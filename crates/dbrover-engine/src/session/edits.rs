@@ -3,10 +3,13 @@
 
 use std::time::Instant;
 
-use dbrover_core::{DriverError, TransactionStatus, describe_error};
+use dbrover_core::{Cell, DriverError, TransactionStatus, describe_error};
 use dbrover_language::EditsRun;
 use dbrover_sql::{Dialect, Savepoint};
-use dbrover_store::{HistoryEntry, HistoryOutcome, HistorySource, redact_secrets};
+use dbrover_store::{
+    HistoryEntry, HistoryOutcome, HistorySource, NamedCell, ReplacedCell, RowChange, RowChangeKind,
+    redact_secrets,
+};
 use jiff::Timestamp;
 
 use super::{Disconnected, SessionOwner, Worker, transaction};
@@ -134,7 +137,7 @@ async fn run_one_by_one(
     statements: &[RowEdit],
 ) -> Result<Result<(), EditFailure>, Disconnected> {
     for (index, edit) in statements.iter().enumerate() {
-        tracing::info!(data_source = %worker.context.name(), "{}", redact_secrets(&edit.sql));
+        tracing::info!(data_source = %worker.context.name(), "{}", redact_secrets(&shortened(worker, &edit.sql)));
         let started_at = Timestamp::now();
         let started = Instant::now();
         let result = transaction::run_counting(worker, &edit.sql, None).await?;
@@ -172,7 +175,7 @@ async fn run_wrapped(
         return Ok(Err(unwrapped(error)));
     }
     for (index, edit) in statements.iter().enumerate() {
-        tracing::info!(data_source = %worker.context.name(), "{}", redact_secrets(&edit.sql));
+        tracing::info!(data_source = %worker.context.name(), "{}", redact_secrets(&shortened(worker, &edit.sql)));
         let started_at = Timestamp::now();
         let started = Instant::now();
         let result = transaction::run_counting(worker, &edit.sql, None).await?;
@@ -212,13 +215,67 @@ fn record(
         Ok(rows) => (*rows, HistoryOutcome::Ok),
         Err(_) => (None, HistoryOutcome::Error),
     };
+    let shorten = |sql: &str| shortened(worker, sql);
     worker.context.record(HistoryEntry {
         data_source: worker.context.data_source.id,
         executed_at: started_at,
-        sql: edit.sql.clone(),
+        sql: shorten(&edit.sql),
         duration: Some(started.elapsed()),
         rows,
         outcome,
-        source: HistorySource::GridEdit(edit.change.clone()),
+        source: HistorySource::GridEdit(edit.change.clone().map(|change| RowChange {
+            kind: shortened_kind(change.kind),
+            revert: change.revert.as_deref().map(shorten),
+            ..change
+        })),
     });
+}
+
+/// The longest value the history keeps whole from a grid edit. A cell set from a file is up to
+/// 16 MiB of hex (W19d), which would bury the statement; past this the value is cut, saying
+/// how long it was.
+const HISTORY_LONGEST_CHARS: usize = 1024;
+
+/// `sql` with each literal past [`HISTORY_LONGEST_CHARS`] cut, for the history and the log.
+fn shortened(worker: &Worker<'_>, sql: &str) -> String {
+    match worker.context.dialect() {
+        Some(dialect) => dbrover_sql::shortened_tokens(sql, dialect, HISTORY_LONGEST_CHARS),
+        None => sql.to_owned(),
+    }
+}
+
+/// `kind` with each value past [`HISTORY_LONGEST_CHARS`] cut.
+fn shortened_kind(kind: RowChangeKind) -> RowChangeKind {
+    let cell = |value: Cell| {
+        value.map(|text| dbrover_core::shortened(&text, HISTORY_LONGEST_CHARS).into_owned())
+    };
+    let named = |cells: Vec<NamedCell>| {
+        cells
+            .into_iter()
+            .map(|named| NamedCell {
+                value: cell(named.value),
+                ..named
+            })
+            .collect()
+    };
+    match kind {
+        RowChangeKind::Updated { key, cells } => RowChangeKind::Updated {
+            key: named(key),
+            cells: cells
+                .into_iter()
+                .map(|replaced| ReplacedCell {
+                    old: cell(replaced.old),
+                    new: cell(replaced.new),
+                    ..replaced
+                })
+                .collect(),
+        },
+        RowChangeKind::Deleted { key, row } => RowChangeKind::Deleted {
+            key: named(key),
+            row: named(row),
+        },
+        RowChangeKind::Inserted { values } => RowChangeKind::Inserted {
+            values: named(values),
+        },
+    }
 }

@@ -1612,9 +1612,14 @@ fn viewed_cell(
         name: statement.columns.get(cell.column)?.name.clone(),
         content: column_content(statement, cell.column, dialect),
     };
+    let editable = statement
+        .edits
+        .target()
+        .is_some_and(|target| target.is_editable(cell.column));
     let address = statement
         .edits
         .target()
+        .or(statement.keyed.as_ref())
         .and_then(|target| target.address(&statement.columns, row, cell.column));
     Some(
         ViewedCell::new(
@@ -1623,7 +1628,7 @@ fn viewed_cell(
             row.get(cell.column)?.clone(),
             documents::cell_syntax(statement.documents.as_ref()),
         )
-        .at_address(address),
+        .at_address(address, editable),
     )
 }
 

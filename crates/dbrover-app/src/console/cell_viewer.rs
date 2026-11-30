@@ -12,7 +12,8 @@ use dbrover_engine::{RunId, ValueBytes};
 use dbrover_sql::Dialect;
 use egui::{Id, RichText, ScrollArea, TextEdit};
 
-use super::cell_content::CellContent;
+use super::cell_content::{CellContent, ImageText};
+use super::image_view::{self, ImageSource};
 use super::{CellAt, ViewedCell, hex_view};
 use crate::icons;
 use crate::json_tree::JsonTree;
@@ -126,6 +127,7 @@ impl ValuePanel {
 /// How a value is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Viewer {
+    Image,
     Tree,
     Text,
     Hex,
@@ -134,6 +136,7 @@ pub enum Viewer {
 impl Viewer {
     fn label(self) -> &'static str {
         match self {
+            Self::Image => "Image",
             Self::Tree => "Tree",
             Self::Text => "Text",
             Self::Hex => "Hex",
@@ -165,7 +168,9 @@ impl Whole {
         match (content, addressed) {
             (CellContent::NotKept { .. }, true) => Self::Wanted,
             (CellContent::NotKept { .. }, false) => Self::Unreadable,
-            (CellContent::Bytes { .. } | CellContent::Text, _) => Self::InCell,
+            (CellContent::Bytes { .. } | CellContent::ImageText(_) | CellContent::Text, _) => {
+                Self::InCell
+            }
         }
     }
 }
@@ -178,30 +183,39 @@ impl ViewedCell {
         }
         match (&self.content, &self.tree) {
             (CellContent::Bytes { .. } | CellContent::NotKept { .. }, _) => {
-                vec![Viewer::Hex, Viewer::Text]
+                match self.format().and_then(image_view::drawn) {
+                    Some(_) => vec![Viewer::Image, Viewer::Hex, Viewer::Text],
+                    None => vec![Viewer::Hex, Viewer::Text],
+                }
             }
+            (CellContent::ImageText(_), _) => vec![Viewer::Image, Viewer::Text],
             (CellContent::Text, Some(_)) => vec![Viewer::Tree, Viewer::Text],
             (CellContent::Text, None) => vec![Viewer::Text],
         }
     }
 
-    /// The value's bytes as far as they are known: kept in the cell, or read again.
+    /// The value's bytes as far as they are known: kept in the cell, read again, or an image
+    /// decoded from Base64.
     fn bytes(&self) -> Option<&[u8]> {
-        match (&self.content, &self.whole) {
-            (CellContent::Bytes { bytes, .. }, _) => Some(bytes),
-            (_, Whole::Read(read)) => Some(&read.bytes),
-            _ => None,
+        bytes(&self.content, &self.whole)
+    }
+
+    /// What the value's first bytes say it is.
+    fn format(&self) -> Option<dbrover_core::Format> {
+        match &self.content {
+            CellContent::Bytes { format, .. } | CellContent::NotKept { format, .. } => *format,
+            CellContent::ImageText(ImageText::Encoded { format, .. }) => Some(*format),
+            CellContent::ImageText(ImageText::Svg) | CellContent::Text => None,
         }
     }
 
     /// The name **Save…** suggests: the column, the row's key where it is one value, and the
     /// extension of what was recognised.
     fn file_name(&self) -> String {
-        let format = match &self.content {
-            CellContent::Bytes { format, .. } | CellContent::NotKept { format, .. } => *format,
-            CellContent::Text => None,
+        let extension = match &self.content {
+            CellContent::ImageText(ImageText::Svg) => "svg",
+            _ => self.format().map_or("bin", dbrover_core::Format::extension),
         };
-        let extension = format.map_or("bin", dbrover_core::Format::extension);
         let key = match self.address.as_ref().map(|address| address.key.as_slice()) {
             Some([(_, Some(key))]) => format!("-{key}"),
             _ => String::new(),
@@ -228,6 +242,8 @@ pub enum PanelAction {
     CancelRead(RunId),
     /// Write the value's bytes to a file the user picks.
     Save { file_name: String, bytes: Vec<u8> },
+    /// Set the cell at `at` to the bytes of a file the user picks.
+    Load(CellAt),
 }
 
 /// What the panel draws with besides the cell.
@@ -338,7 +354,55 @@ fn contents(
             None
         }
         Viewer::Hex => hex_viewer(ui, viewed, context.dialect),
+        Viewer::Image => image_viewer(ui, viewed, context.dialect),
     }
+}
+
+/// The bytes `content` holds, or the value read again.
+fn bytes<'a>(content: &'a CellContent, whole: &'a Whole) -> Option<&'a [u8]> {
+    match (content, whole) {
+        (CellContent::Bytes { bytes, .. }, _)
+        | (CellContent::ImageText(ImageText::Encoded { bytes, .. }), _) => Some(bytes),
+        (_, Whole::Read(read)) => Some(&read.bytes),
+        _ => None,
+    }
+}
+
+/// What the image view draws, for a value it can draw.
+fn image_source(viewed: &ViewedCell) -> Option<ImageSource> {
+    match &viewed.content {
+        CellContent::ImageText(ImageText::Svg) => viewed.value.clone().map(ImageSource::Svg),
+        _ => {
+            let format = viewed
+                .format()
+                .filter(|format| image_view::drawn(*format).is_some())?;
+            Some(ImageSource::Raster {
+                bytes: viewed.bytes()?.to_vec(),
+                format,
+            })
+        }
+    }
+}
+
+/// The image, with the bar of what can be done with its bytes above it.
+fn image_viewer(
+    ui: &mut egui::Ui,
+    viewed: &mut ViewedCell,
+    dialect: Option<Dialect>,
+) -> Option<PanelAction> {
+    let bytes = match &viewed.content {
+        CellContent::ImageText(ImageText::Svg) => viewed.value.clone()?.into_bytes(),
+        _ => viewed.bytes()?.to_vec(),
+    };
+    let action = bytes_bar(ui, viewed, &bytes, dialect);
+    let source = image_source(viewed);
+    match source {
+        Some(source) => image_view::show(ui, || source, &mut viewed.image),
+        None => {
+            ui.weak("Not an image DbRover draws.");
+        }
+    }
+    action
 }
 
 /// What is known of a value the cell didn't keep whole: being read, read in part, or why it
@@ -346,7 +410,7 @@ fn contents(
 fn whole_value(ui: &mut egui::Ui, viewed: &mut ViewedCell) -> Option<PanelAction> {
     let size = match &viewed.content {
         CellContent::NotKept { size, .. } => size.clone(),
-        CellContent::Bytes { .. } | CellContent::Text => return None,
+        CellContent::Bytes { .. } | CellContent::ImageText(_) | CellContent::Text => return None,
     };
     match &viewed.whole {
         Whole::InCell => None,
@@ -429,11 +493,7 @@ fn hex_viewer(
         .and_then(|range| bytes.get(range))
         .unwrap_or(&bytes)
         .to_vec();
-    let mut save = false;
-    ui.horizontal(|ui| {
-        copy_menu(ui, &selected, dialect);
-        save = ui.button("Save…").clicked();
-    });
+    let action = bytes_bar(ui, viewed, &selected, dialect);
     if let Some(uuid) = as_uuid(&bytes) {
         ui.horizontal(|ui| {
             ui.label(format!("As a UUID: {uuid}"));
@@ -443,15 +503,55 @@ fn hex_viewer(
         });
     }
     hex_view::show(ui, &bytes, &mut viewed.hex);
-    save.then(|| PanelAction::Save {
-        file_name: viewed.file_name(),
-        bytes,
-    })
+    action
 }
 
-/// **Copy ▾**: the selected bytes, or the whole value with none selected, four ways.
-fn copy_menu(ui: &mut egui::Ui, bytes: &[u8], dialect: Option<Dialect>) {
+/// **Copy ▾**, **Save…** and, where the cell can be edited, **Load from file…**. `copied` is
+/// what Copy copies: the hex view's selection, or the whole value.
+fn bytes_bar(
+    ui: &mut egui::Ui,
+    viewed: &ViewedCell,
+    copied: &[u8],
+    dialect: Option<Dialect>,
+) -> Option<PanelAction> {
+    ui.horizontal(|ui| {
+        copy_menu(ui, copied, viewed.image.image(), dialect);
+        if ui.button("Save…").clicked() {
+            return Some(PanelAction::Save {
+                file_name: viewed.file_name(),
+                bytes: viewed.bytes().unwrap_or(copied).to_vec(),
+            });
+        }
+        let loads = viewed.editable
+            && matches!(
+                viewed.content,
+                CellContent::Bytes { .. } | CellContent::NotKept { .. }
+            );
+        let load = ui
+            .add_enabled(loads, egui::Button::new("Load from file…"))
+            .on_hover_text("Sets the cell to a file's bytes, up to 16 MiB; Submit writes it.")
+            .on_disabled_hover_text(
+                "Only a cell of a table's binary column, in rows the grid can edit",
+            );
+        load.clicked().then_some(PanelAction::Load(viewed.at))
+    })
+    .inner
+}
+
+/// **Copy ▾**: the selected bytes, or the whole value with none selected, four ways, and the
+/// image itself once it is drawn.
+fn copy_menu(
+    ui: &mut egui::Ui,
+    bytes: &[u8],
+    image: Option<&egui::ColorImage>,
+    dialect: Option<Dialect>,
+) {
     ui.menu_button("Copy ▾", |ui| {
+        if let Some(image) = image
+            && ui.button("As an image").clicked()
+        {
+            ui.ctx().copy_image(image.clone());
+        }
         if ui.button("As hex").clicked() {
             ui.ctx().copy_text(spaced_hex(bytes));
         }

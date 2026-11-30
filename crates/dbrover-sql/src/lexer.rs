@@ -700,3 +700,34 @@ mod tests {
         }
     }
 }
+
+/// `sql` with each token longer than `longest` characters cut by [`dbrover_core::shortened`],
+/// for the history and the log: a literal of a file's bytes would bury the statement around it.
+pub fn shortened_tokens(sql: &str, dialect: Dialect, longest: usize) -> String {
+    let mut shortened = String::with_capacity(sql.len().min(longest * 4));
+    for token in tokenize(sql, dialect) {
+        let text = &sql[token.range];
+        shortened.push_str(&dbrover_core::shortened(text, longest));
+    }
+    shortened
+}
+
+#[cfg(test)]
+mod shortened_tests {
+    use super::*;
+
+    #[test]
+    fn cuts_only_tokens_past_the_limit() {
+        let sql = format!(
+            "UPDATE \"photos\" SET \"photo\" = X'{}' WHERE \"id\" = '7'",
+            "AB".repeat(1000)
+        );
+        assert_eq!(
+            shortened_tokens(&sql, Dialect::Sqlite, 64),
+            "UPDATE \"photos\" SET \"photo\" = X'ABABABABABABABABABABABABABABABA…' (2.0 KB) \
+             WHERE \"id\" = '7'"
+        );
+        let short = "SELECT 1";
+        assert_eq!(shortened_tokens(short, Dialect::Sqlite, 64), short);
+    }
+}

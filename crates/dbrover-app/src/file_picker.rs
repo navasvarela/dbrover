@@ -16,6 +16,7 @@ const CSV_TITLE: &str = "Choose a CSV file to import";
 const OPEN_SQL_TITLE: &str = "Open a SQL file";
 const SAVE_SQL_TITLE: &str = "Save the console as";
 const SAVE_VALUE_TITLE: &str = "Save the value as";
+const LOAD_VALUE_TITLE: &str = "Set the cell to a file's bytes";
 const EXPORT_FILE_NAME: &str = "dbrover-data-sources.toml";
 
 /// An engine whose databases are files.
@@ -55,6 +56,13 @@ impl FileEngine {
             Self::DuckDb => DatabaseFile::DuckDb(path),
         }
     }
+}
+
+/// A file whose bytes a cell is set to.
+pub fn pick_value_file() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(LOAD_VALUE_TITLE)
+        .pick_file()
 }
 
 /// Where to save a value's bytes, starting from `file_name`, such as `avatar-42.png`.

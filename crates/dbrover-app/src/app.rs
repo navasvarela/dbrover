@@ -24,7 +24,7 @@ use crate::background_runs::BackgroundRuns;
 use crate::command_runs::{CommandRuns, Finished};
 use crate::commands::{self, AppCommand, CommandState};
 use crate::console::{
-    ClipboardCopy, ConsoleAction, ExportedRows, FormatScope, RowsToOpen, RunDestination,
+    CellAt, ClipboardCopy, ConsoleAction, ExportedRows, FormatScope, RowsToOpen, RunDestination,
 };
 use crate::consoles::Consoles;
 use crate::csv_import::{CsvImportAction, CsvImportDialog};
@@ -117,6 +117,25 @@ struct ServerFilter {
 type PickSavePath = Box<dyn Fn(&str) -> Option<PathBuf>>;
 
 /// Asks where to export a diagram named by the `&str` as a picture; `None` if cancelled.
+/// The largest file **Load from file…** sets a cell to: a photo or a document, while the
+/// grid's change, and the statement that writes it, stay of a size a database takes in one go.
+const MAX_LOADED_BYTES: u64 = 16 << 20;
+
+/// A file's bytes for **Load from file…**, unless it is past [`MAX_LOADED_BYTES`].
+fn read_value_file(path: &Path) -> Result<Vec<u8>, String> {
+    let describe = |error: std::io::Error| format!("{} can't be read: {error}", path.display());
+    let length = std::fs::metadata(path).map_err(describe)?.len();
+    if length > MAX_LOADED_BYTES {
+        return Err(format!(
+            "{} is {}, past the {} a cell is set to from a file",
+            path.display(),
+            dbrover_core::ByteCount(length),
+            dbrover_core::ByteSize(MAX_LOADED_BYTES)
+        ));
+    }
+    std::fs::read(path).map_err(describe)
+}
+
 type PickPicturePath = dyn Fn(&str, PictureFormat) -> Option<PathBuf>;
 type PickSnapshot = dyn Fn() -> Option<PathBuf>;
 type PickSnapshotPath = dyn Fn(&str) -> Option<PathBuf>;
@@ -256,6 +275,9 @@ pub struct DbRoverApp {
     /// Where to save the value panel's bytes, suggesting a name. The platform's save dialog,
     /// except in tests.
     pub(crate) pick_value_path: Box<PickSnapshotPath>,
+    /// A file whose bytes Load from file sets a cell to. The platform's open dialog, except in
+    /// tests.
+    pub(crate) pick_value_file: Box<PickSnapshot>,
     /// A schema snapshot for a compare tab's side.
     pub(crate) pick_schema_snapshot: Box<PickSnapshot>,
     /// Where to save a schema's snapshot, by the schema's name.
@@ -385,6 +407,7 @@ impl DbRoverApp {
             pick_sql_save_path: Box::new(file_picker::pick_sql_save_path),
             pick_picture: Box::new(file_picker::pick_picture),
             pick_value_path: Box::new(file_picker::pick_value_path),
+            pick_value_file: Box::new(file_picker::pick_value_file),
             pick_schema_snapshot: Box::new(file_picker::pick_schema_snapshot),
             pick_schema_snapshot_path: Box::new(file_picker::pick_schema_snapshot_path),
             snapshot_notice: None,
@@ -1526,6 +1549,18 @@ impl DbRoverApp {
             console.saving_value_to(&path);
         }
         self.send(Command::SaveValue { path, bytes });
+    }
+
+    /// Asks for a file and sets the value panel's cell to its bytes, as a change the grid's
+    /// Submit writes. A file past [`MAX_LOADED_BYTES`] is refused.
+    fn load_value(&mut self, key: &ConsoleKey, at: CellAt) {
+        let Some(path) = (self.pick_value_file)() else {
+            return;
+        };
+        let bytes = read_value_file(&path);
+        if let Some(console) = self.consoles.get_mut(key) {
+            console.load_value(at, bytes);
+        }
     }
 
     fn send_all(&self, commands: impl IntoIterator<Item = Command>) {
@@ -3581,6 +3616,7 @@ impl eframe::App for DbRoverApp {
                 ConsoleAction::SaveValue { file_name, bytes } => {
                     self.save_value(&console, &file_name, bytes);
                 }
+                ConsoleAction::LoadValue(at) => self.load_value(&console, at),
                 ConsoleAction::RunAction(action, cells) => {
                     self.run_action(&action, console.data_source, &Subject::Cells(cells));
                 }

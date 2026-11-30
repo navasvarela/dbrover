@@ -751,8 +751,12 @@ fn shows_bytes_in_the_hex_view_and_copies_and_saves_them() {
     harness.run();
     harness.get_by_label("x'89504e470d0a1a0a'").click();
     harness.run();
+    // The bytes start like a PNG, so the panel tries to draw them first.
+    show_as(&harness, "Image").click();
+    harness.run();
+    harness.get_by_label("Hex").click();
+    harness.run();
     harness.get_by_label("00000000  ");
-    show_as(&harness, "Hex");
 
     harness.get_by_label("50").click();
     harness.run();
@@ -786,6 +790,66 @@ fn shows_bytes_in_the_hex_view_and_copies_and_saves_them() {
     harness.get_by_label("1 byte isn't valid UTF-8, shown as \u{fffd}.");
 }
 
+/// A PNG of `width` × `height` opaque pixels, as a test's fixture.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(width, height, image::Rgba([200, 30, 30, 255]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+/// W19d: an image column shows the picture first, with its size in pixels, and copies it as
+/// an image; Load from file… sets the cell to a file's bytes, which Submit writes as a blob.
+#[test]
+fn shows_an_image_and_loads_a_file_into_its_cell() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB);",
+    );
+    rusqlite::Connection::open(dir.path().join("shop.db"))
+        .unwrap()
+        .execute("INSERT INTO orders VALUES (1, ?1)", [png(3, 2)])
+        .unwrap();
+    let file = dir.path().join("new.bin");
+    std::fs::write(&file, [1, 2, 3]).unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    let picked = file.clone();
+    harness.state_mut().pick_value_file = Box::new(move || Some(picked.clone()));
+    open_orders(&mut harness, "1 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label_contains("x'89504e47").click();
+    step_until_visible(&mut harness, "3 × 2 pixels");
+    show_as(&harness, "Image");
+    harness.get_by_label("Copy ▾").click();
+    harness.run();
+    harness.get_by_label("As an image").click();
+    harness.step();
+    let copied_image = harness.output().platform_output.commands.iter().any(
+        |command| matches!(command, egui::OutputCommand::CopyImage(image) if image.size == [3, 2]),
+    );
+    assert!(copied_image, "the image is on the clipboard");
+    harness.run();
+
+    harness.get_by_label("Load from file…").click();
+    harness.run();
+    harness.get_by_label("Loaded 3 bytes into photo; Submit writes it");
+    harness.get_by_label("Submit").click();
+    wait_for_submit(&mut harness);
+    let photo: Vec<u8> = rusqlite::Connection::open(dir.path().join("shop.db"))
+        .unwrap()
+        .query_row("SELECT photo FROM orders WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(photo, [1, 2, 3]);
+}
+
 /// W19c: a value longer than the grid keeps is read again by its row's key when the panel
 /// shows it; in rows that come from no one table with a key, the panel says why it can't be.
 #[test]
@@ -808,9 +872,46 @@ fn reads_a_long_value_again_by_its_rows_key() {
     harness.get_by_label("Value").click();
     harness.run();
     harness.get_by_label("<JPEG image, 100.0 KB>").click();
+    harness.run();
+    show_as(&harness, "Image").click();
+    harness.run();
+    harness.get_by_label("Hex").click();
     step_until_visible(&mut harness, "00000000  ");
     harness.get_by_label("D8");
     harness.get_by_label("E0");
+}
+
+/// W19d: a read-only data source's rows can't be edited, but a long value in them is still
+/// read again by its row's key, and Load from file… is offered only where the cell is edited.
+#[test]
+fn reads_a_long_value_by_its_key_on_a_read_only_data_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let shop = save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB);\
+         INSERT INTO orders VALUES (2, zeroblob(100000));",
+    );
+    DataSourceFile::new(dir.path().join("data_sources.toml"))
+        .save(&[dbrover_core::DataSource {
+            safety: dbrover_core::SafetyLevel::ReadOnly,
+            ..shop
+        }])
+        .unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "1 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label("<bytes, 100.0 KB>").click();
+    step_until_visible(&mut harness, "00000000  ");
+    assert!(
+        harness
+            .get_by_label("Load from file…")
+            .accesskit_node()
+            .is_disabled(),
+        "a read-only data source's cells aren't set from files"
+    );
 }
 
 /// W19c: rows that come from no one table with a key can't be read again, and the panel says

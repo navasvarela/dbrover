@@ -151,9 +151,9 @@ what the value is, and a **Show as** menu on the right:
 - **Fitted to the panel** by default, never enlarged past its own size; **100%** shows it pixel
   for pixel, and **−**, **+**, ⌘-scroll or a pinch zoom it, a drag moves it. A checkerboard
   shows behind transparent pixels.
-- **The line under the name** says the format, the size in pixels and in bytes. A GIF or an
-  animated WebP shows its first frame and says it is animated. A JPEG's orientation is applied,
-  so a phone's photo stands the right way up.
+- **The line under the name** says the format and the size in bytes, and the zoom bar the
+  size in pixels. A GIF or an animated WebP shows its first frame. A JPEG's orientation is
+  applied, so a phone's photo stands the right way up.
 - **Formats drawn** (question 4): PNG, JPEG, GIF, WebP, BMP, ICO, and SVG, drawn with the
   SVG renderer DbRover already ships, without loading anything an SVG refers to outside itself.
   **Named but not drawn:** AVIF, HEIC, TIFF, PSD: the line says what it is, **Show as** offers Hex,
@@ -429,7 +429,10 @@ was read only if confirmed.
   `SELECT`, run through the read-only guard (W11) like any other.
 - **Load from file** is an edit like typing in a cell: refused on a read-only data source,
   asked about on a careful one when the grid's changes are submitted, recorded in History as a
-  grid edit with the literal shortened (`'\x89504e47…' (48.2 KB)`), never the whole file.
+  grid edit with each literal past 1,024 characters cut, saying its length
+  (`'\x89504e47…' (96.4 KB)`), never the whole file; the log shows it cut the same way. Bytes
+  set in a binary column are written as the dialect's binary literal (`X'89504E47'` on
+  SQLite), which also writes back a blob edited by hand in the engine's spelling.
 - **Nothing in a value runs:** an SVG's scripts and external references are ignored by the
   renderer, an image's metadata is read only for its orientation, and no link in a value is
   fetched.

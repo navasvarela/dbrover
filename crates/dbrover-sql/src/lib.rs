@@ -53,7 +53,7 @@ pub use dialect::{
 pub use dml::{ColumnValue, RowSql, Table, TypedColumn};
 pub use format::{FormatError, FormatOptions, Formatted, KeywordCase, format_ranges, same_meaning};
 pub use keywords::{is_keyword, keywords};
-pub use lexer::{Token, TokenKind, first_word, tokenize};
+pub use lexer::{Token, TokenKind, first_word, shortened_tokens, tokenize};
 pub use parameters::{
     MissingValue, Parameter, ParameterBinding, ParameterValues, Prepared, bind, inline,
     parameter_names, parameters, values_comment,

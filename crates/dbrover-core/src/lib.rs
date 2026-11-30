@@ -36,6 +36,7 @@ mod quoting;
 mod redshift_sign_in;
 mod role;
 mod schema;
+mod shortened;
 mod sql_template;
 mod table;
 mod value_address;
@@ -128,6 +129,7 @@ pub use redshift_sign_in::{
 };
 pub use role::{RoleAttribute, RoleDescription};
 pub use schema::{IndexDescription, SchemaDescription, SchemaTable, ViewDescription};
+pub use shortened::shortened;
 pub use sql_template::{
     Placeholder, RenderError, SelectedCells, SqlTemplate, TemplateError, TemplateValues,
 };

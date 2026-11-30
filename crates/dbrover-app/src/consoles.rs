@@ -579,7 +579,8 @@ impl Consoles {
             | ConsoleAction::RunAction(..)
             | ConsoleAction::ExportChart(_)
             | ConsoleAction::ReadValue(_)
-            | ConsoleAction::SaveValue { .. } => None,
+            | ConsoleAction::SaveValue { .. }
+            | ConsoleAction::LoadValue(_) => None,
         }
     }
 

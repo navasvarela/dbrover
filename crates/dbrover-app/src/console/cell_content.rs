@@ -1,6 +1,6 @@
 //! What a cell's value is, as the value panel says it under the column's name
 //! (`docs/value-viewers.md`, "How a value is recognised"): bytes kept whole in the engine's
-//! spelling, bytes the cell names but didn't keep, or anything else.
+//! spelling, bytes the cell names but didn't keep, an image held in text, or anything else.
 
 use dbrover_core::{BinarySpelling, ByteCount, Format, NotKept, ValueContent};
 
@@ -27,9 +27,26 @@ pub enum CellContent {
         /// As the cell writes it: `2.3 MB`.
         size: String,
     },
+    /// Text holding an image: an SVG, or an image file's bytes in Base64 or a `data:` URL.
+    ImageText(ImageText),
     /// Anything else, shown as text.
     Text,
 }
+
+/// An image in a text value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageText {
+    Svg,
+    /// An image file's bytes, decoded from Base64.
+    Encoded {
+        bytes: Vec<u8>,
+        format: Format,
+    },
+}
+
+/// The shortest Base64 taken for an image: 16 characters are 12 bytes, enough for any
+/// signature [`Format::recognise`] reads, and few words of text are that long without a space.
+const MIN_BASE64_CHARS: usize = 16;
 
 impl CellContent {
     pub fn of(value: &str, column: ColumnContent) -> Self {
@@ -39,12 +56,18 @@ impl CellContent {
                 size: not_kept.size.to_owned(),
             };
         }
-        match column.bytes(value) {
-            Some(bytes) => Self::Bytes {
+        if let Some(bytes) = column.bytes(value) {
+            return Self::Bytes {
                 format: Format::recognise(&bytes),
                 bytes,
-            },
-            None => Self::Text,
+            };
+        }
+        match column.content {
+            ValueContent::Bytes | ValueContent::Geometry => Self::Text,
+            ValueContent::Json
+            | ValueContent::Xml
+            | ValueContent::Text
+            | ValueContent::Undeclared => image_text(value).map_or(Self::Text, Self::ImageText),
         }
     }
 
@@ -57,6 +80,11 @@ impl CellContent {
                 (*format, length.to_string(), true)
             }
             Self::NotKept { format, size } => (*format, size.clone(), false),
+            Self::ImageText(ImageText::Svg) => return Some("SVG image".to_owned()),
+            Self::ImageText(ImageText::Encoded { bytes, format }) => {
+                let length = ByteCount(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+                return Some(format!("{} in Base64, {length}", format.name()));
+            }
             Self::Text => return None,
         };
         let what = format.map_or("Bytes", Format::name);
@@ -66,6 +94,50 @@ impl CellContent {
             ", longer than the grid keeps"
         };
         Some(format!("{what}, {size}{not_kept}"))
+    }
+}
+
+/// The image `text` holds, if any: an SVG document, a `data:image/…;base64,` URL, or Base64
+/// whose first bytes are an image's. A link to an image is text: nothing is fetched.
+fn image_text(text: &str) -> Option<ImageText> {
+    let text = text.trim();
+    if is_svg(text) {
+        return Some(ImageText::Svg);
+    }
+    let encoded = match text.strip_prefix("data:image/") {
+        Some(rest) => rest.split_once(";base64,")?.1,
+        None => text,
+    };
+    let looks_like_base64 = encoded.len() >= MIN_BASE64_CHARS
+        && encoded
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
+    if !looks_like_base64 {
+        return None;
+    }
+    // Only the start is decoded until it says it is an image.
+    let start = BinarySpelling::Base64.read(encoded.get(..MIN_BASE64_CHARS)?)?;
+    let format =
+        Format::recognise(&start).filter(|format| super::image_view::drawn(*format).is_some())?;
+    let bytes = BinarySpelling::Base64.read(encoded)?;
+    Some(ImageText::Encoded { bytes, format })
+}
+
+/// Whether `text` is an SVG document: `<svg` after any XML declaration, doctype and comments.
+fn is_svg(text: &str) -> bool {
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        let skipped = [("<?", "?>"), ("<!--", "-->"), ("<!DOCTYPE", ">")]
+            .iter()
+            .find_map(|(open, close)| {
+                let after = rest.strip_prefix(open)?;
+                Some(&after[after.find(close)? + close.len()..])
+            });
+        match skipped {
+            Some(after) => rest = after,
+            None => return rest.starts_with("<svg"),
+        }
     }
 }
 
@@ -173,5 +245,39 @@ mod tests {
             );
         }
         assert_eq!(CellContent::Text.summary(), None);
+    }
+
+    #[test]
+    fn finds_images_held_in_text() {
+        let text = column(ValueContent::Text, BinarySpelling::QuotedX);
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        let base64 = BinarySpelling::Base64.write(&png);
+        for value in [
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+            "<?xml version=\"1.0\"?>\n<!-- drawn by hand -->\n<svg/>",
+            &format!("data:image/png;base64,{base64}"),
+            &base64,
+        ] {
+            assert!(
+                matches!(CellContent::of(value, text), CellContent::ImageText(_)),
+                "{value}"
+            );
+        }
+        assert_eq!(
+            CellContent::of(&base64, text).summary().as_deref(),
+            Some("PNG image in Base64, 12 bytes")
+        );
+        for not_an_image in [
+            "Supercalifragilistic",
+            "https://example.com/a.png",
+            "<html><svg/></html>",
+            "data:text/plain;base64,aGVsbG8gd29ybGQgaGVsbG8=",
+        ] {
+            assert_eq!(
+                CellContent::of(not_an_image, text),
+                CellContent::Text,
+                "{not_an_image}"
+            );
+        }
     }
 }

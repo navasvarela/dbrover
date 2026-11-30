@@ -146,8 +146,16 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "objc2-core-foundation",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
-# Decodes the PNGs egui_extras loads (the logo on the Welcome tab).
-image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Decodes the PNGs egui_extras loads (the logo on the Welcome tab), and the images the value
+# panel shows (W19d): pure Rust decoders only, so no C library is built.
+image = { version = "0.25.10", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "webp",
+    "bmp",
+    "ico",
+] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # The report worker's priority and, on Linux, its memory and processor time
 # (`docs/reporting.md`, RP1): safe wrappers of setpriority and setrlimit, which the workspace's

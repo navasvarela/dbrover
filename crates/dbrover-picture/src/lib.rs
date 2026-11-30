@@ -7,8 +7,10 @@ mod fonts;
 mod measure;
 mod png;
 pub mod svg;
+mod value;
 
 pub use fonts::{Fonts, INTER_REGULAR, INTER_SEMIBOLD, JETBRAINS_MONO};
 pub use measure::{FontMeasure, MeasureError};
 pub use png::{MAX_PIXELS, PngError, png};
 pub use svg::{BASELINE_DROP, Escaped, MONO, Points, Rgb, SANS};
+pub use value::{Pixels, svg_pixels};

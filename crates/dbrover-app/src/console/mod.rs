@@ -16,6 +16,7 @@ mod edit;
 mod file;
 mod grid;
 mod hex_view;
+mod image_view;
 mod keys;
 pub(crate) mod plan;
 mod problems;
@@ -270,6 +271,9 @@ pub struct StatementView {
     describing: Option<RelationName>,
     /// The table's foreign keys, once described, for following them from the rows.
     links: keys::KeyLinks,
+    /// The table the rows come from and its key, whether or not the rows can be edited: on a
+    /// read-only data source too, the value panel reads a long value again by its key.
+    keyed: Option<edit::EditTarget>,
     /// The rows came from the statement wrapped to sort and filter them in the database.
     wrapped: bool,
     /// The result is documents, which `columns` and `rows` show flattened.
@@ -563,6 +567,8 @@ pub struct ViewedCell {
     content: cell_content::CellContent,
     /// Where the value can be read again, for a row of one table with a primary key.
     address: Option<ValueAddress>,
+    /// Whether the grid can edit the cell, for **Load from file…**.
+    editable: bool,
     /// The whole value, for one the cell didn't keep whole.
     whole: cell_viewer::Whole,
     /// The value read as JSON, when it is an object or an array, for the tree.
@@ -572,6 +578,7 @@ pub struct ViewedCell {
     /// How the value is shown, of the viewers that can read it.
     shown_as: cell_viewer::Viewer,
     hex: hex_view::HexState,
+    image: image_view::ImageState,
 }
 
 impl ViewedCell {
@@ -594,21 +601,24 @@ impl ViewedCell {
             value,
             content,
             address: None,
+            editable: false,
             whole,
             tree,
             syntax,
             shown_as: cell_viewer::Viewer::Text,
             hex: hex_view::HexState::default(),
+            image: image_view::ImageState::default(),
         };
         viewed.shown_as = viewed.viewers()[0];
         viewed
     }
 
-    /// The cell, which can be read again at `address`.
-    fn at_address(self, address: Option<ValueAddress>) -> Self {
+    /// The cell, which can be read again at `address`, and edited if `editable`.
+    fn at_address(self, address: Option<ValueAddress>, editable: bool) -> Self {
         let whole = cell_viewer::Whole::of(&self.content, address.is_some());
         Self {
             address,
+            editable,
             whole,
             ..self
         }
@@ -827,6 +837,12 @@ impl QueryConsole {
             statement.describing = None;
             if let Ok(Some(description)) = result {
                 statement.links = keys::KeyLinks::new(description, &statement.columns);
+                if let (Some(dialect), None) = (dialect, &statement.documents)
+                    && let Editability::Editable(target) =
+                        edit::edit_target(description.clone(), &statement.columns, dialect)
+                {
+                    statement.keyed = Some(target);
+                }
             }
             if statement.edits.editability != Editability::Describing(table.clone()) {
                 continue;
@@ -1941,6 +1957,44 @@ impl QueryConsole {
         self.value_panel.reading_as(read);
     }
 
+    /// Sets the cell at `at` to the bytes a file held, written as the engine writes bytes, as a
+    /// change the grid's Submit writes with its others (**Load from file…**, W19d). The status
+    /// line says how it went.
+    pub fn load_value(&mut self, at: CellAt, bytes: Result<Vec<u8>, String>) {
+        let loaded = bytes.and_then(|bytes| self.set_cell_bytes(at, &bytes));
+        self.written_status = Some(loaded.map_err(|error| format!("Load from file: {error}.")));
+    }
+
+    fn set_cell_bytes(&mut self, at: CellAt, bytes: &[u8]) -> Result<String, String> {
+        let spelling = self
+            .dialect()
+            .and_then(Dialect::binary_spelling)
+            .ok_or_else(|| "This data source's bytes can't be written from a file".to_owned())?;
+        let gone = || "The result the cell was in is gone".to_owned();
+        let run = self.current_run_mut(at.run).ok_or_else(gone)?;
+        let statement = run.statements.get_mut(at.statement).ok_or_else(gone)?;
+        if !statement
+            .edits
+            .target()
+            .is_some_and(|target| target.is_editable(at.cell.column))
+        {
+            return Err("The cell can't be edited".to_owned());
+        }
+        let row = *statement.grid.order().get(at.cell.row).ok_or_else(gone)?;
+        statement.edits.pending.set(
+            &statement.rows,
+            edit::RowRef::Loaded(row),
+            at.cell.column,
+            Some(spelling.write(bytes)),
+        );
+        let column = statement
+            .columns
+            .get(at.cell.column)
+            .map_or("the cell", |column| column.name.as_str());
+        let size = dbrover_core::ByteCount(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        Ok(format!("Loaded {size} into {column}; Submit writes it"))
+    }
+
     /// The value panel's bytes are being saved to `path`, whose outcome the status line shows.
     pub fn saving_value_to(&mut self, path: &Path) {
         self.value_save = Some(path.to_owned());
@@ -2126,6 +2180,7 @@ impl QueryConsole {
                         key_bar: results::KeyBar::default(),
                         describing: None,
                         links: keys::KeyLinks::default(),
+                        keyed: None,
                         wrapped: statement.in_database.is_some(),
                         documents: None,
                         plan: statement.plan.map(plan::PlanView::new),
