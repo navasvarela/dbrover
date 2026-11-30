@@ -192,6 +192,7 @@ async fn serves_a_project_over_stdio_with_no_window() {
             "describe_table",
             "explain",
             "explain_report",
+            "generate_ddl",
             "get_definition",
             "list_data_sources",
             "list_objects",

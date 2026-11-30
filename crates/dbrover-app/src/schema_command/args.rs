@@ -7,7 +7,8 @@ use crate::version::parse_config_dir;
 
 pub const USAGE: &str = "\
 Usage: dbrover schema snapshot <data source> <schema> [-o <file>] [--config-dir <folder>]
-       dbrover schema compare <left> <right> [--script] [--config-dir <folder>]
+       dbrover schema compare <left> <right> [--script] [--ignore-ruled-columns]
+                              [--config-dir <folder>]
 
 snapshot writes a schema's tables, indexes and views as a TOML file that is the same, byte for
 byte, each time it is taken of an unchanged schema, to commit to Git and compare with later.
@@ -27,6 +28,8 @@ the right, to read and run by hand: it runs nothing.
   <left>, <right>             <data source>:<schema>, split at the last colon, or a snapshot
                               file: a side ending in .toml, or naming a file that exists.
       --script                Prints the script rather than the differences.
+      --ignore-ruled-columns  Leaves out of both sides the columns the left data source's DDL
+                              rules leave out by name, and the keys and indexes that name them.
 
 Exit codes:
   0  snapshot: written; compare: the schemas are the same
@@ -61,6 +64,8 @@ pub struct CompareArgs {
     pub right: SideArg,
     /// Print the script rather than the differences.
     pub script: bool,
+    /// Leave out of both sides the columns the left data source's DDL rules leave out (W20h).
+    pub ignore_ruled_columns: bool,
     pub config_dir: Option<PathBuf>,
 }
 
@@ -161,6 +166,7 @@ impl CompareArgs {
         let mut args = args.peekable();
         let mut sides = Vec::new();
         let mut script = false;
+        let mut ignore_ruled_columns = false;
         let mut config_dir = None;
         while let Some(arg) = args.next() {
             if let Some(folder) = parse_config_dir(&arg, &mut args) {
@@ -170,6 +176,7 @@ impl CompareArgs {
             match arg.as_str() {
                 "--help" | "-h" => return Ok(None),
                 "--script" => script = true,
+                "--ignore-ruled-columns" => ignore_ruled_columns = true,
                 option if option.starts_with('-') && option.len() > 1 => {
                     return Err(format!("unknown argument {option:?}"));
                 }
@@ -183,6 +190,7 @@ impl CompareArgs {
             left: SideArg::parse(left)?,
             right: SideArg::parse(right)?,
             script,
+            ignore_ruled_columns,
             config_dir,
         }))
     }
@@ -236,9 +244,23 @@ mod tests {
                 },
                 right: SideArg::Snapshot(PathBuf::from("public.schema.toml")),
                 script: true,
+                ignore_ruled_columns: false,
                 config_dir: None,
             })
         );
+    }
+
+    #[test]
+    fn reads_ignore_ruled_columns() {
+        let Request::Compare(args) = parse(&[
+            "compare",
+            "shop:public",
+            "dev:public",
+            "--ignore-ruled-columns",
+        ]) else {
+            panic!("expected a compare request");
+        };
+        assert!(args.ignore_ruled_columns);
     }
 
     #[test]

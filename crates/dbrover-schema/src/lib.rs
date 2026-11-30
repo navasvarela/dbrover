@@ -5,6 +5,7 @@
 mod compare;
 mod definition;
 mod model;
+mod ruled_out;
 mod script;
 mod snapshot;
 mod summary;

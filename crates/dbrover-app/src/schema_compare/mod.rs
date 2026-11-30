@@ -14,7 +14,7 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use dbrover_core::DataSourceId;
+use dbrover_core::{DataSourceId, DdlRules};
 use dbrover_engine::Event;
 use dbrover_schema::{
     CompareError, Comparison, ObjectKind, Schema, Script, Sides, compare, script,
@@ -39,6 +39,9 @@ pub struct Candidate {
     pub id: DataSourceId,
     pub name: String,
     pub dialect: Dialect,
+    /// The columns the data source's DDL leaves out (W20), which a comparison with it on the
+    /// left may ignore.
+    pub rules: DdlRules,
 }
 
 /// A live schema to read.
@@ -171,6 +174,9 @@ struct CompareTab {
     selected: Option<(ObjectKind, String)>,
     /// The kinds the differences list hides.
     hidden: BTreeSet<ObjectKind>,
+    /// Whether to take the columns the left data source's DDL rules leave out out of both
+    /// sides (W20h); `None` until the user ticks or unticks it, which means yes.
+    ignore_ruled: Option<bool>,
 }
 
 #[derive(Default)]
@@ -343,13 +349,42 @@ impl CompareTab {
             left: describe(left, candidates),
             right: describe(right, candidates),
         };
-        self.outcome = Some(match compare(left_schema, right_schema) {
+        let (left_schema, right_schema) = match self.left_rules(candidates) {
+            Some(rules) if self.ignore_ruled.unwrap_or(true) => (
+                left_schema.without_ruled_out_columns(rules),
+                right_schema.without_ruled_out_columns(rules),
+            ),
+            _ => (left_schema.clone(), right_schema.clone()),
+        };
+        self.outcome = Some(match compare(&left_schema, &right_schema) {
             Ok(comparison) => Outcome::Compared {
-                script: script(left_schema, right_schema, &sides).ok().flatten(),
+                script: script(&left_schema, &right_schema, &sides).ok().flatten(),
                 comparison,
             },
             Err(error) => Outcome::Refused(error),
         });
+    }
+
+    /// The left data source's DDL rules, where it is live and has some.
+    fn left_rules<'a>(&self, candidates: &'a [Candidate]) -> Option<&'a DdlRules> {
+        let Source::Live {
+            data_source: Some(id),
+            ..
+        } = &self.sides[0].source
+        else {
+            return None;
+        };
+        candidates
+            .iter()
+            .find(|candidate| candidate.id == *id)
+            .map(|candidate| &candidate.rules)
+            .filter(|rules| !rules.is_empty())
+    }
+
+    /// Ticks or unticks **Ignore the columns the left side's rules leave out**, comparing again.
+    fn set_ignore_ruled(&mut self, ignore: bool) {
+        self.ignore_ruled = Some(ignore);
+        self.outcome = None;
     }
 }
 

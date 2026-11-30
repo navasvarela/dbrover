@@ -5,7 +5,8 @@
 //! allows changes, and reads; DuckDB itself refuses a write hidden in a function, which
 //! DbRover's check reads as a `SELECT`; `execute` is refused; the server holds the file only
 //! while a call runs, so another program can write it between calls, and a call fails while
-//! one does; and a database in memory, which DuckDB can't open read-only, isn't served.
+//! one does; and a database in memory, which DuckDB can't open read-only, isn't served. And
+//! `generate_ddl` (W20h) writes a table without the columns the data source's rules leave out.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -14,11 +15,13 @@ mod support;
 use std::collections::HashMap;
 use std::path::Path;
 
-use dbrover_core::{Connection, ConnectionConfig, DuckDbConfig, DuckDbDatabase, ProjectId};
+use dbrover_core::{
+    Connection, ConnectionConfig, DdlRules, DuckDbConfig, DuckDbDatabase, ProjectId,
+};
 use dbrover_driver_duckdb::DuckDbConnection;
 use dbrover_store::{McpOverrides, Project, ProjectSlug, Projects};
-use serde_json::json;
-use support::{SLUG, Server, data_source, failure, ok};
+use serde_json::{Value, json};
+use support::{Client, SLUG, Server, data_source, failure, ok};
 
 fn main() {
     support::run("duckdb", reads_a_duckdb_file_read_only);
@@ -31,6 +34,36 @@ async fn open_for_writing(path: &Path) -> DuckDbConnection {
         read_only: false,
     });
     dbrover_driver_duckdb::connect(&config).await.unwrap()
+}
+
+/// Follows `list_objects` down to the `items` table, through whatever levels the file's
+/// catalog has, as an assistant would.
+async fn find_items(client: &Client) -> Value {
+    let mut path = json!([]);
+    for _ in 0..4 {
+        let listed = ok(
+            client,
+            "list_objects",
+            json!({ "data_source": "lake", "path": path }),
+        )
+        .await;
+        let objects = listed["objects"].as_array().unwrap();
+        if let Some(table) = objects
+            .iter()
+            .find(|object| object["kind"] == "table" && object["name"] == "items")
+        {
+            return table["path"].clone();
+        }
+        let next = objects.iter().find(|object| match object["kind"].as_str() {
+            Some("database") => true,
+            Some("schema") => object["name"] == "main",
+            Some("folder") => object["name"] == "tables",
+            _ => false,
+        });
+        path =
+            next.unwrap_or_else(|| panic!("no way down from {path} in {listed}"))["path"].clone();
+    }
+    panic!("items not found");
 }
 
 async fn run(connection: &mut DuckDbConnection, sql: &str) {
@@ -50,13 +83,15 @@ async fn reads_a_duckdb_file_read_only() {
         "CREATE TABLE orders (id integer)",
         "INSERT INTO orders VALUES (1), (2)",
         "CREATE SEQUENCE orders_id",
+        "CREATE TABLE items (id integer PRIMARY KEY, _batch varchar, price double)",
+        "CREATE INDEX items_batch ON items (_batch)",
     ] {
         run(&mut writer, sql).await;
     }
     Box::new(writer).close().await.unwrap();
 
     let project_id = ProjectId::generate();
-    let lake = data_source(
+    let mut lake = data_source(
         "lake",
         project_id,
         ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::File {
@@ -64,6 +99,10 @@ async fn reads_a_duckdb_file_read_only() {
             read_only: false,
         })),
     );
+    lake.ddl = Box::new(DdlRules {
+        leave_out: vec!["_*".to_owned()],
+        ..DdlRules::default()
+    });
     let scratch = data_source(
         "scratch",
         project_id,
@@ -100,6 +139,35 @@ async fn reads_a_duckdb_file_read_only() {
         .map(|data_source| data_source["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["lake"], "{listed}");
+
+    let items = find_items(client).await;
+    let generated = ok(
+        client,
+        "generate_ddl",
+        json!({ "data_source": "lake", "path": items }),
+    )
+    .await;
+    let ddl = generated["ddl"].as_str().unwrap();
+    assert!(ddl.starts_with("CREATE TABLE main.items("), "{generated}");
+    assert!(
+        ddl.contains("price DOUBLE") && !ddl.contains("_batch"),
+        "{generated}"
+    );
+    assert_eq!(
+        generated["left_out"],
+        json!([
+            "items._batch (rule: name _*)",
+            "items: index items_batch, which names _batch"
+        ]),
+        "{generated}"
+    );
+    let unknown = failure(
+        client,
+        "generate_ddl",
+        json!({ "data_source": "lake", "path": items, "parts": ["grants"] }),
+    )
+    .await;
+    assert_eq!(unknown["kind"], "invalid_arguments", "{unknown}");
 
     let count = json!({ "data_source": "lake", "sql": "SELECT count(*) FROM orders" });
     let read = ok(client, "query", count.clone()).await;

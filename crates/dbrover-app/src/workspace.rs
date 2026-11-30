@@ -908,6 +908,7 @@ fn compare_candidates(data_sources: &DataSources) -> Vec<Candidate> {
                 id: entry.data_source.id,
                 name: entry.data_source.name.clone(),
                 dialect,
+                rules: (*entry.data_source.ddl).clone(),
             })
         })
         .collect()

@@ -9,7 +9,7 @@ mod cost;
 mod ddl;
 mod edits;
 mod export;
-mod generate;
+pub(crate) mod generate;
 mod guard;
 mod import;
 mod loss;

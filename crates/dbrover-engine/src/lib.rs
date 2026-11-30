@@ -100,6 +100,7 @@ pub use report_worker::{RunStopper, RunWatch, WorkerRun};
 pub use restores::{DumpFileFound, RestoreDone, RestoreRun};
 pub use saved_dump_runs::{HeadlessDump, run_saved_dump};
 pub use schema_snapshot::{read_schema, read_snapshot_file};
+pub use session::generate::read_ddl_scope;
 pub use sql_files::WatchedFile;
 pub use stop_signals::StopSignals;
 pub use tiles::{HttpTiles, TileSource};

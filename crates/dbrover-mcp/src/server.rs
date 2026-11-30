@@ -13,6 +13,7 @@ use dbrover_engine::read_only::{self as guard, Refusal};
 use dbrover_export::{ExportColumn, ExportFormat, ExportSpec, RowSource, render};
 use dbrover_language::{NamedSchemas, QueryLanguage, StatementKind};
 use dbrover_sql::Dialect;
+use dbrover_sql::generate::{self, GenerateOptions};
 use dbrover_store::{HistoryFile, HistoryOutcome, SchemaScope};
 use jiff::Timestamp;
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -93,6 +94,19 @@ struct DescribeTableArgs {
     /// The table's schema (on MySQL and MariaDB, its database). Leave it out for the
     /// connection's default schema.
     schema: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct GenerateDdlArgs {
+    /// The data source's name, as list_data_sources gives it (or its id).
+    data_source: String,
+    /// The `path` of a table, a schema, or a schema's tables folder, from list_objects.
+    path: Vec<PathStep>,
+    /// Which parts to write besides the columns: any of constraints, indexes, comments,
+    /// partitioning, storage, sequences. Leave it out for constraints, indexes, comments and
+    /// sequences.
+    parts: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -348,6 +362,15 @@ impl DbRoverMcp {
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn get_definition(&self, Parameters(args): Parameters<DefinitionArgs>) -> ToolResult {
         reply(self.definition_json(args).await)
+    }
+
+    /// The DDL that creates a table, or a schema's tables and views, leaving out the columns
+    /// the data source's DDL rules leave out (its users' own conventions, such as loader or
+    /// tenant columns, and kinds such as hidden or system columns) and whatever names them,
+    /// which `left_out` lists. Reads the catalog only.
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    async fn generate_ddl(&self, Parameters(args): Parameters<GenerateDdlArgs>) -> ToolResult {
+        reply(self.generate_ddl_json(args).await)
     }
 
     /// Runs one statement that only reads, such as a SELECT, in a read-only transaction that
@@ -668,6 +691,40 @@ impl DbRoverMcp {
                 "there is no such table (views have no description; try get_definition)",
             )
         })
+    }
+
+    async fn generate_ddl_json(&self, args: GenerateDdlArgs) -> Result<Value, ToolError> {
+        let tool = "generate_ddl";
+        let data_source = self.data_source(tool, &args.data_source)?;
+        self.inner.audit.call(tool, Some(&data_source.name), None);
+        let path =
+            catalog::path(&args.path).map_err(|error| ToolError::invalid(error.to_string()))?;
+        self.check_path(tool, data_source, &path)?;
+        let Some(dialect) = QueryLanguage::from(data_source.config.driver()).dialect() else {
+            return Err(self.refuse(tool, data_source, "this data source has no SQL DDL".into()));
+        };
+        let options = ddl_options(args.parts.as_deref()).map_err(ToolError::invalid)?;
+        let scope = self
+            .on_connection(tool, data_source, move |connection| {
+                Box::pin(async move {
+                    dbrover_engine::read_ddl_scope(connection, dialect, &path)
+                        .await
+                        .map_err(|error| DriverError::Connection(error.into()))
+                })
+            })
+            .await?;
+        let generated = generate::generate(
+            &generate::Generation {
+                tables: &scope.tables,
+                views: &scope.views,
+                rules: &data_source.ddl,
+                choices: &std::collections::BTreeMap::new(),
+                options,
+            },
+            dialect,
+        );
+        let left_out: Vec<String> = generated.left_out.iter().map(ToString::to_string).collect();
+        Ok(json!({ "ddl": generated.text, "left_out": left_out }))
     }
 
     async fn definition_json(&self, args: DefinitionArgs) -> Result<Value, ToolError> {
@@ -1046,4 +1103,29 @@ impl ServerHandler for DbRoverMcp {
             self.inner.audit.set_client(&info.client_info.name);
         }
     }
+}
+
+/// The tab's options with the parts `parts` names, or the tab's own when it names none.
+fn ddl_options(parts: Option<&[String]>) -> Result<GenerateOptions, String> {
+    let mut options = GenerateOptions::TAB;
+    let Some(parts) = parts else {
+        return Ok(options);
+    };
+    let chosen = &mut options.parts;
+    chosen.constraints = false;
+    chosen.indexes = false;
+    chosen.comments = false;
+    chosen.sequences = false;
+    for part in parts {
+        match part.as_str() {
+            "constraints" => chosen.constraints = true,
+            "indexes" => chosen.indexes = true,
+            "comments" => chosen.comments = true,
+            "partitioning" => chosen.partitioning = true,
+            "storage" => chosen.storage = true,
+            "sequences" => chosen.sequences = true,
+            other => return Err(format!("unknown part {other:?}")),
+        }
+    }
+    Ok(options)
 }

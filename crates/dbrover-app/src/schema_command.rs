@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use dbrover_core::{DataSource, describe_error};
+use dbrover_core::{DataSource, DdlRules, describe_error};
 use dbrover_engine::{
     PasswordCommands, ProcessRunner, SourceAccess, Tunnels, read_schema, read_snapshot_file,
 };
@@ -71,6 +71,22 @@ fn compare_sides(args: &CompareArgs) -> Result<i32, String> {
         let right = read_side(&args.right, settings.as_ref()).await?;
         Ok::<_, String>((left, right))
     })?;
+    let (left, right) = match (args.ignore_ruled_columns, &args.left, settings.as_ref()) {
+        (true, SideArg::Live { data_source, .. }, Some(settings)) => {
+            let rules = settings.rules(data_source)?;
+            (
+                left.without_ruled_out_columns(&rules),
+                right.without_ruled_out_columns(&rules),
+            )
+        }
+        (true, _, _) => {
+            return Err(
+                "--ignore-ruled-columns needs a data source on the left, whose rules it uses"
+                    .to_owned(),
+            );
+        }
+        (false, _, _) => (left, right),
+    };
     let comparison = compare(&left, &right).map_err(|error| error.to_string())?;
     if args.script {
         let sides = Sides {
@@ -135,6 +151,15 @@ impl Settings {
             paths,
             data_sources,
         })
+    }
+
+    /// The DDL rules of the data source called `name`.
+    fn rules(&self, name: &str) -> Result<DdlRules, String> {
+        self.data_sources
+            .iter()
+            .find(|data_source| data_source.name == name)
+            .map(|data_source| (*data_source.ddl).clone())
+            .ok_or_else(|| format!("There is no data source named \u{201c}{name}\u{201d}."))
     }
 
     /// Connects to the data source called `name` as the app would, and reads `schema`.

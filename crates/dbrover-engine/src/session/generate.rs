@@ -40,7 +40,21 @@ async fn scope(
     connection: &mut dyn Connection,
     path: &CatalogPath,
 ) -> Result<Scope, String> {
-    let dialect = sql_dialect(context)?;
+    read_ddl_scope(connection, sql_dialect(context)?, path).await
+}
+
+/// The table, schema or schema's tables folder at `path` as generated DDL's models, read on
+/// `connection`: for the Generate DDL tab, and for MCP's `generate_ddl`.
+///
+/// # Errors
+///
+/// Why the scope couldn't be read: a path that is neither a table nor a schema, or a catalog
+/// query that failed, described.
+pub async fn read_ddl_scope(
+    connection: &mut dyn Connection,
+    dialect: Dialect,
+    path: &CatalogPath,
+) -> Result<Scope, String> {
     let kind = path.last().map(|segment| segment.kind);
     if kind == Some(NodeKind::Table) {
         let (model, _, _) = read_table(connection, path, dialect).await?;

@@ -20,6 +20,7 @@ fn candidate(name: &str) -> Candidate {
         id: DataSourceId::generate(),
         name: name.to_owned(),
         dialect: Dialect::Postgres,
+        rules: Default::default(),
     }
 }
 
@@ -353,4 +354,26 @@ fn saves_a_snapshot_of_a_live_side() {
             schema: "staging".to_owned(),
         }))
     );
+}
+
+#[test]
+fn ignores_the_columns_the_left_sides_rules_leave_out_until_unticked() {
+    let mut dev = candidate("shop-dev");
+    dev.rules = DdlRules {
+        leave_out: vec!["note".to_owned()],
+        ..DdlRules::default()
+    };
+    let mut harness = harness(vec![dev, candidate("shop")]);
+    pick_right(&mut harness, "shop", "public");
+    harness.get_by_label("Compare").click();
+    harness.run_steps(2);
+    answer(&mut harness, Ok(staging()), public());
+
+    // `note` is only on the right, and the left's rules leave it out: only the index differs.
+    harness.get_by_label("1 difference");
+    harness
+        .get_by_label("Ignore the columns the left side's rules leave out")
+        .click();
+    harness.run();
+    harness.get_by_label("2 differences");
 }
