@@ -99,7 +99,7 @@ its row, on PostgreSQL, SQLite, DuckDB, MySQL, MariaDB, SQL Server and ClickHous
 schema or table at a time, after asking, on Trino, Athena, BigQuery, Snowflake and Databricks;
 time and row limits per table set in Settings, each search recorded in History, and an MCP
 `search_data` tool behind `read`; and Server activity on SQL Server showing a transaction that
-has just begun as zero seconds old rather than unknown) and v0.41.0
+has just begun as zero seconds old rather than unknown), v0.41.0
 (Dump and restore: a database, schema or table written to a file by the engine's own
 `pg_dump`, `mysqldump` or `mariadb-dump`, found on the machine and chosen to fit the server,
 and read back by `pg_restore`, `psql`, `mysql` or `mariadb`, into a new database by default and
@@ -108,7 +108,16 @@ a command line; saved dumps run on a schedule while DbRover is open, or by `dbro
 from the system's scheduler; each run recorded in History; and users and roles beyond
 PostgreSQL: MySQL's and MariaDB's accounts and roles, and SQL Server's logins, server roles,
 database users and database roles, listed in the explorer and created, changed, renamed and
-dropped through dialogs, passwords hashed on this computer where the engine allows it).
+dropped through dialogs, passwords hashed on this computer where the engine allows it) and
+v0.42.0 (Amazon Redshift signed in with AWS IAM, as the IAM identity or a database user on a
+provisioned cluster and on Serverless, its tables described as Redshift describes them, its
+materialized views, functions and procedures in the explorer, **Stop statements after** kept as
+`statement_timeout`, and the Redshift Data API for a cluster with no network route; images,
+bytes and shapes in the value panel: images drawn, any binary value in a hex view to copy or
+save, a cell set from a file, and the spatial values of PostgreSQL with PostGIS, MySQL,
+MariaDB, SQLite, DuckDB, SQL Server and ClickHouse drawn on plain axes, a column on one map, and
+over a tile server's map when chosen; and a Cookbook in the manual, worked examples on a sample
+shop loaded by `just shop`).
 R3's update notice is built, ahead of R2 (see [R3](#r3--updates)).
 Decisions settled on 2026-10-23 (see [Decisions](#decisions)).
 
