@@ -198,6 +198,7 @@ fn describes_a_schema_of_150_tables_a_batch_at_a_time_on_postgres() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: server.config.server.clone(),
             stop_after: None,

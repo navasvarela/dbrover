@@ -40,6 +40,7 @@ fn sqlite_source(path: &Path, safety: SafetyLevel) -> DataSource {
         safety,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Sqlite(SqliteConfig {
             path: path.to_owned(),
             read_only: false,
@@ -328,6 +329,7 @@ fn postgres_source(server: &ParsedUrl) -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: server.config.server.clone(),
             stop_after: None,

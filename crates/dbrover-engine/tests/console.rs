@@ -389,6 +389,7 @@ fn committing_a_failed_postgres_transaction_rolls_it_back() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(server.config),
     };
     let id = data_source.id;
@@ -594,6 +595,7 @@ fn applies_and_rolls_back_edits_on_postgres() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(server.config),
     };
     let id = data_source.id;
@@ -651,6 +653,7 @@ fn applies_and_rolls_back_edits_on_mysql() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Mysql(config),
         };
         let id = data_source.id;
@@ -714,6 +717,7 @@ fn applies_and_rolls_back_edits_on_sqlserver() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::SqlServer(config),
     };
     let id = data_source.id;
@@ -788,6 +792,7 @@ fn explains_on_sqlserver_with_showplan_and_switches_it_off() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::SqlServer(config),
     };
     let id = data_source.id;
@@ -851,6 +856,7 @@ fn reports_a_running_clickhouse_statements_progress() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::ClickHouse(config),
     };
     let id = data_source.id;
@@ -915,6 +921,7 @@ fn keeps_a_clickhouse_session_across_runs() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::ClickHouse(config),
     };
     let id = data_source.id;
@@ -975,6 +982,7 @@ fn runs_redis_commands_and_shows_their_replies() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Redis(config),
         };
         let id = data_source.id;
@@ -1041,6 +1049,7 @@ fn applies_redis_edits_one_command_at_a_time() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Redis(config),
         };
         let id = data_source.id;
@@ -1118,6 +1127,7 @@ fn runs_mongodb_commands_and_shows_documents() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Mongo(config),
     };
     let id = data_source.id;
@@ -1186,6 +1196,7 @@ fn runs_a_mongodb_find_straight_to_a_file() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Mongo(config),
     };
     let id = data_source.id;
@@ -1240,6 +1251,7 @@ fn runs_search_requests_and_shows_hits_as_documents() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Elasticsearch(config),
         };
         let id = data_source.id;
@@ -1316,6 +1328,7 @@ fn runs_partiql_and_shows_items_as_documents() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DynamoDb(config),
     };
     let id = data_source.id;
@@ -1390,6 +1403,7 @@ fn holds_a_scan_back_until_allowed_on_a_guarded_dynamodb_data_source() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DynamoDb(config.clone()),
     };
     let id = guarded.id;
@@ -1491,6 +1505,7 @@ fn holds_a_scan_back_until_allowed_on_a_guarded_dynamodb_data_source() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DynamoDb(dbrover_core::DynamoDbConfig {
             cost_guard: dbrover_core::CostGuard::OFF,
             ..config
@@ -1546,6 +1561,7 @@ fn runs_a_search_straight_to_a_file() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Elasticsearch(config),
         };
         let id = data_source.id;
@@ -1612,6 +1628,7 @@ fn applies_edits_on_duckdb_and_refuses_them_inside_a_transaction() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::InMemory)),
     };
     let id = data_source.id;
@@ -1756,6 +1773,7 @@ fn never_validates_inside_a_postgres_transaction() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(server.config),
     };
     let id = data_source.id;
@@ -1798,6 +1816,7 @@ fn runs_cql_and_shows_a_map_as_json() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Cassandra(config),
         };
         let id = data_source.id;
@@ -1872,6 +1891,7 @@ fn applies_cql_edits_one_at_a_time() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Cassandra(config),
         };
         let id = data_source.id;
@@ -2065,6 +2085,7 @@ fn reads_a_long_binary_value_by_its_rows_key_on_each_server() {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config,
         };
         let id = data_source.id;
@@ -2252,6 +2273,7 @@ fn first_cell(config: ConnectionConfig, password: dbrover_core::Password, sql: &
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config,
     };
     let id = data_source.id;

@@ -40,6 +40,7 @@ fn data_source(name: &str, config: ConnectionConfig) -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config,
     }
 }

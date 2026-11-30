@@ -256,6 +256,15 @@ pub fn pick_schema_snapshot_path(schema: &str) -> Option<PathBuf> {
         .save_file()
 }
 
+/// Shows the save dialog for generated DDL (W20), suggesting the tab's file name.
+pub fn pick_ddl_path(file_name: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Save the DDL")
+        .add_filter("SQL", &["sql"])
+        .set_file_name(file_name)
+        .save_file()
+}
+
 /// Shows the save dialog for a dump (W17), starting from the file the Dump dialog suggests.
 /// Nothing is written here; the engine refuses a file that exists, even if the dialog asked
 /// "Replace?".

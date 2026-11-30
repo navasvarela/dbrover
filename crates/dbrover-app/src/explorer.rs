@@ -100,6 +100,10 @@ pub enum ExplorerAction {
     Helper(DataSourceId, Helper),
     /// Copies the statement that creates the table or view at the path.
     CopyDdl(DataSourceId, CatalogPath),
+    /// Generate DDL…: the table's, schema's or tables folder's DDL in a tab, with options (W20).
+    GenerateDdl(DataSourceId, CatalogPath),
+    /// DDL rules…: the columns the data source's generated DDL leaves out (W20).
+    DdlRules(DataSourceId),
     /// Asks for a CSV file, then opens the dialog that imports it into the table at the path.
     ImportCsv(DataSourceId, CatalogPath),
     /// Export data…: every row of a table or view, to a file.
@@ -1017,6 +1021,13 @@ fn data_source_menu(
     if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Edit…").clicked() {
         actions.push(ExplorerAction::Edit(id));
     }
+    if helper_capabilities(entry).is_some()
+        && widgets::menu_item(ui, icons::COLUMNS, "DDL rules\u{2026}")
+            .on_hover_text("The columns Generate DDL and Copy DDL leave out")
+            .clicked()
+    {
+        actions.push(ExplorerAction::DdlRules(id));
+    }
     move_to_project_menu(ui, entry, tree.projects, actions);
     if widgets::menu_item(ui, icons::TRASH, "Delete…").clicked() {
         actions.push(ExplorerAction::Delete(id));
@@ -1718,6 +1729,15 @@ fn helpers_menu(
     if copies_ddl && widgets::menu_item(ui, icons::COPY, "Copy DDL").clicked() {
         actions.push(ExplorerAction::CopyDdl(tree.id, path.clone()));
     }
+    let generates_ddl = match node.kind() {
+        Some(NodeKind::Table) => copies_ddl,
+        // The engines with object helpers are those whose tables have Copy DDL.
+        Some(NodeKind::Schema | NodeKind::Folder(FolderKind::Tables)) => true,
+        _ => false,
+    };
+    if generates_ddl && widgets::menu_item(ui, icons::FILE_SQL, "Generate DDL\u{2026}").clicked() {
+        actions.push(ExplorerAction::GenerateDdl(tree.id, path.clone()));
+    }
     if new.is_empty() && object.is_empty() {
         return;
     }
@@ -2194,6 +2214,7 @@ mod tests {
                 safety: SafetyLevel::Normal,
                 project,
                 mcp_login: None,
+                ddl: Default::default(),
                 config: ConnectionConfig::Sqlite(SqliteConfig {
                     path: format!("{name}.db").into(),
                     read_only: false,

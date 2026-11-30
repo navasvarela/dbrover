@@ -41,6 +41,7 @@ impl Console {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config,
         };
         let id = data_source.id;

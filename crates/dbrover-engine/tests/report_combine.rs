@@ -61,6 +61,7 @@ async fn prices(folder: &Path) -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::File {
             path,
             read_only: true,
@@ -259,6 +260,7 @@ async fn values_postgres_transactions_at_duckdb_prices() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(server.config.clone()),
     };
     let secrets = Arc::new(MemorySecrets::default());

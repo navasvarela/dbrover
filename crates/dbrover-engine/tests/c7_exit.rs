@@ -43,6 +43,7 @@ fn data_source(config: PostgresConfig) -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(config),
     }
 }

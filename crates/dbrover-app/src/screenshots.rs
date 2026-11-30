@@ -1358,6 +1358,7 @@ impl Fixture {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Sqlite(SqliteConfig {
                 path: shop,
                 read_only: false,
@@ -1476,6 +1477,7 @@ fn server_data_source(name: &str, config: ConnectionConfig) -> DataSource {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config,
     }
 }
@@ -1514,6 +1516,7 @@ fn postgres_data_source(url: &str) -> (DataSource, Password) {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: ServerConfig {
                 host: host.to_owned(),
@@ -1957,6 +1960,7 @@ fn import_preview(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture)
         safety: dbrover_core::SafetyLevel::Normal,
         project: Some(reporting.id),
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: ServerConfig {
                 host: "${ANALYTICS_HOST}".to_owned(),
@@ -1978,6 +1982,7 @@ fn import_preview(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture)
         safety: dbrover_core::SafetyLevel::Normal,
         project: Some(reporting.id),
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Sqlite(SqliteConfig {
             path: fixture.dir.path().join("archive/2025.db"),
             read_only: true,

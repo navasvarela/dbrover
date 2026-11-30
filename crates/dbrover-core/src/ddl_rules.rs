@@ -70,8 +70,14 @@ impl std::fmt::Display for RuleMatch {
 }
 
 impl DdlRules {
+    /// Whether no rule leaves anything out: a `keep` list alone keeps nothing that wasn't kept.
     pub fn is_empty(&self) -> bool {
         self.leave_out.is_empty() && self.leave_out_kinds.is_empty()
+    }
+
+    /// Whether there is nothing to write, `keep` included, for `skip_serializing_if`.
+    pub fn is_empty_rules(&self) -> bool {
+        self.is_empty() && self.keep.is_empty()
     }
 
     /// The rule that leaves `table.column` out, if one does and no `keep` pattern saves it.

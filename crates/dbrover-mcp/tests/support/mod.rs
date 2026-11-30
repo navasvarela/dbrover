@@ -296,6 +296,7 @@ pub fn data_source(name: &str, project: ProjectId, config: ConnectionConfig) -> 
         safety: dbrover_core::SafetyLevel::Normal,
         project: Some(project),
         mcp_login: None,
+        ddl: Default::default(),
         config,
     }
 }

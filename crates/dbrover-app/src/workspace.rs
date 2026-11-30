@@ -32,6 +32,7 @@ use crate::diagram::{DiagramAction, Diagrams};
 use crate::explorer::{self, ExplorerAction, ExplorerOptions};
 use crate::folder_switch::FolderInUse;
 use crate::fonts;
+use crate::generate_tab::{GenerateAction, GenerateId, GenerateTabs, GenerateView};
 use crate::history_tab::{HistoryAction, HistoryTabs};
 use crate::icons::{self, Icon, Role};
 use crate::keymap::Keymap;
@@ -92,6 +93,9 @@ pub enum Tab {
     /// A data source's Search data (W16). Not restored, as an activity tab isn't; see
     /// [`forget_transient_tabs`].
     DataSearch(DataSourceId),
+    /// Generate DDL… on a table or schema (W20). Not restored, as a definition tab isn't; see
+    /// [`forget_transient_tabs`].
+    GenerateDdl(GenerateId),
 }
 
 /// The consoles whose tabs the layout holds, so they can be reopened at start-up.
@@ -203,6 +207,20 @@ pub fn open_definition_tab(layout: &mut DockState<Tab>, id: DefinitionId) {
     }
 }
 
+/// Brings a Generate DDL tab to the front, opening it next to the consoles if it isn't open.
+pub fn open_generate_tab(layout: &mut DockState<Tab>, id: GenerateId) {
+    let tab = Tab::GenerateDdl(id);
+    if !focus_tab(layout, &tab) {
+        open_in_main_area(layout, tab);
+    }
+}
+
+pub fn close_generate_tab(layout: &mut DockState<Tab>, id: GenerateId) {
+    if let Some(path) = layout.find_tab(&Tab::GenerateDdl(id)) {
+        layout.remove_tab(path);
+    }
+}
+
 pub fn close_definition_tab(layout: &mut DockState<Tab>, id: DefinitionId) {
     if let Some(path) = layout.find_tab(&Tab::Definition(id)) {
         layout.remove_tab(path);
@@ -217,7 +235,11 @@ pub fn forget_transient_tabs(layout: &mut DockState<Tab>) {
         .filter(|(_, tab)| {
             matches!(
                 tab,
-                Tab::Definition(_) | Tab::SchemaCompare(_) | Tab::Activity(_) | Tab::DataSearch(_)
+                Tab::Definition(_)
+                    | Tab::SchemaCompare(_)
+                    | Tab::Activity(_)
+                    | Tab::DataSearch(_)
+                    | Tab::GenerateDdl(_)
             )
         })
         .map(|(_, tab)| tab.clone())
@@ -316,6 +338,7 @@ fn open_in_main_area(layout: &mut DockState<Tab>, tab: Tab) {
                 | Tab::SchemaCompare(_)
                 | Tab::Activity(_)
                 | Tab::DataSearch(_)
+                | Tab::GenerateDdl(_)
         )
     };
     match tree.find_tab_from(in_main_area) {
@@ -407,6 +430,9 @@ pub struct Panels<'a> {
     pub definitions: &'a mut DefinitionTabs,
     /// What the user asked of the definition tabs this frame.
     pub definition_actions: &'a mut Vec<DefinitionAction>,
+    pub generate: &'a mut GenerateTabs,
+    /// What the user asked of the Generate DDL tabs this frame.
+    pub generate_actions: &'a mut Vec<GenerateAction>,
     pub compares: &'a mut SchemaCompares,
     /// What the user asked of the compare tabs this frame.
     pub compare_actions: &'a mut Vec<CompareAction>,
@@ -534,6 +560,15 @@ impl TabViewer for Panels<'_> {
                 self.definitions.title(*id).unwrap_or("Definition"),
                 FontId::proportional(TAB_TITLE_SIZE),
             ),
+            Tab::GenerateDdl(id) => tab_title(
+                palette,
+                Icon {
+                    glyph: icons::FILE_SQL,
+                    role: Role::Primary,
+                },
+                &format!("DDL of {}", self.generate.title(*id).unwrap_or("tables")),
+                FontId::proportional(TAB_TITLE_SIZE),
+            ),
             Tab::SchemaCompare(id) => tab_title(
                 palette,
                 Icon {
@@ -648,6 +683,7 @@ impl TabViewer for Panels<'_> {
             Tab::Definition(id) => self
                 .definition_actions
                 .extend(self.definitions.show(ui, *id)),
+            Tab::GenerateDdl(id) => self.show_generate(ui, *id),
             Tab::SchemaCompare(id) => {
                 let candidates = compare_candidates(self.data_sources);
                 self.compare_actions
@@ -729,6 +765,7 @@ impl TabViewer for Panels<'_> {
                 | Tab::SchemaCompare(_)
                 | Tab::Activity(_)
                 | Tab::DataSearch(_)
+                | Tab::GenerateDdl(_)
         )
     }
 
@@ -766,6 +803,10 @@ impl TabViewer for Panels<'_> {
                 self.definitions.close(*id);
                 OnCloseResponse::Close
             }
+            Tab::GenerateDdl(id) => {
+                self.generate.close(*id);
+                OnCloseResponse::Close
+            }
             Tab::SchemaCompare(id) => {
                 self.compares.close(*id);
                 OnCloseResponse::Close
@@ -784,6 +825,27 @@ impl Panels<'_> {
             .map_or("a removed data source", |entry| {
                 entry.data_source.name.as_str()
             })
+    }
+
+    fn show_generate(&mut self, ui: &mut Ui, id: GenerateId) {
+        let Some(data_source) = self.generate.data_source(id) else {
+            return;
+        };
+        let Some(entry) = self
+            .data_sources
+            .entries()
+            .iter()
+            .find(|entry| entry.data_source.id == data_source)
+        else {
+            ui.weak("The data source was removed.");
+            return;
+        };
+        let view = GenerateView {
+            name: &entry.data_source.name,
+            rules: &entry.data_source.ddl,
+        };
+        self.generate_actions
+            .extend(self.generate.show(ui, id, &view));
     }
 
     fn show_search(&mut self, ui: &mut Ui, data_source: DataSourceId) {

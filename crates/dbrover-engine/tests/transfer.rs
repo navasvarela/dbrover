@@ -79,6 +79,7 @@ fn every_kind(shared: &Path) -> Vec<(DataSource, Password)> {
                 safety: dbrover_core::SafetyLevel::Normal,
                 project: None,
                 mcp_login: None,
+                ddl: Default::default(),
                 config,
             };
             let password = Password::new(format!("secret-of-{name}-{}", data_source.id));

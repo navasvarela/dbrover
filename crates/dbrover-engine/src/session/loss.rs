@@ -364,10 +364,11 @@ pub(super) fn refuse(context: &SessionContext, request: SessionRequest, reason: 
                 message,
             }),
         },
-        (SessionRequest::Ddl(path), _) => Event::DdlLoaded {
+        (SessionRequest::Ddl(path, _), _) => Event::DdlLoaded {
             data_source: id,
             path,
             result: Err(message),
+            left_out: None,
         },
         (SessionRequest::LoadDdlScope(path), _) => Event::DdlScopeLoaded {
             data_source: id,

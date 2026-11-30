@@ -5,11 +5,11 @@ use std::time::{Duration, SystemTime};
 
 use dbrover_core::{
     CatalogMatches, CatalogPath, CatalogSearch, ChildrenPage, ChildrenQuery, ColumnInfo,
-    CostEstimate, DataSource, DataSourceId, DriverKind, JobProgress, Password, PasswordCommand,
-    PrincipalDescription, ProjectId, ReadPace, Rejection, RelationName, ResultShape,
-    RoleDescription, Row, SearchableTable, ServerActivity, ServerInfo, SessionId, StopKind,
-    StopOutcome, TableDescription, TableName, TablesToSearch, TransactionStatus, UserManagement,
-    ValueAddress,
+    CostEstimate, DataSource, DataSourceId, DdlRules, DriverKind, JobProgress, Password,
+    PasswordCommand, PrincipalDescription, ProjectId, ReadPace, Rejection, RelationName,
+    ResultShape, RoleDescription, Row, SearchableTable, ServerActivity, ServerInfo, SessionId,
+    StopKind, StopOutcome, TableDescription, TableName, TablesToSearch, TransactionStatus,
+    UserManagement, ValueAddress,
 };
 use dbrover_export::{ExportSpec, SqlTable};
 
@@ -257,6 +257,12 @@ pub enum Command {
         path: PathBuf,
         text: String,
     },
+    /// Writes generated DDL to a `.sql` file, replacing it in one step (W20). Answered by
+    /// [`Event::DdlFileSaved`].
+    SaveDdlFile {
+        path: PathBuf,
+        text: String,
+    },
     /// Creates an empty `.sql` file, never over an existing one, for **New query here** (VC2).
     /// Answered by [`Event::SqlFileCreated`], in order with the other `.sql` file commands, so
     /// an [`Command::OpenSqlFile`] sent after it finds the file.
@@ -379,10 +385,13 @@ pub enum Command {
     /// the explorer's connection: the catalog's definition where the database keeps one, or
     /// for a table where it doesn't (PostgreSQL, SQL Server), one rebuilt from the table's
     /// description and its constraints. A role's is rebuilt from its description, without
-    /// its password. Answered by [`Event::DdlLoaded`].
+    /// its password. A table's leaves out the columns `rules` say to, and whatever names
+    /// them (W20): the data source's rules, as the app has them now. Answered by
+    /// [`Event::DdlLoaded`].
     LoadDdl {
         data_source: DataSourceId,
         path: CatalogPath,
+        rules: DdlRules,
     },
     /// Reads the table, schema or schema's tables folder at `path` as generated DDL's models
     /// (W20), on the explorer's connection: each table, and a schema's views, read once, so
@@ -873,6 +882,11 @@ pub enum Event {
         path: PathBuf,
         result: Result<Option<SystemTime>, String>,
     },
+    /// The answer to [`Command::SaveDdlFile`].
+    DdlFileSaved {
+        path: PathBuf,
+        result: Result<(), String>,
+    },
     /// The answer to [`Command::CreateSqlFile`].
     SqlFileCreated {
         path: PathBuf,
@@ -990,6 +1004,9 @@ pub enum Event {
         data_source: DataSourceId,
         path: CatalogPath,
         result: Result<String, String>,
+        /// What the rules left out, for the status bar: *without 2 columns (shop's rules) and
+        /// 1 more that names them*. `None` when they left out nothing.
+        left_out: Option<String>,
     },
     /// The answer to [`Command::LoadDdlScope`].
     DdlScopeLoaded {

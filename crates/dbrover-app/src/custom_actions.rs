@@ -277,6 +277,7 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Sqlite(SqliteConfig {
                 path: "/data/shop.db".into(),
                 read_only: false,

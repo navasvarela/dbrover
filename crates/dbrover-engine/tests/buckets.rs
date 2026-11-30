@@ -37,6 +37,7 @@ fn minio() -> Option<(DataSource, Password)> {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DuckDb(DuckDbConfig {
             database: DuckDbDatabase::InMemory,
             storage: Some(ObjectStorage::S3(S3Bucket {

@@ -354,6 +354,7 @@ pub async fn open_data_source_for_mcp(
     // data source's own key or token.
     if !config.mcp_login_has_password() {
         let as_mcp = DataSource {
+            ddl: Default::default(),
             config,
             ..data_source.clone()
         };

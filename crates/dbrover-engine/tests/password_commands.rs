@@ -32,6 +32,7 @@ fn with_command(server: ServerConfig, command: PasswordCommand) -> DataSource {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: ServerConfig {
                 password_command: Some(command),

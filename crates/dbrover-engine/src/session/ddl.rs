@@ -10,7 +10,7 @@ use dbrover_core::{
     ManagedUsers, NodeKind, PrincipalDescription, RelationName, Row, TableDescription,
     describe_error,
 };
-use dbrover_sql::generate::{GenerateOptions, Generation};
+use dbrover_sql::generate::{GenerateOptions, Generated, Generation, TableModel};
 use dbrover_sql::{
     DdlOperation, Dialect, ExistingTable, ForeignKeySwitch, RoleSpec, UserModel, account_ddl,
     rebuild_refusal,
@@ -252,23 +252,31 @@ pub(super) async fn load(
     context: &SessionContext,
     connection: &mut dyn Connection,
     path: CatalogPath,
+    rules: &DdlRules,
 ) {
     let kind = path.last().map(|segment| segment.kind);
-    let result = if kind == Some(NodeKind::Table) && rebuilds_table_ddl(context) {
-        rebuild(context, connection, &path).await
-    } else if matches!(kind, Some(NodeKind::Role | NodeKind::User))
-        && sql_dialect(context)
-            .is_ok_and(|dialect| dialect.capabilities().users == UserModel::Accounts)
-    {
-        rebuild_account(connection, &path).await
-    } else if kind == Some(NodeKind::Role) {
-        rebuild_role(context, connection, &path).await
-    } else {
-        connection
-            .definition(&path)
-            .await
-            .map_err(|error| describe_error(&error))
-    };
+    let mut left_out = None;
+    let result =
+        if kind == Some(NodeKind::Table) && (rebuilds_table_ddl(context) || !rules.is_empty()) {
+            copy_table(context, connection, &path, rules)
+                .await
+                .map(|(text, summary)| {
+                    left_out = summary;
+                    text
+                })
+        } else if matches!(kind, Some(NodeKind::Role | NodeKind::User))
+            && sql_dialect(context)
+                .is_ok_and(|dialect| dialect.capabilities().users == UserModel::Accounts)
+        {
+            rebuild_account(connection, &path).await
+        } else if kind == Some(NodeKind::Role) {
+            rebuild_role(context, connection, &path).await
+        } else {
+            connection
+                .definition(&path)
+                .await
+                .map_err(|error| describe_error(&error))
+        };
     if let Err(error) = &result {
         tracing::warn!(data_source = %context.name(), "could not load the DDL of {path}: {error}");
     }
@@ -276,6 +284,7 @@ pub(super) async fn load(
         data_source: context.data_source.id,
         path,
         result,
+        left_out,
     });
 }
 
@@ -292,29 +301,59 @@ pub(super) fn sql_dialect(context: &SessionContext) -> Result<Dialect, String> {
         .ok_or_else(|| context.needs_sql("DbRover can't write its DDL"))
 }
 
-/// `CREATE TABLE` from the table's description, through the same builder as New table,
-/// followed by an `ALTER TABLE … ADD CONSTRAINT` per constraint, as the catalog defines them:
-/// the order `pg_dump` writes them in, so a foreign key to a table created later still works
-/// once both exist. Generated DDL writes it, with Copy DDL's parts (W20).
-async fn rebuild(
+/// A table's `CREATE TABLE`, written by generated DDL with Copy DDL's parts and the data
+/// source's rules (W20), and what the rules left out.
+///
+/// Where the engine keeps no such statement (PostgreSQL, SQL Server) it is written from the
+/// table's description, through the same builder as New table, followed by an
+/// `ALTER TABLE … ADD CONSTRAINT` per constraint, as the catalog defines them: the order
+/// `pg_dump` writes them in, so a foreign key to a table created later still works once both
+/// exist. Elsewhere it is the stored statement, unchanged unless a rule leaves something out.
+async fn copy_table(
     context: &SessionContext,
     connection: &mut dyn Connection,
     path: &CatalogPath,
-) -> Result<String, String> {
+    rules: &DdlRules,
+) -> Result<(String, Option<String>), String> {
     let dialect = sql_dialect(context)?;
-    let (model, _, _) = generate::read_table(connection, path, dialect).await?;
+    let (mut model, _, _) = generate::read_table(connection, path, dialect).await?;
+    // Copy DDL copies the table's own statement; the indexes SQLite and DuckDB keep apart
+    // are Generate DDL's.
+    if let TableModel::Stored(table) = &mut model {
+        table.indexes.clear();
+    }
     let options = GenerateOptions::copy_ddl(&model);
     let generated = dbrover_sql::generate::generate(
         &Generation {
             tables: &[model],
             views: &[],
-            rules: &DdlRules::default(),
+            rules,
             choices: &BTreeMap::new(),
             options,
         },
         dialect,
     );
-    Ok(generated.text)
+    let summary = left_out_summary(&generated, context.name());
+    Ok((generated.text, summary))
+}
+
+/// *without 2 columns (shop's rules) and 1 more that names them*, or `None` when the rules
+/// left out nothing.
+fn left_out_summary(generated: &Generated, data_source: &str) -> Option<String> {
+    let columns = generated.columns_left_out();
+    if columns == 0 {
+        return None;
+    }
+    let plural = |count: usize| if count == 1 { "" } else { "s" };
+    let others = match generated.others_left_out() {
+        0 => String::new(),
+        1 => " and 1 more that names them".to_owned(),
+        count => format!(" and {count} more that name them"),
+    };
+    Some(format!(
+        "without {columns} column{} ({data_source}'s rules){others}",
+        plural(columns)
+    ))
 }
 
 /// Describes the table at `path`, named exactly as the tree shows it.

@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 
 use dbrover_core::{
     CancelHandle, CatalogPath, CatalogSearch, ChildrenQuery, Connection, DataSource, DataSourceId,
-    KeptInGrid, ProgressHandle, RelationName, SafetyLevel, ServerActivity, SessionId, StopKind,
-    TablesToSearch, TransactionStatus, describe_error,
+    DdlRules, KeptInGrid, ProgressHandle, RelationName, SafetyLevel, ServerActivity, SessionId,
+    StopKind, TablesToSearch, TransactionStatus, describe_error,
 };
 use dbrover_language::QueryLanguage;
 use dbrover_sql::{Dialect, ParameterValues};
@@ -73,7 +73,7 @@ pub(crate) enum SessionRequest {
     DescribePrincipal(CatalogPath),
     LoadUserManagement,
     ApplyDdl(Vec<String>),
-    Ddl(CatalogPath),
+    Ddl(CatalogPath, DdlRules),
     LoadTable(CatalogPath),
     LoadDdlScope(CatalogPath),
     DescribeSchema(String),
@@ -730,8 +730,8 @@ impl Worker<'_> {
             SessionRequest::ExportAll(export) => export::write_all(self, export).await,
             SessionRequest::ExportTable(export) => export::write_table(self, export).await,
             SessionRequest::ImportRows(import) => import::import(self, &import).await,
-            SessionRequest::Ddl(path) => {
-                let work = ddl::load(self.context, &mut *self.connection, path);
+            SessionRequest::Ddl(path, rules) => {
+                let work = ddl::load(self.context, &mut *self.connection, path, &rules);
                 self.signals.guard(work, None, self.cancel_handle).await
             }
             SessionRequest::LoadTable(path) => {

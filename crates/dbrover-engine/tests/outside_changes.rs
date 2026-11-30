@@ -25,6 +25,7 @@ fn sqlite(name: &str) -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Sqlite(SqliteConfig {
             path: format!("/data/{name}.db").into(),
             read_only: false,

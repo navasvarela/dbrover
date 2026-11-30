@@ -111,6 +111,7 @@ fn shop() -> DataSource {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: ServerConfig {
                 host: "127.0.0.1".to_owned(),

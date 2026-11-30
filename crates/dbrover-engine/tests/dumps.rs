@@ -139,6 +139,7 @@ impl Fixture {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Postgres(config),
         }
     }
@@ -1010,6 +1011,7 @@ fn unreachable_source() -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: ServerConfig {
                 host: "127.0.0.1".to_owned(),

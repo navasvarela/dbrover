@@ -198,6 +198,7 @@ fn a_read_only_duckdb_data_source_refuses_a_write_inside_a_function() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::File {
             path,
             read_only: false,
@@ -253,6 +254,7 @@ fn a_read_only_clickhouse_data_source_is_refused_by_clickhouse_itself() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::ClickHouse(config),
     };
     let production = read_only(&events);
@@ -306,6 +308,7 @@ fn a_read_only_redis_data_source_refuses_set() {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Redis(config),
         };
         let production = read_only(&cache);
@@ -360,6 +363,7 @@ fn a_read_only_postgres_data_source_refuses_writes_even_inside_a_function() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(server.config.clone()),
     };
     let production = read_only(&normal);
@@ -523,6 +527,7 @@ fn a_read_only_mongodb_data_source_refuses_delete_many() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Mongo(config),
     };
     let production = read_only(&shop);
@@ -567,6 +572,7 @@ fn a_read_only_dynamodb_data_source_refuses_writes() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DynamoDb(config),
     };
     let production = read_only(&dynamodb);
@@ -610,6 +616,7 @@ fn a_read_only_search_data_source_refuses_delete_by_query() {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Elasticsearch(config),
         };
         let production = read_only(&search);
@@ -661,6 +668,7 @@ fn a_read_only_cql_data_source_refuses_insert() {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Cassandra(config),
         };
         let production = read_only(&cql);

@@ -211,3 +211,54 @@ fn generates_a_postgres_schema_without_ruled_out_columns_that_runs() {
     assert!(generated.left_out.iter().any(LeftOut::is_warning));
     engine.shut_down();
 }
+
+#[test]
+fn copy_ddl_follows_the_rules_and_says_what_they_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = start(dir.path());
+    let database = dir.path().join("shop.db");
+    let stored = "CREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  _batch TEXT,\n  total REAL,\n  UNIQUE (_batch, id)\n)";
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(stored)
+        .unwrap();
+    let shop = sqlite_data_source(database);
+    save(&mut engine, &shop, None);
+    let path = CatalogPath::root()
+        .child(NodeKind::Schema, "main")
+        .child(NodeKind::Folder(FolderKind::Tables), "tables")
+        .child(NodeKind::Table, "orders");
+    let copy = |engine: &mut TestEngine, rules: DdlRules| {
+        engine.send(Command::LoadDdl {
+            data_source: shop.id,
+            path: path.clone(),
+            rules,
+        });
+        loop {
+            match engine.next_event() {
+                Event::DdlLoaded {
+                    result, left_out, ..
+                } => return (result.unwrap(), left_out),
+                Event::SessionChanged { .. } => {}
+                other => panic!("expected DdlLoaded, got {other:?}"),
+            }
+        }
+    };
+    // SQLite's definition, as Copy DDL has always copied it.
+    assert_eq!(
+        copy(&mut engine, DdlRules::default()),
+        (format!("{stored};"), None)
+    );
+    let rules = DdlRules {
+        leave_out: vec!["_*".into()],
+        ..DdlRules::default()
+    };
+    assert_eq!(
+        copy(&mut engine, rules),
+        (
+            "CREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  total REAL\n);\n".to_owned(),
+            Some("without 1 column (app's rules) and 1 more that names them".to_owned())
+        )
+    );
+    engine.shut_down();
+}

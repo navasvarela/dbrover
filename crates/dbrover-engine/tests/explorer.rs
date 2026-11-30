@@ -269,6 +269,7 @@ impl Scratch {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Postgres(PostgresConfig {
                 server: dbrover_core::ServerConfig {
                     database: name.clone(),

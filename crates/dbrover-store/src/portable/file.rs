@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use dbrover_core::{
     AthenaConfig, BigQueryConfig, CassandraConfig, ClickHouseConfig, CloudSignIn, ConnectionConfig,
-    CostGuard, DataSource, DataSourceId, DatabricksConfig, DuckDbConfig, DuckDbDatabase,
+    CostGuard, DataSource, DataSourceId, DatabricksConfig, DdlRules, DuckDbConfig, DuckDbDatabase,
     DynamoDbConfig, ElasticsearchAuth, ElasticsearchConfig, GcsBucket, GoogleCloudSignIn, McpLogin,
     MongoConfig, MysqlConfig, ObjectStorage, PasswordCommand, Port, PostgresConfig, ProjectId,
     RedisConfig, SafetyLevel, ServerConfig, SnowflakeConfig, SnowflakeSignIn, SourceColor,
@@ -103,6 +103,10 @@ pub(crate) struct PortableDataSource {
     /// password stays in each machine's keychain, like the data source's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_login: Option<McpLogin>,
+    /// The columns its generated DDL leaves out travel too, so a team leaves out the same
+    /// loader columns on every machine (W20).
+    #[serde(default, skip_serializing_if = "DdlRules::is_empty_rules")]
+    ddl: DdlRules,
     #[serde(flatten)]
     config: PortableConfig,
 }
@@ -117,6 +121,7 @@ impl PortableDataSource {
             safety,
             project,
             mcp_login,
+            ddl,
             config,
         } = data_source;
         Self {
@@ -126,6 +131,7 @@ impl PortableDataSource {
             safety: *safety,
             project: *project,
             mcp_login: mcp_login.clone(),
+            ddl: (**ddl).clone(),
             config: PortableConfig::export(config, &path),
         }
     }
@@ -139,6 +145,7 @@ impl PortableDataSource {
             safety,
             project,
             mcp_login,
+            ddl,
             config,
         } = self;
         DataSource {
@@ -148,6 +155,7 @@ impl PortableDataSource {
             safety,
             project,
             mcp_login,
+            ddl: Box::new(ddl),
             config: config.import(&path),
         }
     }

@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::placeholder::{PlaceholderError, Setting, Variables, expand, expand_path};
 use crate::{
-    CloudSignIn, CostGuard, DriverError, GoogleCloudSignIn, ObjectStorage, PasswordCommand,
-    RedshiftRoute, RedshiftSignIn,
+    CloudSignIn, CostGuard, DdlRules, DriverError, GoogleCloudSignIn, ObjectStorage,
+    PasswordCommand, RedshiftRoute, RedshiftSignIn,
 };
 
 /// Stable identity of a data source. Written once when the data source is created, so renaming
@@ -81,8 +81,19 @@ pub struct DataSource {
     /// entry of its own. Only engines that sign in with a password use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_login: Option<McpLogin>,
+    /// The columns generated DDL and Copy DDL leave out on this data source (W20), written as
+    /// `[data_source.ddl]` only when there are rules, so older files load unchanged. Boxed, so
+    /// a data source stays small in the events that carry one.
+    #[serde(default, skip_serializing_if = "no_ddl_rules")]
+    pub ddl: Box<DdlRules>,
     #[serde(flatten)]
     pub config: ConnectionConfig,
+}
+
+/// Whether a data source's DDL rules have nothing to write, for `skip_serializing_if`, which
+/// passes the field as it is, boxed.
+fn no_ddl_rules(rules: &impl std::ops::Deref<Target = DdlRules>) -> bool {
+    rules.is_empty_rules()
 }
 
 /// The database user `dbrover mcp` signs in as, written in `data_sources.toml` as
@@ -1966,6 +1977,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::Postgres(PostgresConfig {
                         server: ServerConfig {
                             host: "localhost".to_owned(),
@@ -1989,6 +2001,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::Sqlite(SqliteConfig {
                         path: "/tmp/chinook.db".into(),
                         read_only: true,
@@ -2015,6 +2028,7 @@ mod tests {
                 mcp_login: Some(McpLogin {
                     user: "mcp".to_owned(),
                 }),
+                ddl: Default::default(),
                 config: ConnectionConfig::Redis(RedisConfig {
                     server: ServerConfig {
                         host: "localhost".to_owned(),
@@ -2059,6 +2073,7 @@ mod tests {
                 safety: SafetyLevel::Normal,
                 project: None,
                 mcp_login: None,
+                ddl: Default::default(),
                 config: ConnectionConfig::Mongo(MongoConfig {
                     server: ServerConfig {
                         host: "cluster0.example.mongodb.net".to_owned(),
@@ -2100,6 +2115,7 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::BigQuery(config),
         };
         let adc = BigQueryConfig {
@@ -2221,6 +2237,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::Databricks(config),
                 }],
             };
@@ -2316,6 +2333,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::Snowflake(config),
                 }],
             };
@@ -2383,6 +2401,7 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Athena(config),
         };
         let profile = AthenaConfig {
@@ -2461,6 +2480,7 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::DynamoDb(config),
         };
         let default_chain = DynamoDbConfig::default();
@@ -2552,6 +2572,7 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Elasticsearch(ElasticsearchConfig {
                 server: ServerConfig {
                     host: "search.example.com".to_owned(),
@@ -2606,6 +2627,7 @@ mod tests {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Postgres(PostgresConfig {
                 server,
                 stop_after: None,
@@ -2625,6 +2647,41 @@ mod tests {
         };
         let text = toml::to_string(&file).unwrap();
         assert!(text.contains("user = \"assistant\""), "{text}");
+        assert_eq!(toml::from_str::<File>(&text).unwrap(), file);
+    }
+
+    #[test]
+    fn writes_ddl_rules_only_when_there_are_some() {
+        let mut data_source = DataSource {
+            id: DataSourceId::generate(),
+            name: "shop".to_owned(),
+            color: None,
+            safety: SafetyLevel::Normal,
+            project: None,
+            mcp_login: None,
+            ddl: Default::default(),
+            config: ConnectionConfig::Sqlite(SqliteConfig {
+                path: "/tmp/shop.db".into(),
+                read_only: false,
+            }),
+        };
+        let without = toml::to_string(&File {
+            data_source: vec![data_source.clone()],
+        })
+        .unwrap();
+        assert!(!without.contains("ddl"), "{without}");
+
+        data_source.ddl = Box::new(DdlRules {
+            leave_out: vec!["_*".to_owned()],
+            keep: vec!["_id".to_owned()],
+            leave_out_kinds: [crate::ColumnKind::Hidden].into_iter().collect(),
+        });
+        let file = File {
+            data_source: vec![data_source],
+        };
+        let text = toml::to_string(&file).unwrap();
+        assert!(text.contains("[data_source.ddl]"), "{text}");
+        assert!(text.contains("leave_out_kinds = [\"hidden\"]"), "{text}");
         assert_eq!(toml::from_str::<File>(&text).unwrap(), file);
     }
 
@@ -2757,6 +2814,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::Postgres(PostgresConfig {
                         server: ServerConfig {
                             host: "localhost".to_owned(),
@@ -2865,6 +2923,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::DuckDb(DuckDbConfig::new(database)),
                 }],
             };
@@ -2935,6 +2994,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: ConnectionConfig::DuckDb(DuckDbConfig::new(
                         DuckDbDatabase::MotherDuck {
                             name: name.to_owned(),

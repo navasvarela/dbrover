@@ -7,7 +7,7 @@ use dbrover_core::{
 };
 use dbrover_engine::{
     Command, DumpRun, DumpRunId, EngineConfig, EngineError, EngineHandle, Event, PasswordKept,
-    ProgramPaths, Repaint, Restart, RestoreRun, RunOrigin, SessionState,
+    PasswordUpdate, ProgramPaths, Repaint, Restart, RestoreRun, RunOrigin, SessionState,
 };
 use dbrover_export::{CustomFormatId, CustomFormatKind, ExportSpec};
 use dbrover_language::QueryLanguage;
@@ -33,6 +33,7 @@ use crate::custom_exports;
 use crate::custom_files::CustomFiles;
 use crate::data_source_dialog::{DataSourceDialog, DialogAction};
 use crate::data_source_form::McpPasswordChange;
+use crate::ddl_rules_dialog::{DdlRulesAction, DdlRulesDialog};
 use crate::definition_tab::{DefinitionAction, DefinitionTabs, OpenedDefinition};
 use crate::delete_dialog::{DeleteChoice, DeleteConfirmation};
 use crate::diagram::{
@@ -50,6 +51,7 @@ use crate::folder_notice::FolderNotice;
 use crate::folder_switch::{
     self, FolderInUse, FolderRequest, FolderSwitch, PendingSwitch, SwitchAction,
 };
+use crate::generate_tab::{GenerateAction, GenerateTabs, OpenedGenerate};
 use crate::history_tab::{HistoryAction, HistoryTabs};
 use crate::host_key_prompt::{HostKeyAction, HostKeyPrompt};
 use crate::import_dialog::{ImportAction, ImportDialog};
@@ -140,6 +142,8 @@ fn read_value_file(path: &Path) -> Result<Vec<u8>, String> {
 type PickPicturePath = dyn Fn(&str, PictureFormat) -> Option<PathBuf>;
 type PickSnapshot = dyn Fn() -> Option<PathBuf>;
 type PickSnapshotPath = dyn Fn(&str) -> Option<PathBuf>;
+/// Where to save generated DDL, starting from the file name the tab suggests.
+type PickDdlPath = dyn Fn(&str) -> Option<PathBuf>;
 
 pub struct DbRoverApp {
     /// `None` once the engine has been shut down, at exit or after it stopped unexpectedly.
@@ -170,6 +174,12 @@ pub struct DbRoverApp {
     /// Text to put on the clipboard on the next frame, from an engine event.
     clipboard: Option<String>,
     definitions: DefinitionTabs,
+    /// Generate DDL tabs (W20).
+    generate: GenerateTabs,
+    /// A data source's DDL rules being edited (W20).
+    ddl_rules_dialog: Option<DdlRulesDialog>,
+    /// What the last Copy DDL left out, or where generated DDL was saved, for the status bar.
+    ddl_notice: Option<Result<String, String>>,
     compares: SchemaCompares,
     /// Server activity tabs, one per data source (W15).
     activity: ActivityTabs,
@@ -285,6 +295,7 @@ pub struct DbRoverApp {
     pub(crate) pick_schema_snapshot: Box<PickSnapshot>,
     /// Where to save a schema's snapshot, by the schema's name.
     pub(crate) pick_schema_snapshot_path: Box<PickSnapshotPath>,
+    pub(crate) pick_ddl_path: Box<PickDdlPath>,
     /// Where the last schema snapshot was saved, or why it wasn't, for the status bar.
     snapshot_notice: Option<Result<PathBuf, String>>,
     /// Set on first launch until the window has been asked to maximize. After that, eframe
@@ -348,6 +359,9 @@ impl DbRoverApp {
             copying_ddl: None,
             clipboard: None,
             definitions: DefinitionTabs::default(),
+            generate: GenerateTabs::default(),
+            ddl_rules_dialog: None,
+            ddl_notice: None,
             compares: SchemaCompares::default(),
             activity: ActivityTabs::default(),
             search: SearchTabs::default(),
@@ -414,6 +428,7 @@ impl DbRoverApp {
             pick_value_file: Box::new(file_picker::pick_value_file),
             pick_schema_snapshot: Box::new(file_picker::pick_schema_snapshot),
             pick_schema_snapshot_path: Box::new(file_picker::pick_schema_snapshot_path),
+            pick_ddl_path: Box::new(file_picker::pick_ddl_path),
             snapshot_notice: None,
             maximize_window,
             native_menu: None,
@@ -632,6 +647,14 @@ impl DbRoverApp {
             None => {}
         }
         self.definitions.apply(event);
+        self.generate.apply(event);
+        if let Event::DdlFileSaved { path, result } = event {
+            self.ddl_notice = Some(
+                result
+                    .clone()
+                    .map(|()| format!("DDL saved to {}", path.display())),
+            );
+        }
         self.compares.apply(event);
         self.activity.apply(event);
         self.search.apply(event);
@@ -722,6 +745,10 @@ impl DbRoverApp {
             for definition in self.definitions.of(*id) {
                 self.definitions.close(definition);
                 workspace::close_definition_tab(&mut self.dock, definition);
+            }
+            for tab in self.generate.of(*id) {
+                self.generate.close(tab);
+                workspace::close_generate_tab(&mut self.dock, tab);
             }
         }
         if matches!(event, Event::ConsolesLoaded(_)) {
@@ -1174,6 +1201,7 @@ impl DbRoverApp {
             data_source,
             path,
             result,
+            left_out,
         } = event
         else {
             return;
@@ -1186,6 +1214,13 @@ impl DbRoverApp {
             Ok(ddl) => {
                 tracing::info!("copied the DDL of {path}");
                 self.clipboard = Some(ddl.clone());
+                let name = path
+                    .last()
+                    .map(|segment| segment.name.as_str())
+                    .unwrap_or_default();
+                self.ddl_notice = left_out
+                    .as_ref()
+                    .map(|left_out| Ok(format!("Copied the DDL of {name}, {left_out}")));
             }
             Err(error) => tracing::error!("could not copy the DDL of {path}: {error}"),
         }
@@ -1788,8 +1823,19 @@ impl DbRoverApp {
             }
             ExplorerAction::CopyDdl(data_source, path) => {
                 self.copying_ddl = Some((data_source, path.clone()));
-                self.send(Command::LoadDdl { data_source, path });
+                let rules = self
+                    .state
+                    .data_source(data_source)
+                    .map(|entry| (*entry.data_source.ddl).clone())
+                    .unwrap_or_default();
+                self.send(Command::LoadDdl {
+                    data_source,
+                    path,
+                    rules,
+                });
             }
+            ExplorerAction::GenerateDdl(data_source, path) => self.open_generate(data_source, path),
+            ExplorerAction::DdlRules(data_source) => self.open_ddl_rules(data_source),
             ExplorerAction::Helper(id, helper) => {
                 if let Some(entry) = self.state.data_source(id) {
                     let Some(target) = Target::new(&entry.data_source) else {
@@ -2390,6 +2436,109 @@ impl DbRoverApp {
                     let console = self.consoles.open(&entry.data_source, text);
                     workspace::open_console_tab(&mut self.dock, console);
                 }
+            }
+        }
+    }
+
+    /// Brings the Generate DDL tab of `path` to the front, opening one and reading its tables
+    /// the first time (W20).
+    fn open_generate(&mut self, data_source: DataSourceId, path: CatalogPath) {
+        if let Some(open) = self.generate.find(data_source, &path) {
+            workspace::open_generate_tab(&mut self.dock, open);
+            return;
+        }
+        let Some(entry) = self.state.data_source(data_source) else {
+            return;
+        };
+        let language = QueryLanguage::from(entry.data_source.config.driver());
+        let title = path
+            .name_of(NodeKind::Table)
+            .or_else(|| path.name_of(NodeKind::Schema))
+            .unwrap_or("DDL")
+            .to_owned();
+        let tab = self.generate.open(OpenedGenerate {
+            data_source,
+            path: path.clone(),
+            title,
+            language,
+        });
+        workspace::open_generate_tab(&mut self.dock, tab);
+        self.send(Command::LoadDdlScope { data_source, path });
+    }
+
+    fn open_ddl_rules(&mut self, data_source: DataSourceId) {
+        let all: Vec<_> = self
+            .state
+            .data_sources
+            .entries()
+            .iter()
+            .map(|entry| entry.data_source.clone())
+            .collect();
+        if let Some(entry) = self.state.data_source(data_source) {
+            self.ddl_rules_dialog = Some(DdlRulesDialog::new(&entry.data_source, &all));
+        }
+    }
+
+    /// Saves the data source with new DDL rules; its tabs follow them once the engine says it
+    /// is saved.
+    fn save_ddl_rules(&mut self, data_source: DataSourceId, rules: dbrover_core::DdlRules) {
+        let Some(entry) = self.state.data_source(data_source) else {
+            return;
+        };
+        let mut saved = entry.data_source.clone();
+        saved.ddl = Box::new(rules);
+        self.send(Command::SaveDataSource {
+            data_source: saved,
+            password: PasswordUpdate::Keep,
+            ssh_secret: PasswordUpdate::Keep,
+        });
+    }
+
+    fn show_ddl_rules_dialog(&mut self, ctx: &egui::Context) {
+        let Some(action) = self
+            .ddl_rules_dialog
+            .as_mut()
+            .and_then(|dialog| dialog.show(ctx))
+        else {
+            return;
+        };
+        self.ddl_rules_dialog = None;
+        if let DdlRulesAction::Save(data_source, rules) = action {
+            self.save_ddl_rules(data_source, rules);
+        }
+    }
+
+    fn handle_generate_action(&mut self, action: GenerateAction) {
+        match action {
+            GenerateAction::OpenInConsole { data_source, text } => {
+                if let Some(entry) = self.state.data_source(data_source) {
+                    let console = self.consoles.open(&entry.data_source, text);
+                    workspace::open_console_tab(&mut self.dock, console);
+                }
+            }
+            GenerateAction::Save {
+                text, file_name, ..
+            } => {
+                if let Some(path) = (self.pick_ddl_path)(&file_name) {
+                    self.send(Command::SaveDdlFile { path, text });
+                }
+            }
+            GenerateAction::EditRules(data_source) => self.open_ddl_rules(data_source),
+            GenerateAction::Remember {
+                data_source,
+                patterns,
+            } => {
+                let Some(entry) = self.state.data_source(data_source) else {
+                    return;
+                };
+                let mut rules = (*entry.data_source.ddl).clone();
+                for pattern in patterns {
+                    if !rules.leave_out.contains(&pattern) {
+                        rules.leave_out.push(pattern);
+                    }
+                }
+                self.save_ddl_rules(data_source, rules);
+                self.generate.forget_choices(data_source);
             }
         }
     }
@@ -3409,6 +3558,19 @@ impl DbRoverApp {
                 self.snapshot_notice = None;
             }
         }
+        if let Some(notice) = &self.ddl_notice {
+            let (text, color) = match notice {
+                Ok(text) => (text.clone(), palette.primary),
+                Err(error) => (format!("The DDL wasn't saved: {error}"), palette.error),
+            };
+            if ui
+                .link(RichText::new(text).small().color(color))
+                .on_hover_text("Dismiss")
+                .clicked()
+            {
+                self.ddl_notice = None;
+            }
+        }
         if let Some(notice) = self.updates.notice()
             && ui
                 .link(RichText::new(notice).small().color(palette.primary))
@@ -3508,6 +3670,7 @@ impl eframe::App for DbRoverApp {
         let mut report_actions = Vec::new();
         let mut history_actions = Vec::new();
         let mut definition_actions = Vec::new();
+        let mut generate_actions = Vec::new();
         let mut compare_actions = Vec::new();
         let mut activity_actions = Vec::new();
         let mut search_actions = Vec::new();
@@ -3567,6 +3730,8 @@ impl eframe::App for DbRoverApp {
                     history_actions: &mut history_actions,
                     definitions: &mut self.definitions,
                     definition_actions: &mut definition_actions,
+                    generate: &mut self.generate,
+                    generate_actions: &mut generate_actions,
                     compares: &mut self.compares,
                     compare_actions: &mut compare_actions,
                     activity: &mut self.activity,
@@ -3600,6 +3765,9 @@ impl eframe::App for DbRoverApp {
         }
         for action in definition_actions {
             self.handle_definition_action(action);
+        }
+        for action in generate_actions {
+            self.handle_generate_action(action);
         }
         for action in compare_actions {
             self.handle_compare_action(action);
@@ -3672,6 +3840,7 @@ impl eframe::App for DbRoverApp {
         self.show_data_source_dialog(&ctx);
         self.show_delete_confirmation(&ctx);
         self.show_project_dialog(&ctx);
+        self.show_ddl_rules_dialog(&ctx);
         self.show_rename_report_dialog(&ctx);
         self.show_delete_project_confirmation(&ctx);
         self.show_object_dialog(&ctx);
@@ -3762,6 +3931,7 @@ mod tests {
     mod exports;
     mod files;
     mod find;
+    mod generate_ddl;
     mod grid;
     mod history;
     mod menus;
@@ -3884,6 +4054,7 @@ mod tests {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: dbrover_core::ConnectionConfig::Sqlite(dbrover_core::SqliteConfig {
                 path: database,
                 read_only: false,
@@ -5612,6 +5783,7 @@ mod tests {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: dbrover_core::ConnectionConfig::Postgres(dbrover_core::PostgresConfig {
                 server: dbrover_core::ServerConfig {
                     host: host.to_owned(),
@@ -5704,6 +5876,7 @@ mod tests {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: dbrover_core::ConnectionConfig::Postgres(dbrover_core::PostgresConfig {
                 server: dbrover_core::ServerConfig {
                     host: "127.0.0.1".to_owned(),
@@ -6304,6 +6477,7 @@ mod tests {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: dbrover_core::ConnectionConfig::DuckDb(dbrover_core::DuckDbConfig::new(
                 dbrover_core::DuckDbDatabase::InMemory,
             )),
@@ -6786,6 +6960,7 @@ mod tests {
                 safety: dbrover_core::SafetyLevel::Normal,
                 project: None,
                 mcp_login: None,
+                ddl: Default::default(),
                 config: dbrover_core::ConnectionConfig::Postgres(dbrover_core::PostgresConfig {
                     server: dbrover_core::ServerConfig {
                         host: self.host.clone(),

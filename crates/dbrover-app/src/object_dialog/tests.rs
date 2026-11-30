@@ -59,6 +59,7 @@ fn shop(safety: SafetyLevel, color: Option<SourceColor>) -> DataSource {
         safety,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Sqlite(SqliteConfig {
             path: "shop.db".into(),
             read_only: false,

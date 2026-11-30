@@ -73,6 +73,7 @@ pub fn test_sources(engine: &mut TestEngine, dir: &std::path::Path) -> Vec<TestS
                 safety: dbrover_core::SafetyLevel::Normal,
                 project: None,
                 mcp_login: None,
+                ddl: Default::default(),
                 config,
             };
             let id = data_source.id;
@@ -98,6 +99,7 @@ pub fn clickhouse_source(engine: &mut TestEngine) -> Option<TestSource> {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::ClickHouse(config),
     };
     let id = data_source.id;

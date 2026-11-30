@@ -53,6 +53,7 @@ fn data_source(name: &str, project: Option<ProjectId>, config: ConnectionConfig)
         safety: dbrover_core::SafetyLevel::Normal,
         project,
         mcp_login: None,
+        ddl: Default::default(),
         config,
     }
 }

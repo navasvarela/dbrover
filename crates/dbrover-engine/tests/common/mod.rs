@@ -364,6 +364,7 @@ pub fn sqlite_data_source(path: PathBuf) -> DataSource {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Sqlite(SqliteConfig {
             path,
             read_only: false,
@@ -652,6 +653,7 @@ impl SshTestServer {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Postgres(PostgresConfig {
                 server: ServerConfig {
                     ssh: Some(self.ssh(login)),

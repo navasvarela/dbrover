@@ -84,6 +84,7 @@ fn reloads_saved_data_sources_and_stores_passwords_in_the_secret_store() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: ServerConfig {
                 host: "db.internal".to_owned(),
@@ -646,6 +647,7 @@ fn connects_to_postgres_with_the_saved_password() {
         safety: dbrover_core::SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(parsed.config),
     };
     let id = data_source.id;

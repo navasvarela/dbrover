@@ -61,6 +61,21 @@ pub(crate) async fn save(console: ConsoleKey, path: PathBuf, text: String) -> Ev
     }
 }
 
+/// Writes generated DDL to a `.sql` file the user picked (W20), answering with
+/// [`Event::DdlFileSaved`].
+pub(crate) async fn save_ddl(path: PathBuf, text: String) -> Event {
+    let task_path = path.clone();
+    let result = flatten(
+        tokio::task::spawn_blocking(move || dbrover_store::write_sql_file(&task_path, &text)).await,
+    )
+    .map(|_| ());
+    match &result {
+        Ok(()) => tracing::info!("saved the DDL to {}", path.display()),
+        Err(error) => tracing::error!("could not save the DDL to {}: {error}", path.display()),
+    }
+    Event::DdlFileSaved { path, result }
+}
+
 /// Creates an empty file, answering with [`Event::SqlFileCreated`].
 pub(crate) async fn create(path: PathBuf) -> Event {
     let task_path = path.clone();

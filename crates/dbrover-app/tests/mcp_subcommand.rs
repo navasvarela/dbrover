@@ -64,6 +64,7 @@ fn save_a_project(home: &Path, config: &Path) {
             safety: dbrover_core::SafetyLevel::Normal,
             project: Some(project.id),
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Sqlite(SqliteConfig {
                 path: database,
                 read_only: false,

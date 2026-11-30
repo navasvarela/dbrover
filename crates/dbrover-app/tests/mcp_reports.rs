@@ -46,6 +46,7 @@ fn settings(home: &Path) -> PathBuf {
             safety: SafetyLevel::Normal,
             project: Some(project),
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Sqlite(SqliteConfig {
                 path: database,
                 read_only: false,

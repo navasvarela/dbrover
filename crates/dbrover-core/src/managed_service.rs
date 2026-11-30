@@ -713,6 +713,7 @@ mod tests {
                     safety: SafetyLevel::Normal,
                     project: None,
                     mcp_login: None,
+                    ddl: Default::default(),
                     config: service.connection_config(address),
                 })
                 .collect(),

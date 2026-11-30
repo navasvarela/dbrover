@@ -243,6 +243,7 @@ impl AppState {
             | Event::DdlLoaded { .. }
             | Event::TableLoaded { .. }
             | Event::DdlScopeLoaded { .. }
+            | Event::DdlFileSaved { .. }
             | Event::SchemaDescribed { .. }
             | Event::SchemaSnapshotSaved { .. }
             | Event::SchemaSnapshotRead { .. }
@@ -363,6 +364,7 @@ mod tests {
             safety: dbrover_core::SafetyLevel::Normal,
             project: None,
             mcp_login: None,
+            ddl: Default::default(),
             config: ConnectionConfig::Sqlite(SqliteConfig {
                 path: format!("/data/{name}.db").into(),
                 read_only: false,

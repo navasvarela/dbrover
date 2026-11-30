@@ -5,6 +5,7 @@
 
 mod catalog;
 mod constraints;
+mod ddl_detail;
 mod execution;
 mod search;
 mod table;
@@ -17,7 +18,7 @@ use dbrover_core::{
     BoxError, CancelHandle, CatalogMatches, CatalogNode, CatalogPath, CatalogSearch, Cell,
     ChildrenPage, ChildrenQuery, Connection, DriverError, KeptInGrid, Rejection, RelationName,
     ResultCursor, SearchableTable, ServerInfo, SqliteConfig, TableConstraints, TableDescription,
-    TableName, TablesToSearch, TransactionStatus,
+    TableDetail, TableName, TablesToSearch, TransactionStatus,
 };
 use rusqlite::OpenFlags;
 
@@ -231,6 +232,15 @@ impl Connection for SqliteConnection {
     ) -> Result<TableConstraints, DriverError> {
         let table = table.clone();
         self.run_blocking(move |connection| constraints::describe_constraints(connection, &table))
+            .await
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        let table = table.clone();
+        self.run_blocking(move |connection| ddl_detail::describe_table_detail(connection, &table))
             .await
     }
 

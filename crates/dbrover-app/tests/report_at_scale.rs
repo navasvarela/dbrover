@@ -128,6 +128,7 @@ impl Home {
                 safety: SafetyLevel::Normal,
                 project: None,
                 mcp_login: None,
+                ddl: Default::default(),
                 config: ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::InMemory)),
             }])
             .unwrap();

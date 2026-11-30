@@ -19,10 +19,10 @@ mod time_limit;
 mod trino;
 
 use dbrover_core::{
-    ClickHouseConfig, CloudProvider, ConnectionConfig, DataSource, DataSourceId, DriverKind,
-    DuckDbConfig, DuckDbDatabase, McpLogin, MysqlConfig, Password, Port, PostgresConfig, ProjectId,
-    RedisConfig, SafetyLevel, SourceColor, SqlServerConfig, SqliteConfig, StorageProvider,
-    TemplateError, TimeLimit, has_placeholder,
+    ClickHouseConfig, CloudProvider, ConnectionConfig, DataSource, DataSourceId, DdlRules,
+    DriverKind, DuckDbConfig, DuckDbDatabase, McpLogin, MysqlConfig, Password, Port,
+    PostgresConfig, ProjectId, RedisConfig, SafetyLevel, SourceColor, SqlServerConfig,
+    SqliteConfig, StorageProvider, TemplateError, TimeLimit, has_placeholder,
 };
 use dbrover_engine::PasswordUpdate;
 use dbrover_engine::read_only::Storage;
@@ -193,6 +193,9 @@ pub struct DataSourceForm {
     /// source in its project.
     pub project: Option<ProjectId>,
     pub mcp_login: McpLoginFields,
+    /// Not edited in the dialog either (they have a dialog of their own), only carried, so
+    /// saving an edit keeps the data source's DDL rules.
+    pub ddl: DdlRules,
     pub fields: DriverFields,
 }
 
@@ -521,6 +524,7 @@ impl DataSourceForm {
             safety: SafetyLevel::Normal,
             project: None,
             mcp_login: McpLoginFields::default(),
+            ddl: DdlRules::default(),
             fields: DriverFields::new(driver),
         }
     }
@@ -540,6 +544,7 @@ impl DataSourceForm {
                 password: String::new(),
                 had_login: data_source.mcp_login.is_some(),
             },
+            ddl: (*data_source.ddl).clone(),
             fields: DriverFields::from_config(&data_source.config),
         }
     }
@@ -577,6 +582,7 @@ impl DataSourceForm {
             safety: self.safety,
             project: self.project,
             mcp_login: self.mcp_login(),
+            ddl: Box::new(self.ddl.clone()),
             config,
         })
     }
@@ -786,6 +792,7 @@ mod tests {
                 mcp_login: config.driver().uses_password().then(|| McpLogin {
                     user: "assistant".to_owned(),
                 }),
+                ddl: Default::default(),
                 config,
             };
 

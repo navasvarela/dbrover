@@ -783,6 +783,7 @@ fn write_stored(
             .iter()
             .map(|index| index.sql.clone())
             .collect();
+        written.left_out = decision.left_out;
         return written;
     }
     let mut foreign_keys = Vec::new();

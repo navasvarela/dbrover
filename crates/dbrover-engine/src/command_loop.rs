@@ -557,6 +557,9 @@ impl Engine {
             } => self.events.send(sql_files::save(console, path, text).await),
             Command::CheckSqlFiles(files) => sql_files::check(files, &self.events).await,
             Command::CreateSqlFile(path) => self.events.send(sql_files::create(path).await),
+            Command::SaveDdlFile { path, text } => {
+                self.events.send(sql_files::save_ddl(path, text).await);
+            }
             Command::DescribeTable { data_source, table } => {
                 self.request(data_source, SessionRequest::DescribeTable(table));
             }
@@ -594,8 +597,12 @@ impl Engine {
                 data_source,
                 statements,
             } => self.request(data_source, SessionRequest::ApplyDdl(statements)),
-            Command::LoadDdl { data_source, path } => {
-                self.request(data_source, SessionRequest::Ddl(path));
+            Command::LoadDdl {
+                data_source,
+                path,
+                rules,
+            } => {
+                self.request(data_source, SessionRequest::Ddl(path, rules));
             }
             Command::DescribeSchema {
                 data_source,

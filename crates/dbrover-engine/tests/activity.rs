@@ -31,6 +31,7 @@ fn data_source(server: &ParsedUrl, safety: SafetyLevel) -> DataSource {
         safety,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(PostgresConfig {
             server: server.config.server.clone(),
             stop_after: None,

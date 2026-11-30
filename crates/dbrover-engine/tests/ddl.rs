@@ -63,6 +63,7 @@ fn data_source(name: &str, config: ConnectionConfig) -> DataSource {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config,
     }
 }
@@ -371,6 +372,7 @@ fn load_ddl(engine: &mut TestEngine, data_source: DataSourceId, path: CatalogPat
     engine.send(Command::LoadDdl {
         data_source,
         path: path.clone(),
+        rules: dbrover_core::DdlRules::default(),
     });
     loop {
         match engine.next_event() {

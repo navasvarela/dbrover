@@ -362,6 +362,7 @@ async fn stops_a_slow_postgres_source_at_its_timeout() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::Postgres(server.config),
     };
     let secrets = Arc::new(MemorySecrets::default());

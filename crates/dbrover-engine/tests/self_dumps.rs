@@ -189,6 +189,7 @@ fn exports_a_duckdb_database_and_imports_it_into_a_new_file() {
         safety: SafetyLevel::Normal,
         project: None,
         mcp_login: None,
+        ddl: Default::default(),
         config: ConnectionConfig::DuckDb(config),
     };
     let server = ServerInfo::new("DuckDB", "1.4.0");
