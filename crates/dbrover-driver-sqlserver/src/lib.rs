@@ -8,6 +8,7 @@
 mod activity;
 mod catalog;
 mod constraint;
+mod ddl_detail;
 mod errors;
 mod execution;
 mod principals;
@@ -24,8 +25,8 @@ use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, CloudSignIn, Connection,
     DriverError, KeptInGrid, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection,
     RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId,
-    SessionStop, SqlServerConfig, StopOutcome, TableConstraints, TableDescription, TableName,
-    TablesToSearch, TransactionStatus, UserManagement,
+    SessionStop, SqlServerConfig, StopOutcome, TableConstraints, TableDescription, TableDetail,
+    TableName, TablesToSearch, TransactionStatus, UserManagement,
 };
 use tiberius::{AuthMethod, Client, Config};
 use tokio::net::TcpStream;
@@ -331,6 +332,20 @@ impl Connection for SqlServerConnection {
         table: &TableName,
     ) -> Result<TableConstraints, DriverError> {
         constraint::describe_constraints(&mut *self.client().await?, table).await
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        let major = self
+            .server_info
+            .version
+            .split('.')
+            .next()
+            .and_then(|major| major.parse().ok())
+            .unwrap_or_default();
+        ddl_detail::describe_table_detail(&mut *self.client().await?, table, major).await
     }
 
     async fn user_management(&mut self) -> Result<UserManagement, DriverError> {

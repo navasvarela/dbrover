@@ -440,3 +440,125 @@ fn generates_mysql_and_mariadb_tables_without_hidden_and_loader_columns() {
     }
     engine.shut_down();
 }
+
+/// On SQL Server: a system-versioned table with hidden period columns, a computed column, a
+/// comment and an index. Copy DDL writes each as what it is and recreates the table, history
+/// and all; generated without the hidden and `_*` columns, it is a plain table that runs.
+#[test]
+fn generates_a_sql_server_table_with_and_without_its_period() {
+    let Some((config, password)) = sqlserver_test_server() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = start(dir.path());
+    let sqlserver = data_source("sqlserver", ConnectionConfig::SqlServer(config));
+    save(&mut engine, &sqlserver, Some(password));
+    let prefix = unique("w20", &sqlserver);
+    let accounts = format!("{prefix}_accounts");
+    let history = format!("{prefix}_history");
+    let created = apply(
+        &mut engine,
+        sqlserver.id,
+        vec![
+            format!(
+                "CREATE TABLE dbo.{accounts} (id int NOT NULL PRIMARY KEY, \
+                 balance decimal(12, 2) NOT NULL, doubled AS (balance * 2) PERSISTED, \
+                 _loaded_at datetime2 NULL, \
+                 valid_from datetime2 GENERATED ALWAYS AS ROW START HIDDEN NOT NULL, \
+                 valid_to datetime2 GENERATED ALWAYS AS ROW END HIDDEN NOT NULL, \
+                 PERIOD FOR SYSTEM_TIME (valid_from, valid_to)) \
+                 WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.{history}))"
+            ),
+            format!(
+                "CREATE INDEX {prefix}_balance ON dbo.{accounts} (balance) INCLUDE (_loaded_at)"
+            ),
+            format!(
+                "EXEC sys.sp_addextendedproperty @name = N'MS_Description', @value = N'twice', \
+                 @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', \
+                 @level1name = N'{accounts}', @level2type = N'COLUMN', @level2name = N'doubled'"
+            ),
+        ],
+    );
+    assert_eq!(created, Ok(()));
+    let path = default_schema(&sqlserver)
+        .child(NodeKind::Folder(FolderKind::Tables), "tables")
+        .child(NodeKind::Table, accounts.clone());
+    let unversion = format!("ALTER TABLE dbo.{accounts} SET (SYSTEM_VERSIONING = OFF)");
+    let drop = format!("DROP TABLE dbo.{accounts}");
+
+    // Read before Copy DDL's copy replaces the table: Copy DDL writes no comments.
+    let scope = load_scope(&mut engine, sqlserver.id, path.clone());
+    let rules = DdlRules {
+        leave_out: vec!["_*".into()],
+        leave_out_kinds: [ColumnKind::Hidden].into_iter().collect(),
+        ..DdlRules::default()
+    };
+    let choices = BTreeMap::new();
+    let generated = generate(
+        &Generation {
+            tables: &scope.tables,
+            views: &[],
+            rules: &rules,
+            choices: &choices,
+            options: GenerateOptions::TAB,
+        },
+        Dialect::SqlServer,
+    );
+    let copied = load_ddl(&mut engine, sqlserver.id, path.clone());
+    let mut again = vec![unversion.clone(), drop.clone()];
+    again.extend(
+        split_statements(&copied, Dialect::SqlServer)
+            .into_iter()
+            .map(|range| copied[range].to_owned()),
+    );
+    let recopied = apply(&mut engine, sqlserver.id, again);
+
+    let mut plain = vec![unversion, drop.clone()];
+    plain.extend(
+        split_statements(&generated.text, Dialect::SqlServer)
+            .into_iter()
+            .map(|range| generated.text[range].to_owned()),
+    );
+    let ran = apply(&mut engine, sqlserver.id, plain);
+    let read = load_scope(&mut engine, sqlserver.id, path);
+    let cleaned = apply(
+        &mut engine,
+        sqlserver.id,
+        vec![drop, format!("DROP TABLE dbo.{history}")],
+    );
+
+    for part in [
+        "doubled AS ([balance]*(2)) PERSISTED",
+        "valid_from datetime2 GENERATED ALWAYS AS ROW START HIDDEN NOT NULL",
+        "PERIOD FOR SYSTEM_TIME (valid_from, valid_to)",
+        "SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.",
+    ] {
+        assert!(copied.contains(part), "{part} in {copied}");
+    }
+    assert_eq!(recopied, Ok(()), "{copied}");
+    assert_eq!(ran, Ok(()), "{}", generated.text);
+    assert_eq!(
+        read.tables[0].columns(Dialect::SqlServer),
+        ["id", "balance", "doubled"]
+    );
+    assert!(
+        generated.text.contains("@level2name = N'doubled'"),
+        "{}",
+        generated.text
+    );
+    let listed: Vec<String> = generated.left_out.iter().map(ToString::to_string).collect();
+    assert!(
+        listed.contains(&format!(
+            "{accounts}: index {prefix}_balance, which names _loaded_at"
+        )),
+        "{listed:?}"
+    );
+    assert!(
+        listed.contains(&format!(
+            "{accounts}: system versioning, which names valid_from"
+        )),
+        "{listed:?}"
+    );
+    assert_eq!(cleaned, Ok(()));
+    engine.shut_down();
+}
