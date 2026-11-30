@@ -880,7 +880,10 @@ fn shows_a_geometry_as_ewkt_and_geojson() {
     harness.get_by_label_contains("x'47500001").click();
     harness.run();
     harness.get_by_label("Point, SRID 4326, 1 point");
-    show_as(&harness, "Geometry");
+    show_as(&harness, "Map").click();
+    harness.run();
+    harness.get_by_label("Geometry").click();
+    harness.run();
     harness.get_by_label("Read from GeoPackage geometry");
     assert!(
         harness
@@ -904,12 +907,79 @@ fn shows_a_geometry_as_ewkt_and_geojson() {
         .click();
     harness.run();
     harness.get_by_label("Polygon, 1 ring, 4 points");
+    show_as(&harness, "Map").click();
+    harness.run();
+    harness.get_by_label("Geometry").click();
+    harness.run();
     assert!(
         harness
             .query_all_by_value("POLYGON ((0 0, 4 0, 4 4, 0 0))")
             .next()
             .is_some()
     );
+}
+
+/// W19f: a geometry shows on a map first; Map of column draws the column's shapes in the
+/// loaded rows, and a geographic shape with a latitude past ±90 says it may be swapped.
+#[test]
+fn draws_a_geometry_and_its_column_on_a_map() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, area TEXT);\
+         INSERT INTO orders VALUES\
+           (1, 'POLYGON((0 0, 4 0, 4 4, 0 0))'),\
+           (2, 'POINT(1 1)'),\
+           (3, 'SRID=4326;POINT(2.35 148.85)');",
+    );
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "3 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness
+        .get_by_label("POLYGON((0 0, 4 0, 4 4, 0 0))")
+        .click();
+    harness.run();
+    show_as(&harness, "Map");
+    harness.get_by_label("Fit");
+    harness.get_by_label("Map of column").click();
+    harness.run();
+    harness.get_by_label("The column's shapes in 3 loaded rows");
+    harness.get_by_label("Latitude 148.85, longitude 2.35? The coordinates may be swapped.");
+
+    // Down the column, the map stays the column's.
+    harness.get_by_label("POINT(1 1)").click();
+    harness.run();
+    harness.get_by_label("The column's shapes in 3 loaded rows");
+}
+
+/// W19f: a JSON field holding GeoJSON shows on a map from the tree's menu.
+#[test]
+fn shows_a_json_fields_geojson_on_a_map() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        r#"CREATE TABLE orders (id INTEGER PRIMARY KEY, detail TEXT);
+           INSERT INTO orders VALUES
+             (1, '{"name": "depot", "where": {"type": "Point", "coordinates": [2.35, 48.85]}}');"#,
+    );
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "1 rows");
+
+    harness.get_by_label_contains(r#"{"name": "depot""#).click();
+    harness.run();
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    harness.get_by_label("where").click_secondary();
+    harness.run();
+    harness.get_by_label("Show on map").click();
+    harness.run();
+    harness.get_by_label("Back to the tree").click();
+    harness.run();
+    harness.get_by_label("where");
 }
 
 /// W19c: a value longer than the grid keeps is read again by its row's key when the panel

@@ -186,6 +186,7 @@ pub fn document_view(ui: &mut Ui, documents: &DocumentResult, index: usize, id: 
             root: "document",
             value,
             syntax: Syntax::ExtendedJson,
+            maps: false,
         }
         .show(ui);
     });

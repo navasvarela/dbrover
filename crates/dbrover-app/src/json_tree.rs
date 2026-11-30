@@ -25,12 +25,26 @@ pub struct JsonTree<'a> {
     pub root: &'a str,
     pub value: &'a Value,
     pub syntax: Syntax,
+    /// Whether a line holding GeoJSON offers **Show on map** (W19f), which the value panel
+    /// answers.
+    pub maps: bool,
 }
 
 impl JsonTree<'_> {
-    /// Draws the tree, its top level unfolded.
-    pub fn show(&self, ui: &mut Ui) {
+    /// Draws the tree, its top level unfolded. Returns the GeoJSON of the line **Show on map**
+    /// was chosen on, if it was.
+    pub fn show(&self, ui: &mut Ui) -> Option<dbrover_geometry::Spatial> {
         self.node(ui, self.root, &Path::default(), self.value);
+        // Kept as an `Option`, which egui's memory takes for its `Default`.
+        ui.ctx()
+            .data_mut(|data| {
+                data.remove_temp::<Option<dbrover_geometry::Spatial>>(self.show_on_map_id())
+            })
+            .flatten()
+    }
+
+    fn show_on_map_id(&self) -> Id {
+        self.id.with("show_on_map")
     }
 
     fn node(&self, ui: &mut Ui, key: &str, path: &Path, value: &Value) {
@@ -107,6 +121,17 @@ impl JsonTree<'_> {
         }
         if ui.button("Copy all").clicked() {
             ui.ctx().copy_text(self.value.to_json());
+        }
+        let geojson = self
+            .maps
+            .then(|| serde_json::from_str(&value.to_json()).ok())
+            .flatten()
+            .and_then(|json| dbrover_geometry::from_json(&json));
+        if let Some(spatial) = geojson
+            && ui.button("Show on map").clicked()
+        {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(self.show_on_map_id(), Some(spatial)));
         }
     }
 }

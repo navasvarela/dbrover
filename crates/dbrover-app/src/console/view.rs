@@ -123,6 +123,10 @@ pub enum ConsoleAction {
     },
     /// Sets the cell at this place to a file's bytes; the app asks which (W19d).
     LoadValue(CellAt),
+    /// Draws the column of the cell at this place, in every loaded row, on one map (W19f).
+    MapColumn(CellAt),
+    /// Selects the cell at this place: its shape was clicked on the column's map.
+    SelectCell(CellAt),
 }
 
 impl From<cell_viewer::PanelAction> for ConsoleAction {
@@ -134,6 +138,8 @@ impl From<cell_viewer::PanelAction> for ConsoleAction {
                 Self::SaveValue { file_name, bytes }
             }
             cell_viewer::PanelAction::Load(at) => Self::LoadValue(at),
+            cell_viewer::PanelAction::MapColumn(at) => Self::MapColumn(at),
+            cell_viewer::PanelAction::Select(at) => Self::SelectCell(at),
         }
     }
 }

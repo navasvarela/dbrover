@@ -404,7 +404,10 @@ latitude** treats it as WGS 84 for that column.
   triangulation), and outlined; a ring that won't triangulate is outlined only.
 - **Simplified for the screen:** each line drops the vertices that fall within half a pixel of
   the last one kept, so a coastline of a million points draws as fast as a square, and
-  zooming in brings the detail back. The parse and the simplification run off the UI thread.
+  zooming in brings the detail back. As built (W19f), the simplification runs each frame on
+  the UI thread, which a value of a few hundred thousand points keeps smooth, and a polygon's
+  triangles are worked out once, in its own coordinates; moving them off the UI thread waits for
+  a value that needs it.
 - **Caps:** one value of up to 5 million vertices; **Map of column** up to 10,000 shapes and
   5 million vertices in all, past which it draws the first ones and says so.
 

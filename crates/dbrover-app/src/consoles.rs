@@ -538,6 +538,14 @@ impl Consoles {
                 data_source: self.open.get(key)?.data_source(),
                 table,
             }),
+            ConsoleAction::MapColumn(at) => {
+                self.open.get_mut(key)?.map_column(at);
+                None
+            }
+            ConsoleAction::SelectCell(at) => {
+                self.open.get_mut(key)?.select_cell(at);
+                None
+            }
             ConsoleAction::CancelReadValue(read) => Some(Command::CancelReadValue {
                 data_source: self.open.get(key)?.data_source(),
                 read,

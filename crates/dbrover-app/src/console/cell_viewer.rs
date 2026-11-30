@@ -14,6 +14,7 @@ use egui::{Id, RichText, ScrollArea, TextEdit};
 
 use super::cell_content::{CellContent, ImageText};
 use super::image_view::{self, ImageSource};
+use super::map_view::{self, MapShape};
 use super::{CellAt, ViewedCell, hex_view};
 use crate::icons;
 use crate::json_tree::JsonTree;
@@ -34,6 +35,28 @@ pub struct OpenPanel {
     /// **Show as**, kept for a column of a result so the arrow keys move down a column without
     /// switching back.
     chosen: HashMap<ColumnAt, Viewer>,
+    /// **Map of column**: a column's geometries in the loaded rows, on one map.
+    column_map: Option<ColumnMap>,
+}
+
+/// A column's geometries, each with its row's place in the grid, for **Map of column**.
+pub struct ColumnMap {
+    column: ColumnAt,
+    shapes: Vec<(usize, dbrover_geometry::Spatial)>,
+    /// Rows past the limit were left out.
+    cut: bool,
+    map: map_view::MapState,
+}
+
+impl ColumnMap {
+    pub fn new(at: CellAt, shapes: Vec<(usize, dbrover_geometry::Spatial)>, cut: bool) -> Self {
+        Self {
+            column: column_at(at),
+            shapes,
+            cut,
+            map: map_view::MapState::default(),
+        }
+    }
 }
 
 /// A column of one statement's result in one run.
@@ -102,6 +125,13 @@ impl ValuePanel {
         }
     }
 
+    /// Shows `map`, a column's geometries, while cells of that column are shown.
+    pub fn show_column_map(&mut self, map: ColumnMap) {
+        if let Self::Open(open) = self {
+            open.column_map = Some(map);
+        }
+    }
+
     /// The shown cell's value is being read as `read`.
     pub fn reading_as(&mut self, read: RunId) {
         if let Some(shown) = self.shown_mut()
@@ -128,6 +158,7 @@ impl ValuePanel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Viewer {
     Image,
+    Map,
     Geometry,
     Tree,
     Text,
@@ -138,6 +169,7 @@ impl Viewer {
     fn label(self) -> &'static str {
         match self {
             Self::Image => "Image",
+            Self::Map => "Map",
             Self::Geometry => "Geometry",
             Self::Tree => "Tree",
             Self::Text => "Text",
@@ -195,7 +227,7 @@ impl ViewedCell {
                 }
             }
             (CellContent::Geometry { bytes, .. }, tree) => {
-                let mut viewers = vec![Viewer::Geometry];
+                let mut viewers = vec![Viewer::Map, Viewer::Geometry];
                 if bytes.is_some() {
                     viewers.push(Viewer::Hex);
                 }
@@ -261,6 +293,10 @@ pub enum PanelAction {
     CancelRead(RunId),
     /// Write the value's bytes to a file the user picks.
     Save { file_name: String, bytes: Vec<u8> },
+    /// Draw the column of the cell at `at`, in every loaded row, on one map.
+    MapColumn(CellAt),
+    /// Select the cell at `at` in the grid: a shape on the column's map was clicked.
+    Select(CellAt),
     /// Set the cell at `at` to the bytes of a file the user picks.
     Load(CellAt),
 }
@@ -306,7 +342,11 @@ pub fn show(
             if let Some(summary) = viewed.content.summary() {
                 ui.weak(summary);
             }
-            contents(ui, viewed, context)
+            let column_map = open
+                .column_map
+                .as_mut()
+                .filter(|map| map.column == column_at(viewed.at));
+            contents(ui, viewed, column_map, context)
         }
         None => {
             ui.weak("Select a cell to see its whole value here.");
@@ -351,6 +391,7 @@ pub fn json_tree(text: &str) -> Option<Value> {
 fn contents(
     ui: &mut egui::Ui,
     viewed: &mut ViewedCell,
+    column_map: Option<&mut ColumnMap>,
     context: PanelContext,
 ) -> Option<PanelAction> {
     if viewed.value.is_none() {
@@ -374,11 +415,95 @@ fn contents(
         }
         Viewer::Hex => hex_viewer(ui, viewed, context.dialect),
         Viewer::Image => image_viewer(ui, viewed, context.dialect),
+        Viewer::Map => map_viewer(ui, viewed, column_map),
         Viewer::Geometry => {
             geometry_viewer(ui, viewed);
             None
         }
     }
+}
+
+/// The shape on plain axes, or, after **Map of column**, the column's shapes with this one
+/// selected; a click on another selects its row.
+fn map_viewer(
+    ui: &mut egui::Ui,
+    viewed: &mut ViewedCell,
+    column_map: Option<&mut ColumnMap>,
+) -> Option<PanelAction> {
+    let CellContent::Geometry { spatial, .. } = &viewed.content else {
+        return None;
+    };
+    let mut fit = false;
+    let mut map_column = false;
+    ui.horizontal(|ui| {
+        fit = ui
+            .button("Fit")
+            .on_hover_text("Show every shape again")
+            .clicked();
+        match &column_map {
+            Some(map) => {
+                let rows = map.shapes.len();
+                let plural = if rows == 1 { "row" } else { "rows" };
+                let cut = if map.cut { ", the first ones" } else { "" };
+                ui.weak(format!(
+                    "The column's shapes in {rows} loaded {plural}{cut}"
+                ));
+            }
+            None => {
+                map_column = ui
+                    .button("Map of column")
+                    .on_hover_text(
+                        "Every loaded row's shape on one map; click one to select its row",
+                    )
+                    .clicked();
+            }
+        }
+    });
+    let action = map_column.then_some(PanelAction::MapColumn(viewed.at));
+    match column_map {
+        Some(map) => {
+            if fit {
+                map.map.fit();
+            }
+            let row = viewed.at.cell.row;
+            let shapes: Vec<MapShape<'_>> = map
+                .shapes
+                .iter()
+                .map(|(shape_row, spatial)| MapShape {
+                    spatial,
+                    selected: *shape_row == row,
+                })
+                .collect();
+            let hint = map_view::swapped_hint(
+                &shapes.iter().map(|shape| shape.spatial).collect::<Vec<_>>(),
+            );
+            if let Some(hint) = hint {
+                ui.colored_label(ui.visuals().warn_fg_color, hint);
+            }
+            let output = map_view::show(ui, &shapes, &mut map.map);
+            let clicked = output.clicked.and_then(|index| map.shapes.get(index));
+            let select = clicked.map(|(row, _)| {
+                let mut at = viewed.at;
+                at.cell.row = *row;
+                PanelAction::Select(at)
+            });
+            return select.or(action);
+        }
+        None => {
+            if fit {
+                viewed.map.fit();
+            }
+            if let Some(hint) = map_view::swapped_hint(&[spatial]) {
+                ui.colored_label(ui.visuals().warn_fg_color, hint);
+            }
+            let shape = MapShape {
+                spatial,
+                selected: false,
+            };
+            map_view::show(ui, std::slice::from_ref(&shape), &mut viewed.map);
+        }
+    }
+    action
 }
 
 /// How the Geometry viewer writes the shape.
@@ -681,7 +806,25 @@ fn bytes_as_text(ui: &mut egui::Ui, bytes: &[u8]) {
 }
 
 /// A JSON value as a tree, with **Copy** for it as stored.
-fn tree_view(ui: &mut egui::Ui, viewed: &ViewedCell, console: u64) {
+/// A field's GeoJSON shown on a map from the tree, until **Back to the tree**.
+pub struct TreeMap {
+    spatial: dbrover_geometry::Spatial,
+    map: map_view::MapState,
+}
+
+fn tree_view(ui: &mut egui::Ui, viewed: &mut ViewedCell, console: u64) {
+    if let Some(shown) = &mut viewed.tree_map {
+        let back = ui.button("Back to the tree").clicked();
+        let shape = MapShape {
+            spatial: &shown.spatial,
+            selected: false,
+        };
+        map_view::show(ui, std::slice::from_ref(&shape), &mut shown.map);
+        if back {
+            viewed.tree_map = None;
+        }
+        return;
+    }
     let (Some(stored), Some(value)) = (&viewed.value, &viewed.tree) else {
         return;
     };
@@ -689,17 +832,27 @@ fn tree_view(ui: &mut egui::Ui, viewed: &ViewedCell, console: u64) {
         if ui.button("Copy").clicked() {
             ui.ctx().copy_text(stored.to_owned());
         }
-        ui.weak("Right-click a field to copy it or its path.");
+        ui.weak("Right-click a field to copy it or its path, or a GeoJSON one to map it.");
     });
-    ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-        JsonTree {
-            id: Id::new(("cell_viewer_tree", console)),
-            root: &viewed.column,
-            value,
-            syntax: viewed.syntax,
-        }
-        .show(ui);
-    });
+    let on_map = ScrollArea::both()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            JsonTree {
+                id: Id::new(("cell_viewer_tree", console)),
+                root: &viewed.column,
+                value,
+                syntax: viewed.syntax,
+                maps: true,
+            }
+            .show(ui)
+        })
+        .inner;
+    if let Some(spatial) = on_map {
+        viewed.tree_map = Some(TreeMap {
+            spatial,
+            map: map_view::MapState::default(),
+        });
+    }
 }
 
 /// A [`text_view`] with **Copy** for the value as stored above it.

@@ -271,6 +271,9 @@ serde = { version = "1.0.229", features = ["derive"] }
 sqlparser = { version = "0.63.0", features = ["visitor"] }
 # `preserve_order` so the cell viewer pretty-prints JSON without sorting its keys.
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
+# Triangulates polygons with holes, for the value panel's map to fill them (W19f): pure Rust,
+# a port of Mapbox's earcut (docs/value-viewers.md, question 7).
+earcutr = "0.5.0"
 # Well-Known Text, as the value panel reads a geometry written in it (W19e). Without geo-types,
 # which DbRover doesn't use.
 wkt = { version = "0.15.0", default-features = false }

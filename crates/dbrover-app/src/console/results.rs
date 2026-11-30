@@ -1634,7 +1634,7 @@ fn viewed_cell(
 
 /// What `column`'s values are, from the type the result gives it or, where the result gives
 /// none (PostgreSQL's console), the type the table it was read from declares.
-fn column_content(
+pub(super) fn column_content(
     statement: &StatementView,
     column: usize,
     dialect: Option<Dialect>,

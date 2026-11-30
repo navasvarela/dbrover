@@ -32,6 +32,7 @@ dbrover-schema.workspace = true
 dbrover-sql.workspace = true
 dbrover-store.workspace = true
 directories.workspace = true
+earcutr.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_dock.workspace = true

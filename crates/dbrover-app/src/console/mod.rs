@@ -18,6 +18,7 @@ mod grid;
 mod hex_view;
 mod image_view;
 mod keys;
+mod map_view;
 pub(crate) mod plan;
 mod problems;
 mod results;
@@ -540,6 +541,10 @@ struct Completion {
     snippets: Vec<(String, SnippetBody)>,
 }
 
+/// The most shapes **Map of column** draws: enough rows to see where they all are, few enough
+/// to draw at once (`docs/value-viewers.md`, question 9).
+const MAX_MAPPED_SHAPES: usize = 10_000;
+
 /// The one column of an export that writes documents whole, which no format writes out.
 const DOCUMENT_COLUMN: &str = "document";
 
@@ -581,6 +586,9 @@ pub struct ViewedCell {
     image: image_view::ImageState,
     /// WKT or GeoJSON, for a geometry.
     geometry_text: cell_viewer::GeometryText,
+    map: map_view::MapState,
+    /// A field's GeoJSON shown on a map from the tree.
+    tree_map: Option<cell_viewer::TreeMap>,
 }
 
 impl ViewedCell {
@@ -611,6 +619,8 @@ impl ViewedCell {
             hex: hex_view::HexState::default(),
             image: image_view::ImageState::default(),
             geometry_text: cell_viewer::GeometryText::default(),
+            map: map_view::MapState::default(),
+            tree_map: None,
         };
         viewed.shown_as = viewed.viewers()[0];
         viewed
@@ -1953,6 +1963,54 @@ impl QueryConsole {
     /// without one.
     pub fn dialect(&self) -> Option<Dialect> {
         self.language.dialect()
+    }
+
+    /// Draws the column of the cell at `at`, in the loaded rows, on the value panel's map:
+    /// up to [`MAX_MAPPED_SHAPES`] shapes and [`map_view::MAX_VERTICES`] vertices, the first
+    /// ones in the grid's order, saying so past them.
+    pub fn map_column(&mut self, at: CellAt) {
+        let dialect = self.dialect();
+        let Some(statement) = self
+            .run
+            .as_ref()
+            .filter(|run| run.id == at.run)
+            .and_then(|run| run.statements.get(at.statement))
+        else {
+            return;
+        };
+        let column = results::column_content(statement, at.cell.column, dialect);
+        let (mut shapes, mut vertices, mut cut) = (Vec::new(), 0, false);
+        for (position, &index) in statement.grid.order().iter().enumerate() {
+            if shapes.len() == MAX_MAPPED_SHAPES || vertices > map_view::MAX_VERTICES {
+                cut = true;
+                break;
+            }
+            let value = statement
+                .rows
+                .get(index)
+                .and_then(|row| row.get(at.cell.column));
+            let Some(Some(value)) = value else {
+                continue;
+            };
+            if let cell_content::CellContent::Geometry { spatial, .. } =
+                cell_content::CellContent::of(value, column)
+            {
+                vertices += spatial.geometry.coords().count();
+                shapes.push((position, *spatial));
+            }
+        }
+        self.value_panel
+            .show_column_map(cell_viewer::ColumnMap::new(at, shapes, cut));
+    }
+
+    /// Selects the cell at `at` in the grid, which the value panel then shows.
+    pub fn select_cell(&mut self, at: CellAt) {
+        if let Some(statement) = self
+            .current_run_mut(at.run)
+            .and_then(|run| run.statements.get_mut(at.statement))
+        {
+            statement.grid.select(at.cell);
+        }
     }
 
     /// The value panel's value is being read as `read`.
