@@ -789,6 +789,29 @@ fn write_stored(
     let mut foreign_keys = Vec::new();
     let move_foreign_keys = several && dialect == Dialect::Mysql;
     let left_out = decision.left_out.clone();
+    // MariaDB adds a system-versioned table's `row_end` to its primary key; a key that loses
+    // only that keeps the columns the user gave it.
+    let periods: BTreeSet<String> = table
+        .details
+        .iter()
+        .filter(|detail| detail.period.is_some())
+        .map(|detail| detail.name.to_lowercase())
+        .filter(|name| left_out.contains(name))
+        .collect();
+    for item in &mut statement.items {
+        let only_periods = item.kind == stored::ItemKind::PrimaryKey
+            && !periods.is_empty()
+            && item.names.iter().any(|name| periods.contains(name))
+            && item
+                .names
+                .iter()
+                .all(|name| periods.contains(name) || !left_out.contains(name));
+        if only_periods {
+            item.text = item.without_columns(&periods, dialect);
+            item.names.retain(|name| !periods.contains(name));
+        }
+    }
+    let mut versioning_gone = !periods.is_empty();
     let mut keep = Vec::with_capacity(statement.items.len());
     for item in &statement.items {
         let gone = names::first_named(&left_out, item.names.iter());
@@ -802,6 +825,7 @@ fn write_stored(
                 false
             }
             (stored::ItemKind::Period, Some(column)) => {
+                versioning_gone = true;
                 notes.push(LeftOut::Part {
                     table: name.clone(),
                     part: "system versioning",
@@ -851,6 +875,7 @@ fn write_stored(
                     stored::OptionKind::Counter => !options.parts.storage,
                     stored::OptionKind::Comment => !options.parts.comments,
                     stored::OptionKind::Partitioning => !options.parts.partitioning,
+                    stored::OptionKind::Versioning => versioning_gone,
                 })
                 .map(|(range, _)| range)
                 .collect();

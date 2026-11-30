@@ -262,3 +262,181 @@ fn copy_ddl_follows_the_rules_and_says_what_they_left_out() {
     );
     engine.shut_down();
 }
+
+/// What the table holds, read back as the server stores it.
+fn stored_columns(scope: &Scope) -> Vec<String> {
+    scope.tables[0].columns(scope.dialect)
+}
+
+/// On MySQL and MariaDB, whose test login may use only its own database: tables with invisible,
+/// generated, loader and (on MariaDB) period columns, and on MySQL a generated invisible
+/// primary key, each generated without the hidden and system columns and the loader's, then
+/// dropped and created again from what was generated, which then holds the same table without
+/// them, the rest of its statement as the server wrote it.
+fn check_mysql_generation(engine: &mut TestEngine, data_source: &DataSource, password: Password) {
+    save(engine, data_source, Some(password));
+    let prefix = unique("w20", data_source);
+    let mariadb = data_source.name == "mariadb";
+    let customers = format!("{prefix}_customers");
+    let orders = format!("{prefix}_orders");
+    let versioned = format!("{prefix}_versioned");
+    let mut statements = vec![
+        format!("CREATE TABLE {customers} (id int NOT NULL PRIMARY KEY, name varchar(40))"),
+        format!(
+            "CREATE TABLE {orders} (id int NOT NULL, customer_id int, \
+             note varchar(20) INVISIBLE, subtotal int NOT NULL, \
+             total int GENERATED ALWAYS AS (subtotal * 2) STORED, \
+             _loaded_at datetime DEFAULT CURRENT_TIMESTAMP, \
+             PRIMARY KEY (id), KEY {prefix}_loaded (_loaded_at), \
+             CONSTRAINT {prefix}_customer_fk FOREIGN KEY (customer_id) \
+               REFERENCES {customers} (id)) COMMENT = 'orders'"
+        ),
+    ];
+    if mariadb {
+        statements.push(format!(
+            "CREATE TABLE {versioned} (id int NOT NULL PRIMARY KEY, amount int, \
+             row_start TIMESTAMP(6) GENERATED ALWAYS AS ROW START, \
+             row_end TIMESTAMP(6) GENERATED ALWAYS AS ROW END, \
+             PERIOD FOR SYSTEM_TIME (row_start, row_end)) WITH SYSTEM VERSIONING"
+        ));
+    } else {
+        // What `sql_generate_invisible_primary_key` adds, which the test login may not turn on
+        // (it needs SESSION_VARIABLES_ADMIN): the catalog describes the two alike.
+        statements.push(format!(
+            "CREATE TABLE {versioned} (my_row_id bigint unsigned NOT NULL AUTO_INCREMENT \
+             INVISIBLE PRIMARY KEY, at datetime, kind varchar(10))"
+        ));
+    }
+    assert_eq!(
+        apply(engine, data_source.id, statements),
+        Ok(()),
+        "{}",
+        data_source.name
+    );
+    let table_path = |name: &str| {
+        default_schema(data_source)
+            .child(NodeKind::Folder(FolderKind::Tables), "tables")
+            .child(NodeKind::Table, name)
+    };
+    let rules = DdlRules {
+        leave_out: vec!["_*".into()],
+        leave_out_kinds: [ColumnKind::Hidden, ColumnKind::System]
+            .into_iter()
+            .collect(),
+        ..DdlRules::default()
+    };
+    let choices = BTreeMap::new();
+    let mut results = Vec::new();
+    for table in [&orders, &versioned] {
+        let scope = load_scope(engine, data_source.id, table_path(table));
+        let generated = generate(
+            &Generation {
+                tables: &scope.tables,
+                views: &[],
+                rules: &rules,
+                choices: &choices,
+                options: GenerateOptions {
+                    naming: Naming::Bare,
+                    ..GenerateOptions::TAB
+                },
+            },
+            Dialect::Mysql,
+        );
+        let mut run = vec![format!("DROP TABLE {table}")];
+        run.extend(
+            split_statements(&generated.text, Dialect::Mysql)
+                .into_iter()
+                .map(|range| generated.text[range].to_owned()),
+        );
+        let ran = apply(engine, data_source.id, run);
+        let again = load_scope(engine, data_source.id, table_path(table));
+        results.push((generated, ran, stored_columns(&again)));
+    }
+    let cleaned = apply(
+        engine,
+        data_source.id,
+        vec![
+            format!("DROP TABLE {orders}"),
+            format!("DROP TABLE {versioned}"),
+            format!("DROP TABLE {customers}"),
+        ],
+    );
+    let name = &data_source.name;
+    let (orders_ddl, ran, columns) = &results[0];
+    assert_eq!(*ran, Ok(()), "{name}: {}", orders_ddl.text);
+    assert_eq!(
+        columns,
+        &["id", "customer_id", "subtotal", "total"],
+        "{name}"
+    );
+    for part in [
+        "GENERATED ALWAYS AS",
+        "COMMENT='orders'",
+        "FOREIGN KEY (`customer_id`)",
+    ] {
+        assert!(
+            orders_ddl.text.contains(part),
+            "{name}: {part} in {}",
+            orders_ddl.text
+        );
+    }
+    assert!(
+        !orders_ddl.text.contains("ENGINE=InnoDB"),
+        "{name}: {}",
+        orders_ddl.text
+    );
+    let listed: Vec<String> = orders_ddl
+        .left_out
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let index = format!("{orders}: index {prefix}_loaded, which names _loaded_at");
+    assert!(listed.contains(&index), "{name}: {listed:?}");
+    let (versioned_ddl, ran, columns) = &results[1];
+    assert_eq!(*ran, Ok(()), "{name}: {}", versioned_ddl.text);
+    if mariadb {
+        assert_eq!(columns, &["id", "amount"]);
+        assert!(
+            versioned_ddl.text.contains("PRIMARY KEY (`id`)"),
+            "{}",
+            versioned_ddl.text
+        );
+        assert!(
+            !versioned_ddl.text.contains("SYSTEM"),
+            "{}",
+            versioned_ddl.text
+        );
+    } else {
+        assert_eq!(columns, &["at", "kind"]);
+    }
+    assert_eq!(cleaned, Ok(()));
+}
+
+#[test]
+fn generates_mysql_and_mariadb_tables_without_hidden_and_loader_columns() {
+    let servers = mysql_test_servers();
+    if servers.is_empty() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = start(dir.path());
+    // The MariaDB server is the one `DBROVER_TEST_MARIADB_URL` names, by its port.
+    let mariadb_port = std::env::var("DBROVER_TEST_MARIADB_URL")
+        .ok()
+        .and_then(|url| {
+            url.rsplit(':')
+                .next()
+                .and_then(|rest| rest.split('/').next())
+                .and_then(|port| port.parse::<u16>().ok())
+        });
+    for (config, password) in servers {
+        let name = if config.server.port.number() == mariadb_port {
+            "mariadb"
+        } else {
+            "mysql"
+        };
+        let data_source = data_source(name, ConnectionConfig::Mysql(config));
+        check_mysql_generation(&mut engine, &data_source, password);
+    }
+    engine.shut_down();
+}

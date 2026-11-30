@@ -6,6 +6,7 @@
 mod accounts;
 mod activity;
 mod catalog;
+mod ddl_detail;
 mod errors;
 mod execution;
 mod search;
@@ -19,8 +20,8 @@ use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, Connection, DriverError,
     KeptInGrid, MysqlConfig, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection,
     RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId,
-    SessionStop, StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch,
-    TlsMode, TransactionStatus, UserManagement,
+    SessionStop, StopOutcome, TableConstraints, TableDescription, TableDetail, TableName,
+    TablesToSearch, TlsMode, TransactionStatus, UserManagement,
 };
 use mysql_async::consts::StatusFlags;
 use mysql_async::prelude::Queryable;
@@ -262,6 +263,14 @@ impl Connection for MysqlConnection {
     ) -> Result<TableConstraints, DriverError> {
         let flavour = Flavour::of(&self.server_info);
         table::describe_constraints(&mut *self.conn.lock().await, table, flavour).await
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        let flavour = Flavour::of(&self.server_info);
+        ddl_detail::describe_table_detail(&mut *self.conn.lock().await, table, flavour).await
     }
 
     async fn user_management(&mut self) -> Result<UserManagement, DriverError> {

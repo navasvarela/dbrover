@@ -255,6 +255,45 @@ impl Item {
         Some((table, columns))
     }
 
+    /// The key without `names` (lowercased) in its column list, each with the comma before or
+    /// after it: MariaDB adds a system-versioned table's `row_end` to its primary key itself.
+    pub(super) fn without_columns(&self, names: &BTreeSet<String>, dialect: Dialect) -> String {
+        let tokens = tokenize(&self.text, dialect);
+        let mut drop = vec![false; tokens.len()];
+        let mut depth = 0usize;
+        for (index, token) in tokens.iter().enumerate() {
+            match text(&self.text, token) {
+                "(" => depth += 1,
+                ")" => depth = depth.saturating_sub(1),
+                _ if depth == 1 => {
+                    let named = identifier(&self.text, token, dialect)
+                        .is_some_and(|name| names.contains(&name.to_lowercase()));
+                    if named {
+                        drop[index] = true;
+                        // The comma after it, or else the one before it.
+                        let after = (index + 1..tokens.len())
+                            .find(|&next| !tokens[next].kind.is_trivia())
+                            .filter(|&next| text(&self.text, &tokens[next]) == ",");
+                        let before = (0..index)
+                            .rev()
+                            .find(|&previous| !tokens[previous].kind.is_trivia())
+                            .filter(|&previous| text(&self.text, &tokens[previous]) == ",");
+                        if let Some(comma) = after.or(before) {
+                            drop[comma] = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        tokens
+            .iter()
+            .zip(drop)
+            .filter(|(_, dropped)| !dropped)
+            .map(|(token, _)| text(&self.text, token))
+            .collect()
+    }
+
     /// The item without its `COMMENT '…'`, where it has one.
     pub(super) fn without_comment(&self, dialect: Dialect) -> String {
         without_comment(&self.text, dialect)
@@ -388,6 +427,8 @@ pub(super) enum OptionKind {
     Counter,
     Comment,
     Partitioning,
+    /// MariaDB's `WITH SYSTEM VERSIONING`, which goes with the period columns.
+    Versioning,
 }
 
 /// The tail's clauses, by byte range in the tail, where the dialect's tail is understood;
@@ -441,6 +482,28 @@ fn mysql_options(tail: &str) -> Result<Vec<(Range<usize>, OptionKind)>, Refusal>
         }
         let start = token.range.start;
         let first_word = token_text.to_ascii_uppercase();
+        if first_word == "WITH" {
+            // MariaDB's `WITH SYSTEM VERSIONING`, three words and no `=`.
+            let words: Vec<&Token> = tokens[index..]
+                .iter()
+                .filter(|token| !token.kind.is_trivia())
+                .take(3)
+                .collect();
+            let spelled: Vec<String> = words
+                .iter()
+                .map(|token| tail[token.range.clone()].to_ascii_uppercase())
+                .collect();
+            if spelled != ["WITH", "SYSTEM", "VERSIONING"] {
+                return Err("its table options aren't in a form DbRover reads");
+            }
+            let end = words[2].range.end;
+            options.push((start..end, OptionKind::Versioning));
+            index = tokens
+                .iter()
+                .position(|token| token.range.start >= end)
+                .unwrap_or(tokens.len());
+            continue;
+        }
         // Words up to `=`, then one value.
         while let Some(token) = tokens.get(index) {
             if &tail[token.range.clone()] == "=" {

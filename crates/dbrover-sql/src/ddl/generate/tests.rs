@@ -787,8 +787,9 @@ ALTER TABLE shop.orders ADD CONSTRAINT `orders_customer_fk` FOREIGN KEY (`custom
 
 #[test]
 fn mariadb_without_its_period_columns_is_a_plain_table() {
-    let period = |name: &str| ColumnDetail {
+    let period = |name: &str, which| ColumnDetail {
         kinds: [ColumnKind::System].into_iter().collect(),
+        period: Some(which),
         ..detail(name)
     };
     let generated = run(
@@ -797,8 +798,8 @@ fn mariadb_without_its_period_columns_is_a_plain_table() {
             "shop",
             MARIADB_PRICES,
             vec![
-                period("row_start"),
-                period("row_end"),
+                period("row_start", PeriodColumn::RowStart),
+                period("row_end", PeriodColumn::RowEnd),
                 ColumnDetail {
                     kinds: [ColumnKind::Hidden].into_iter().collect(),
                     ..detail("note")
@@ -813,10 +814,34 @@ fn mariadb_without_its_period_columns_is_a_plain_table() {
         generated.text,
         "CREATE TABLE `prices` (
   `id` int(11) NOT NULL,
-  `amount` int(11) DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci WITH SYSTEM VERSIONING;
+  `amount` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 "
     );
+    assert!(
+        !generated.left_out.iter().any(LeftOut::is_warning),
+        "the key MariaDB extended keeps its own columns: {:?}",
+        generated.left_out
+    );
+    let kept = run(
+        &[stored("prices", "shop", MARIADB_PRICES, Vec::new())],
+        &DdlRules::default(),
+        GenerateOptions::TAB,
+        Dialect::Mysql,
+    );
+    assert!(
+        kept.text.contains("PERIOD FOR SYSTEM_TIME"),
+        "{}",
+        kept.text
+    );
+    // Storage options are off, but versioning is what the table is, and stays with its period.
+    assert!(
+        kept.text.contains("PRIMARY KEY (`id`,`row_end`),\n  PERIOD FOR SYSTEM_TIME (`row_start`, `row_end`)\n) WITH SYSTEM VERSIONING;"),
+        "{}",
+        kept.text
+    );
+    assert!(kept.left_out.is_empty(), "{:?}", kept.left_out);
 }
 
 #[test]
