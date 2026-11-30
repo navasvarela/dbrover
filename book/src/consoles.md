@@ -494,6 +494,65 @@ doesn't, yet).
   value; drag its edge to make it wider. XML is shown indented; **Copy** copies it as stored.
 
   ![The value panel, showing a JSON column as a tree](images/value-panel.png)
+- **Images, bytes and shapes.** The value panel picks a viewer by itself, from the column's type
+  and then the value, and **Show as** in its header lists every viewer that can read the value.
+  A choice is kept for that column of that result, so the arrow keys move down a column without
+  switching back. A line under the column's name says what the value is: *PNG image, 4.2 KB*,
+  *Polygon, SRID 4326, 1 ring, 5 points*, *gzip data, 220.4 KB*.
+
+  ![A product's photo in the value panel](images/value-image.png)
+
+  **Image** draws PNG, JPEG, GIF and WebP (their first frame), BMP, ICO and SVG, fitted to the
+  panel. **100%** shows it pixel for pixel, **−**, **+** or ⌘-scroll zoom it, a drag moves it,
+  and a double-click fits it again. A JPEG is turned the way the camera held it. An image in
+  text, as Base64 or a `data:image/…` URL, shows the same way. AVIF, HEIC and TIFF are named but
+  not drawn, and a link to an image is never fetched.
+
+  **Hex** shows any bytes as an offset, sixteen bytes in two groups (eight in a narrow panel)
+  and the same bytes as text, `.` for each one that isn't printable. Click a byte, then
+  Shift-click or drag to select more; the line above says where the selection starts and how
+  long it is, and **Go to** jumps to an offset typed in hex (`0x1F0`) or decimal. **Copy as**
+  copies the selection, or the whole value, as hex, as the database's own literal
+  (`X'1F8B0800'` on SQLite), as Base64 or as text, and as an image once one is drawn. Sixteen
+  bytes are also shown as a UUID. **Text** decodes the bytes as UTF-8 and says how many weren't
+  valid.
+
+  ![A photo's bytes in the hex view, four of them selected](images/value-hex.png)
+
+  **Save…** writes the value's bytes, as stored, to a file named after the column, the row's key
+  and what the value is: `photo-1.png`. In rows you can edit, **Load from file…** sets a binary
+  cell to a file's bytes, up to 16 MiB; **Submit** writes them with your other changes, and the
+  [history](history.md) keeps the statement with the long literal cut.
+- **Long binary values.** A cell keeps up to 64 KiB of each binary value; a longer one says what
+  it is and how big, `<JPEG image, 2.3 MB>`, so a column of photos costs little memory. When the
+  value panel shows one, it reads the value again by its row's key, up to 64 MiB, saying
+  *Reading 2.3 MB…* with **Cancel**; selecting another cell stops it. This needs rows from one
+  table with a primary key: in a join or an aggregate the panel says why it can't. Both limits
+  are in **Settings › Grid**. PostgreSQL sends a `bytea` whole whatever the cell keeps; select
+  `substring(column FROM 1 FOR n)` to send less.
+- **Geometries.** PostGIS's `geometry` and `geography`, MySQL's and MariaDB's spatial types,
+  GeoPackage and SpatiaLite blobs in SQLite, DuckDB's `GEOMETRY`, SQL Server's `geometry` and
+  `geography`, ClickHouse's geo types, and WKT, EWKT or GeoJSON in any text are recognised.
+  **Map** draws them on plain axes, labelled in longitude and latitude for geographic data:
+  polygons filled with their holes, lines, and points. Scroll or pinch to zoom about the
+  pointer, drag to move, **Fit** or a double-click to see it all; the corner shows the
+  coordinates under the pointer, or a vertex's own. A latitude past ±90 says the coordinates
+  may be swapped. **Geometry** writes the value as EWKT (WKT without an SRID) or GeoJSON, with
+  **Copy**. In a SQL Server console query, a `geography` is read as a `geometry`, since the
+  server doesn't say which; a table's data tab knows.
+
+  ![A store's floor area on plain axes, in longitude and latitude](images/value-map.png)
+
+  **Map of column** draws the column's shapes in every loaded row on one map, the selected
+  row's in the accent colour; click a shape to select its row. In a JSON value, right-click a
+  field holding GeoJSON for **Show on map**.
+
+  ![Three stores' floor areas on one map](images/value-map-column.png)
+
+  Nothing is fetched to draw a map. **Settings › Value panel › Map background** can put
+  OpenStreetMap's tiles, or a tile server of your own, behind shapes in WGS 84 or Web Mercator;
+  the tiles are fetched for the area on screen, so the server learns which part of the world
+  you look at.
 - **JSON as a tree.** A JSON object or array opens as a tree: a PostgreSQL `json` or `jsonb`,
   MySQL `JSON`, DuckDB or ClickHouse `JSON` column, or JSON text in SQLite. Each field and item
   is on a line with its type; click an object or array to unfold or fold it. Right-click a line

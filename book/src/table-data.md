@@ -37,6 +37,10 @@ After a submit, deleted rows leave the grid and changed cells keep their values.
 rows, the query runs again, so they show what the database filled in for them, such as a
 generated id.
 
+A binary column, such as a photo, is set from a file with **Load from file…** in the value
+panel, which also shows it as an image, in a hex view or as a shape on a map (see
+[Images, bytes and shapes](consoles.md#results)).
+
 On a **careful** data source, Submit first asks, naming the data source and what will happen:
 *this inserts 1 row, updates 2 edited rows and deletes 1 row*. A **read-only** data source's
 rows can't be changed. Every statement Submit sends is in the console's **History**, with the

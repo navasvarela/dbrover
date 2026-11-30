@@ -727,7 +727,7 @@ fn the_value_panel_names_a_blob_by_its_first_bytes() {
 }
 
 /// W19c: bytes show in the hex view, with the offset, each byte and the bytes as text. A click
-/// and a Shift-click select bytes, which Copy ▾ copies; Show as › Text decodes them; Save…
+/// and a Shift-click select bytes, which Copy as copies; Show as › Text decodes them; Save…
 /// writes the value whole.
 #[test]
 fn shows_bytes_in_the_hex_view_and_copies_and_saves_them() {
@@ -765,7 +765,7 @@ fn shows_bytes_in_the_hex_view_and_copies_and_saves_them() {
         .click_modifiers(egui::Modifiers::SHIFT);
     harness.run();
     harness.get_by_label("Offset 0x1, 3 bytes selected");
-    harness.get_by_label("Copy ▾").click();
+    harness.get_by_label("Copy as").click();
     harness.run();
     harness.get_by_label("As hex").click();
     harness.step();
@@ -826,7 +826,7 @@ fn shows_an_image_and_loads_a_file_into_its_cell() {
     harness.get_by_label_contains("x'89504e47").click();
     step_until_visible(&mut harness, "3 × 2 pixels");
     show_as(&harness, "Image");
-    harness.get_by_label("Copy ▾").click();
+    harness.get_by_label("Copy as").click();
     harness.run();
     harness.get_by_label("As an image").click();
     harness.step();
@@ -1022,6 +1022,136 @@ fn draws_geographic_shapes_over_the_chosen_tiles() {
         "SRID 27700 isn't placed on the map; DbRover converts only between WGS 84 and Web \
          Mercator.",
     );
+}
+
+/// The milestone's exit (`docs/value-viewers.md`), on SQLite: a product's photo shows as a
+/// picture with its format and size, Save… writes the same bytes, and Show as › Hex shows them
+/// with offsets; a 5 MB blob in a keyed table is read when shown, and one in a join says why it
+/// can't be (`says_why_a_long_value_of_a_join_cant_be_read_again`); a geometry in SRID 4326 is drawn on axes in longitude and latitude, written as
+/// EWKT and GeoJSON, and Map of column selects a row when its shape is clicked; PostGIS's hex
+/// EWKB, as recorded from 3.5, shows the same way; and with no map background, no tile is
+/// asked for. The servers' part, MySQL's polygon and PostgreSQL's `bytea` read by key, is in
+/// the engine's tests (`reads_each_servers_geometries`,
+/// `reads_a_long_binary_value_by_its_rows_key_on_each_server`).
+#[test]
+fn w19_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB, area TEXT);",
+    );
+    let photo = png(64, 48);
+    let mut big = vec![0x1f, 0x8b, 0x08];
+    big.resize(5_000_000, 7);
+    let connection = rusqlite::Connection::open(dir.path().join("shop.db")).unwrap();
+    for (id, value, area) in [
+        (
+            1,
+            photo.clone(),
+            "SRID=4326;POLYGON((2.30 48.80, 2.33 48.80, 2.33 48.83, 2.30 48.83, 2.30 48.80))",
+        ),
+        (
+            2,
+            big,
+            "SRID=4326;POLYGON((2.335 48.80, 2.40 48.80, 2.40 48.85, 2.335 48.80))",
+        ),
+        (
+            3,
+            Vec::new(),
+            "0101000020E6100000CDCCCCCCCCCC0240CDCCCCCCCC6C4840",
+        ),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO orders VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, value, area],
+            )
+            .unwrap();
+    }
+    let saved = dir.path().join("photo.png");
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    let answer = saved.clone();
+    harness.state_mut().pick_value_path = Box::new(move |_| Some(answer.clone()));
+    open_orders(&mut harness, "3 rows");
+
+    // The photo: drawn, saved byte for byte, then its bytes with offsets.
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label_contains("x'89504e47").click();
+    step_until_visible(&mut harness, "64 × 48 pixels");
+    harness.get_by_label_contains("PNG image, ");
+    harness.get_by_label("Save…").click();
+    step_until(&mut harness, "the photo to be saved", |harness| {
+        harness
+            .query_by_label_contains("Saved the value to")
+            .is_some()
+    });
+    assert_eq!(std::fs::read(&saved).unwrap(), photo);
+    show_as(&harness, "Image").click();
+    harness.run();
+    harness.get_by_label("Hex").click();
+    harness.run();
+    harness.get_by_label("00000000  ");
+
+    // The 5 MB blob: named in its cell, read by its key when shown.
+    harness.get_by_label("<gzip data, 5.0 MB>").click();
+    step_until_visible(&mut harness, "00000000  ");
+    harness.get_by_label("1F");
+
+    // A geometry on axes in longitude and latitude, as EWKT and GeoJSON.
+    harness
+        .get_by_label_contains("SRID=4326;POLYGON((2.30")
+        .click();
+    harness.run();
+    harness.get_by_label("Polygon, SRID 4326, 1 ring, 5 points");
+    show_as(&harness, "Map");
+    harness.get_by_label("Map of column").click();
+    harness.run();
+    harness.get_by_label("The column's shapes in 3 loaded rows");
+    assert!(
+        crate::map_tiles::take_wanted(&harness.ctx).is_empty(),
+        "no tile asked for without a map background"
+    );
+
+    // A click right of the middle, on the second polygon, which fills the right half of what
+    // the map shows, selects its row.
+    let map = harness.get_by_label("Map").rect();
+    let inner = egui::Rect::from_min_max(
+        map.min + egui::vec2(52.0, 0.0),
+        map.max - egui::vec2(0.0, 18.0),
+    );
+    let target = inner.center() + egui::vec2(inner.width() * 0.2, 0.0);
+    harness.hover_at(target);
+    harness.drag_at(target);
+    harness.drop_at(target);
+    harness.run();
+    harness.get_by_label("Polygon, SRID 4326, 1 ring, 4 points");
+
+    show_as(&harness, "Map").click();
+    harness.run();
+    harness.get_by_label("Geometry").click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_value("SRID=4326;POLYGON ((2.335 48.8, 2.4 48.8, 2.4 48.85, 2.335 48.8))")
+            .next()
+            .is_some()
+    );
+    harness.get_by_label("GeoJSON").click();
+    harness.run();
+    let geojson = egui_kittest::kittest::By::new().predicate(|node| {
+        node.value()
+            .is_some_and(|value| value.contains("\"Polygon\""))
+    });
+    assert!(harness.query_all(geojson).next().is_some());
+
+    // PostGIS's hex EWKB, as PostGIS 3.5 wrote it.
+    harness
+        .get_by_label("0101000020E6100000CDCCCCCCCCCC0240CDCCCCCCCC6C4840")
+        .click();
+    harness.run();
+    harness.get_by_label("Point, SRID 4326, 1 point");
 }
 
 /// W19c: a value longer than the grid keeps is read again by its row's key when the panel

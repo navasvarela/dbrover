@@ -897,6 +897,38 @@ const SCENES: &[Scene] = &[
         needs: &[],
     },
     Scene {
+        name: "value-image",
+        data_sources: FixtureSources::Shop,
+        play: value_image,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
+        name: "value-hex",
+        data_sources: FixtureSources::Shop,
+        play: value_hex,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
+        name: "value-map",
+        data_sources: FixtureSources::Shop,
+        play: value_map,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
+        name: "value-map-column",
+        data_sources: FixtureSources::Shop,
+        play: value_map_column,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
         name: "parameters",
         data_sources: FixtureSources::Shop,
         play: parameters,
@@ -2945,6 +2977,159 @@ fn value_panel(harness: &mut Harness<'static, DbRoverApp>, _: &Fixture) {
         .click();
     harness.run_ok();
     step_until_visible(harness, "Value of profile");
+}
+
+/// The value panel's pictures (W19): a photo of each of the first products, which the scene
+/// draws, and three stores' floor areas in Paris as GeoPackage polygons in WGS 84. Added by the
+/// value panel's scenes alone, so the other pictures' explorer keeps the shop's tables.
+fn add_photos_and_stores(fixture: &Fixture) {
+    let connection = rusqlite::Connection::open(fixture.dir.path().join("shop.db")).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE product_photos (product_id INTEGER PRIMARY KEY, photo BLOB NOT NULL);
+             CREATE TABLE stores (id INTEGER PRIMARY KEY, name TEXT NOT NULL, area POLYGON);",
+        )
+        .unwrap();
+    for (product, hue) in [(1, [214, 98, 52]), (2, [64, 132, 196]), (3, [92, 160, 96])] {
+        connection
+            .execute(
+                "INSERT INTO product_photos VALUES (?1, ?2)",
+                rusqlite::params![product, product_photo(hue)],
+            )
+            .unwrap();
+    }
+    for (id, name, (west, south)) in [
+        (1, "Rivoli", (2.3445, 48.8590)),
+        (2, "Marais", (2.3590, 48.8575)),
+        (3, "Bastille", (2.3685, 48.8530)),
+    ] {
+        let ring = [
+            (west, south),
+            (west + 0.0040, south),
+            (west + 0.0046, south + 0.0021),
+            (west + 0.0004, south + 0.0026),
+            (west, south),
+        ];
+        connection
+            .execute(
+                "INSERT INTO stores VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, name, geopackage_polygon(&ring)],
+            )
+            .unwrap();
+    }
+}
+
+/// A product's photo, as the fixture draws one: a soft backdrop, a lit floor and the product,
+/// a rounded block in its colour.
+fn product_photo([red, green, blue]: [u8; 3]) -> Vec<u8> {
+    let (width, height) = (480_u32, 320_u32);
+    let photo = image::RgbaImage::from_fn(width, height, |x, y| {
+        let (fx, fy) = (
+            f64::from(x) / f64::from(width),
+            f64::from(y) / f64::from(height),
+        );
+        let inside = (fx - 0.5).abs() < 0.28 && (fy - 0.52).abs() < 0.2;
+        let shade = |channel: u8, light: f64| {
+            // Within 0..=255 by construction.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let value = (f64::from(channel) * light).clamp(0.0, 255.0) as u8;
+            value
+        };
+        if inside {
+            let light = 1.15 - 0.5 * (fy - 0.32);
+            image::Rgba([
+                shade(red, light),
+                shade(green, light),
+                shade(blue, light),
+                255,
+            ])
+        } else {
+            let backdrop = if fy > 0.72 { 0.82 } else { 0.94 - 0.1 * fy };
+            image::Rgba([
+                shade(250, backdrop),
+                shade(246, backdrop),
+                shade(240, backdrop),
+                255,
+            ])
+        }
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(photo)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    png.into_inner()
+}
+
+/// A polygon's ring as a GeoPackage geometry blob in SRID 4326, without an envelope.
+fn geopackage_polygon(ring: &[(f64, f64)]) -> Vec<u8> {
+    let mut blob = b"GP\x00\x01".to_vec();
+    blob.extend(4326_i32.to_le_bytes());
+    blob.extend([1, 3, 0, 0, 0]);
+    blob.extend(1_u32.to_le_bytes());
+    blob.extend(u32::try_from(ring.len()).unwrap().to_le_bytes());
+    for (x, y) in ring {
+        blob.extend(x.to_le_bytes());
+        blob.extend(y.to_le_bytes());
+    }
+    blob
+}
+
+/// A product's photo in the value panel, drawn.
+fn value_image(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    add_photos_and_stores(fixture);
+    open_console(harness, "shop", "SELECT * FROM product_photos;\n");
+    run_all(harness, "3 rows");
+    harness.get_by_label("Value").click();
+    harness.run_ok();
+    harness
+        .get_all_by_label_contains("x'89504e47")
+        .next()
+        .unwrap()
+        .click();
+    step_until_visible(harness, "480 × 320 pixels");
+}
+
+/// The same photo's bytes in the hex view, a few of them selected.
+fn value_hex(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    value_image(harness, fixture);
+    harness
+        .get_by(|node| {
+            node.role() == Role::ComboBox && node.value().as_deref() == Some("Show as Image")
+        })
+        .click();
+    harness.run_ok();
+    harness.get_by_label("Hex").click();
+    harness.run_ok();
+    harness.get_all_by_label("49").next().unwrap().click();
+    harness.run_ok();
+    harness
+        .get_all_by_label("52")
+        .next()
+        .unwrap()
+        .click_modifiers(egui::Modifiers::SHIFT);
+    harness.run_ok();
+}
+
+/// A store's floor area on plain axes, in longitude and latitude.
+fn value_map(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    add_photos_and_stores(fixture);
+    open_console(harness, "shop", "SELECT * FROM stores;\n");
+    run_all(harness, "3 rows");
+    harness.get_by_label("Value").click();
+    harness.run_ok();
+    harness
+        .get_all_by_label_contains("x'47500001")
+        .next()
+        .unwrap()
+        .click();
+    step_until_visible(harness, "Map of column");
+}
+
+/// Every store's area on one map, the selected row's in the accent colour.
+fn value_map_column(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    value_map(harness, fixture);
+    harness.get_by_label("Map of column").click();
+    step_until_visible(harness, "The column's shapes in 3 loaded rows");
 }
 
 /// Import CSV… on customers: the columns matched by name, the first rows, and a warning.

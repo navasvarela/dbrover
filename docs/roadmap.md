@@ -2406,7 +2406,7 @@ three to five, **L** a track of its own).
   is left. Careful data sources ask first and read-only ones refuse; no password or hash
   appears in the history, the log or the review panel.
 
-- **W19 — Images, bytes and shapes in the value panel (M):** planned on 2026-11-29 in
+- **W19 — Images, bytes and shapes in the value panel (M):** built; planned on 2026-11-29 in
   [Images, bytes and shapes in the value panel](value-viewers.md), its twelve questions
   answered on 2026-11-30, all as proposed. The value panel beside the grid shows an image as a picture, any other bytes in a
   hex view, and a geometry as a shape on plain axes, each copied and saved as its raw bytes.
@@ -2441,8 +2441,8 @@ three to five, **L** a track of its own).
     map** in the JSON tree.
   - **W19g — The basemap, opt-in:** the setting, Web Mercator, tiles with a cache and
     attribution, offline fallback.
-  - **W19h — Manual and demo note:** the value panel's sections with pictures, and the exit as
-    a test.
+  - **W19h — Manual and demo note:** the value panel's sections with pictures, the exit as
+    `w19_exit`, and gap 4 of the comparison marked built.
 
   **Exit:** on the SQLite shop fixture, a product's photo shows as a picture with its format and
   size, **Save…** writes the same bytes, and **Show as › Hex** shows them with offsets; a 5 MB blob
@@ -2451,6 +2451,34 @@ three to five, **L** a track of its own).
   latitude, and **Map of column** selects a row when its shape is clicked; PostgreSQL's `bytea`
   and a recorded PostGIS value show the same way; with the basemap off, no request leaves the
   app.
+
+  **W19 demo note:** built in #755 and the seven layers stacked on it, described in
+  [Query consoles › Results](../book/src/consoles.md#results). On the SQLite shop, run
+  `CREATE TABLE photos (id INTEGER PRIMARY KEY, photo BLOB); INSERT INTO photos VALUES (1, x'00')`,
+  open the table's data from the explorer, select the `photo` cell, open **Value** and choose
+  **Load from file…** with any PNG or JPEG; **Submit**, and the cell reads `x'89504e47…'` (or, past
+  64 KiB, `<PNG image, 2.3 MB>`), the panel draws the picture with its size in pixels, **Show
+  as › Hex** shows its bytes with offsets, and **Save…** writes them back unchanged. Run
+  `SELECT 'SRID=4326;POLYGON((2.33 48.85, 2.36 48.85, 2.36 48.87, 2.33 48.85))'` and the panel
+  draws a triangle on axes labelled longitude and latitude; **Geometry** shows its EWKT and
+  GeoJSON. **Settings › Value panel › Map background › OpenStreetMap** puts it on the map of
+  Paris. Departures from the plan: the row's key reached the panel in W19c, with its first
+  use; a long value is read on the explorer's connection, not the console's, so a console's
+  unread rows and open transaction stay; **Load from file…** came with the image view in W19d;
+  ⌘C stays the grid's; **Copy ▾** is **Copy as**, the bundled font having no ▾; the map's
+  simplification runs each frame on the UI thread, its triangles worked out once; DuckDB 1.5's
+  `GEOMETRY` arrives as a blob of WKB, and its `substring` takes no blob, so its part is cut
+  from the value's hex; tiberius 0.13 keeps a column's UDT name to itself, so a SQL Server
+  console reads a `geography` as a `geometry`, which a table's data tab doesn't; the screenshot
+  scenes use `product_photos` and `stores` tables of their own rather than new columns of the
+  shop's. Covered by golden tests of each dialect's read-by-key statement and binary literal,
+  every geometry reader against values PostGIS 3.5, MySQL 8.4, MariaDB 11.4, SQL Server 2022
+  and ClickHouse 25.8 wrote, engine tests of the read by key on SQLite, PostgreSQL, MySQL,
+  MariaDB and SQL Server and of each server's geometries through a console (PostGIS behind
+  `DBROVER_TEST_POSTGIS_URL`), the tile cache, and kittest tests of every viewer and of
+  `w19_exit`. Not tried live: Snowflake's, BigQuery's, Trino's and Databricks's binary and
+  geography values, which are golden tested from their documentation only; OpenStreetMap's real
+  tiles, pictured and tested through a stand-in tile server.
 
 ## Diagrams track
 

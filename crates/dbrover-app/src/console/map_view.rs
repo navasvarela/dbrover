@@ -504,6 +504,7 @@ fn draw_map(
     ground: Ground<'_>,
 ) -> MapOutput {
     let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Map"));
     let rect = match ground {
         Ground::Axes => Rect::from_min_max(
             area.min + vec2(LABEL_ROOM.x, 0.0),

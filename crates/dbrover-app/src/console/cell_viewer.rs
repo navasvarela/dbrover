@@ -672,7 +672,7 @@ fn read_again(ui: &mut egui::Ui, viewed: &mut ViewedCell) {
     }
 }
 
-/// The bytes in the hex view, with **Copy ▾** and **Save…**, and the bytes as a UUID where
+/// The bytes in the hex view, with **Copy as** and **Save…**, and the bytes as a UUID where
 /// there are 16 of them.
 fn hex_viewer(
     ui: &mut egui::Ui,
@@ -699,7 +699,7 @@ fn hex_viewer(
     action
 }
 
-/// **Copy ▾**, **Save…** and, where the cell can be edited, **Load from file…**. `copied` is
+/// **Copy as**, **Save…** and, where the cell can be edited, **Load from file…**. `copied` is
 /// what Copy copies: the hex view's selection, or the whole value.
 fn bytes_bar(
     ui: &mut egui::Ui,
@@ -731,7 +731,7 @@ fn bytes_bar(
     .inner
 }
 
-/// **Copy ▾**: the selected bytes, or the whole value with none selected, four ways, and the
+/// **Copy as**: the selected bytes, or the whole value with none selected, four ways, and the
 /// image itself once it is drawn.
 fn copy_menu(
     ui: &mut egui::Ui,
@@ -739,7 +739,7 @@ fn copy_menu(
     image: Option<&egui::ColorImage>,
     dialect: Option<Dialect>,
 ) {
-    ui.menu_button("Copy ▾", |ui| {
+    ui.menu_button("Copy as", |ui| {
         if let Some(image) = image
             && ui.button("As an image").clicked()
         {

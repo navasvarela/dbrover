@@ -1,6 +1,9 @@
 # Images, bytes and shapes in the value panel
 
-Status: **planned on 2026-11-29 (W19a)**, its open questions not yet answered. The
+Status: **built on 2026-11-30**, in one stack, #755 and the seven layers above it; the
+manual's section is [Query consoles › Results](../book/src/consoles.md#results), and the
+departures from this plan are in the roadmap's demo note. Planned on 2026-11-29 (W19a), its
+twelve open questions answered on 2026-11-30 as proposed. The
 [roadmap](roadmap.md#well-rounded-track) tracks it as W19 in the well-rounded track. Fourth in
 the competitor-gap review of 2026-11-25 ([comparison](comparison.md), gap 4), after server
 activity (W15), searching data (W16), dump and restore (W17) and users beyond PostgreSQL (W18).
@@ -131,7 +134,7 @@ what the value is, and a **Show as** menu on the right:
 - **Selecting:** drag across the bytes or the text, Shift-click to extend; the same bytes are
   highlighted on both sides, and the footer says where the selection starts and how long it is.
   **Go to…** jumps to an offset typed in hexadecimal or decimal.
-- **Copy ▾** copies the selection, or the whole value with nothing selected: **as hex**
+- **Copy as** copies the selection, or the whole value with nothing selected: **as hex**
   (`1F 8B 08 00`), **as a literal** in the engine's own spelling (`'\x1f8b0800'` for
   PostgreSQL, `X'1F8B0800'` for SQLite, `0x1F8B0800` for MySQL, MariaDB and SQL Server), **as
   Base64**, or **as text** (UTF-8, with any invalid byte replaced). ⌘C stays the grid's,
@@ -162,7 +165,7 @@ what the value is, and a **Show as** menu on the right:
   are an image, is shown as the image, with **Show as › Text** for the text. A link to an image
   (`https://…/a.png`) is not fetched; the panel shows it as text, as now.
 - **Save…** writes the bytes as stored, never re-encoded. **Copy** copies the image to the
-  clipboard where the system clipboard takes images, and **Copy ▾ › as Base64** copies its
+  clipboard where the system clipboard takes images, and **Copy as › As Base64** copies its
   bytes as text.
 
 ### The map
@@ -416,8 +419,8 @@ latitude** treats it as WGS 84 for that column.
 | Action | Where | What it does |
 | --- | --- | --- |
 | **Copy** | every viewer | the value as stored, as today for text; for bytes, as hex; for an image, the image |
-| **Copy ▾** | hex view | as hex, as the engine's literal, as Base64, as text |
-| **Copy ▾** | map | as WKT, EWKT, GeoJSON, and the stored hex |
+| **Copy as** | hex view | as hex, as the engine's literal, as Base64, as text |
+| **Copy as** | map | as WKT, EWKT, GeoJSON, and the stored hex |
 | **Save…** | every viewer of bytes | the raw bytes, whole, to a file, with the recognised extension; for a geometry from text, the text |
 | **Load from file…** | the hex and image views, on a grid that can be edited | sets the cell to the file's bytes, up to 16 MiB, submitted as a literal with the grid's other changes (question 5) |
 | **Copy value** | the grid's cell menu | unchanged: the cell's text |
@@ -551,7 +554,7 @@ every web application's data; other SRIDs are drawn on their own axes, which is 
    driver's cell for a short and a long blob on the compose servers.
 3. **W19c — The hex view and whole values:** `ViewedCell` with the row's key, the statement
    that reads part of a value by its key per dialect (`RowSql::read_value`),
-   `Command::ReadValue` with Cancel; the hex view, its selection, **Go to…**, **Copy ▾**,
+   `Command::ReadValue` with Cancel; the hex view, its selection, **Go to…**, **Copy as**,
    **Save…**, the UUID line, **Show as** with Text and Hex; **Settings › Grid › Read for the
    value panel up to**. Kittest tests, and the read on each compose server past the inline
    limit.
