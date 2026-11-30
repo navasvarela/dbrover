@@ -2,6 +2,7 @@
 //! dispatching to the right driver. The database password is typed, run for (W9's password
 //! command) or looked up.
 
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -389,60 +390,80 @@ async fn connect(
         // A Redshift data source going through the Data API reaches AWS's HTTPS directly, so no
         // tunnel is opened for it (C7f).
         ConnectionConfig::Postgres(postgres) if config.redshift_data_api().is_some() => {
-            Box::new(dbrover_driver_redshift::connect(postgres).await?)
+            Box::new(on_heap(|| dbrover_driver_redshift::connect(postgres)).await?)
         }
         ConnectionConfig::Postgres(config) => {
-            Box::new(dbrover_driver_postgres::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_postgres::connect(config, password, route)).await?)
         }
-        ConnectionConfig::Sqlite(config) => Box::new(dbrover_driver_sqlite::connect(config).await?),
+        ConnectionConfig::Sqlite(config) => {
+            Box::new(on_heap(|| dbrover_driver_sqlite::connect(config)).await?)
+        }
         ConnectionConfig::Mysql(config) => {
-            Box::new(dbrover_driver_mysql::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_mysql::connect(config, password, route)).await?)
         }
         ConnectionConfig::SqlServer(config) => {
-            Box::new(dbrover_driver_sqlserver::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_sqlserver::connect(config, password, route)).await?)
         }
         // The password is the secret of the bucket's access key, when it signs in with one.
-        ConnectionConfig::DuckDb(config) => {
-            Box::new(dbrover_driver_duckdb::connect_with_secret(config, password).await?)
-        }
+        ConnectionConfig::DuckDb(config) => Box::new(
+            on_heap(|| dbrover_driver_duckdb::connect_with_secret(config, password)).await?,
+        ),
         ConnectionConfig::ClickHouse(config) => {
-            Box::new(dbrover_driver_clickhouse::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_clickhouse::connect(config, password, route)).await?)
         }
         ConnectionConfig::Redis(config) => {
-            Box::new(dbrover_driver_redis::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_redis::connect(config, password, route)).await?)
         }
         ConnectionConfig::Mongo(config) => {
-            Box::new(dbrover_driver_mongodb::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_mongodb::connect(config, password, route)).await?)
         }
-        ConnectionConfig::Elasticsearch(config) => {
-            Box::new(dbrover_driver_elasticsearch::connect(config, password, route).await?)
-        }
+        ConnectionConfig::Elasticsearch(config) => Box::new(
+            on_heap(|| dbrover_driver_elasticsearch::connect(config, password, route)).await?,
+        ),
         ConnectionConfig::Cassandra(config) => {
-            Box::new(dbrover_driver_cassandra::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_cassandra::connect(config, password, route)).await?)
         }
         // AWS's SDK reaches the region's endpoint or the one set, and signs every request:
         // SSH tunnels aren't offered for DynamoDB, so the route is always direct.
         ConnectionConfig::DynamoDb(config) => {
-            Box::new(dbrover_driver_dynamodb::connect(config).await?)
+            Box::new(on_heap(|| dbrover_driver_dynamodb::connect(config)).await?)
         }
         // The same for Athena: its API is AWS's, reached directly.
-        ConnectionConfig::Athena(config) => Box::new(dbrover_driver_athena::connect(config).await?),
+        ConnectionConfig::Athena(config) => {
+            Box::new(on_heap(|| dbrover_driver_athena::connect(config)).await?)
+        }
         ConnectionConfig::Trino(config) => {
-            Box::new(dbrover_driver_trino::connect(config, password, route).await?)
+            Box::new(on_heap(|| dbrover_driver_trino::connect(config, password, route)).await?)
         }
         // BigQuery's REST API is Google's, reached directly over HTTPS, as AWS's are.
         ConnectionConfig::BigQuery(config) => {
-            Box::new(dbrover_driver_bigquery::connect(config).await?)
+            Box::new(on_heap(|| dbrover_driver_bigquery::connect(config)).await?)
         }
         // So is Snowflake's SQL API: over HTTPS to the account's own host.
         ConnectionConfig::Snowflake(config) => {
-            Box::new(dbrover_driver_snowflake::connect(config, password).await?)
+            Box::new(on_heap(|| dbrover_driver_snowflake::connect(config, password)).await?)
         }
         // And Databricks's Statement Execution API, over HTTPS to the workspace's host.
         ConnectionConfig::Databricks(config) => {
-            Box::new(dbrover_driver_databricks::connect(config, password).await?)
+            Box::new(on_heap(|| dbrover_driver_databricks::connect(config, password)).await?)
         }
     })
+}
+
+/// Starts a driver's connect future on the heap, so [`connect`] holds a pointer to it rather
+/// than the future itself.
+///
+/// An unoptimised (debug) build gives each future an `async fn` awaits a stack slot of its
+/// own in its poll function, and doesn't reuse them. With every driver's future awaited in
+/// place, [`connect`]'s poll frame was the size of all of them together (about 230 KB), and
+/// its future the size of the largest, held again in each caller's frame. That pushed the MCP
+/// permissions test past Windows' 1 MB main-thread stack.
+///
+/// Why a closure: `Box::pin(driver::connect(..))` written in [`connect`] would still build the
+/// future in [`connect`]'s frame before moving it to the heap. Calling `start` here builds it in
+/// this short-lived frame instead, one driver at a time.
+fn on_heap<F: Future>(start: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(start())
 }
 
 /// What testing a connection from the dialog needs besides the data source and its secrets.

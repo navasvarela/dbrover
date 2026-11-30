@@ -36,9 +36,18 @@ const PASSWORDS: &str = "passwords.json";
 /// The slug of the project every test serves.
 pub const SLUG: &str = "test";
 
+/// The stack a test runs on: what Linux and macOS give a main thread, so a test needs the same
+/// stack on Windows, whose main thread has 1 MB.
+///
+/// An unoptimised build's `async fn` keeps a stack slot for each future it awaits, so a test
+/// awaiting a dozen calls has a frame of a few hundred KB. `permissions` needed about 1 MB in
+/// all and overflowed Windows' main thread now and then.
+const TEST_STACK_BYTES: usize = 8 * 1024 * 1024;
+
 /// The test binary's `main`: serves as the child when started as one, and otherwise runs
-/// `test`, unless the command line filters it out by `name`.
-pub fn run<F: Future<Output = ()>>(name: &str, test: impl FnOnce() -> F) {
+/// `test` on a thread of its own with [`TEST_STACK_BYTES`], unless the command line filters
+/// it out by `name`.
+pub fn run<F: Future<Output = ()>>(name: &str, test: impl FnOnce() -> F + Send) {
     if let Ok(dir) = std::env::var(CHILD_DIR) {
         serve_as_child(Path::new(&dir));
         return;
@@ -50,7 +59,19 @@ pub fn run<F: Future<Output = ()>>(name: &str, test: impl FnOnce() -> F) {
     if !filters.is_empty() && !filters.iter().any(|filter| name.contains(filter.as_str())) {
         return;
     }
-    tokio::runtime::Runtime::new().unwrap().block_on(test());
+    std::thread::scope(|scope| {
+        let tested = std::thread::Builder::new()
+            .name(name.to_owned())
+            .stack_size(TEST_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                tokio::runtime::Runtime::new().unwrap().block_on(test());
+            })
+            .unwrap()
+            .join();
+        if let Err(panic) = tested {
+            std::panic::resume_unwind(panic);
+        }
+    });
     println!("{name}: ok");
 }
 
