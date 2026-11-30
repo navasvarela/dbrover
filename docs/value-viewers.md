@@ -536,10 +536,11 @@ every web application's data; other SRIDs are drawn on their own axes, which is 
 2. **W19b — Bytes in the grid:** `dbrover-core::binary` (spellings, the inline limit, the
    placeholder with the recognised kind) and `content` (signatures); `Dialect::value_content`;
    the drivers moved onto them (SQLite, MySQL and MariaDB, DuckDB, SQL Server, Cassandra,
-   PostgreSQL's `bytea` text); `ViewedCell` with the column's type and the row's key;
-   **Settings › Grid › Kept in the grid**. Tests: every spelling both ways, every signature, each
+   PostgreSQL's `bytea` text); `ViewedCell` with the column's type, and the panel's line
+   saying what a value is; **Settings › Grid › Keep in each cell up to**. Tests: every spelling both ways, every signature, each
    driver's cell for a short and a long blob on the compose servers.
-3. **W19c — The hex view and whole values:** `Connection::read_value` per dialect,
+3. **W19c — The hex view and whole values:** `ViewedCell` with the row's key,
+   `Connection::read_value` per dialect,
    `Command::ReadValue` with Cancel; the hex view, its selection, **Go to…**, **Copy ▾**,
    **Save…**, the UUID line, **Show as** with Text and Hex; **Load from file…** if question 5 says
    so. Kittest tests, and `read_value` on each compose server past the inline limit.

@@ -2429,10 +2429,10 @@ three to five, **L** a track of its own).
   - **History and MCP:** nothing new.
   - **W19a — The plan:** the design and this entry.
   - **W19b — Bytes in the grid:** the shared spellings and inline limit, content signatures,
-    `Dialect::value_content`, the drivers moved onto them, the cell's type and key in the
-    panel.
-  - **W19c — The hex view and whole values:** `read_value` by key with Cancel, the hex view,
-    Copy, Save, Load from file.
+    `Dialect::value_content`, the drivers moved onto them, the cell's type in the panel, and
+    **Settings › Grid**.
+  - **W19c — The hex view and whole values:** the row's key in the panel, `read_value` by key
+    with Cancel, the hex view, Copy, Save, Load from file.
   - **W19d — The image view:** the decoders and their limits, fit and zoom, Base64 and `data:`
     images.
   - **W19e — Reading geometries:** a `dbrover-geometry` crate with each engine's readers, tested

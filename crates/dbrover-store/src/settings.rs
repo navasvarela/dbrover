@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dbrover_core::ByteSize;
+use dbrover_core::{ByteSize, KeptInGrid};
 use serde::{Deserialize, Serialize};
 
 use crate::file_version::{
@@ -26,6 +26,26 @@ pub struct Settings {
     pub activity: ActivitySettings,
     pub data_search: DataSearchSettings,
     pub dumps: DumpSettings,
+    pub grid: GridSettings,
+}
+
+/// What a result's grid holds (W19, `docs/value-viewers.md`). Each key is written only when it
+/// differs from DbRover's default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GridSettings {
+    /// How much of each binary value a cell keeps. Unset for DbRover's default,
+    /// [`KeptInGrid::DEFAULT`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_in_grid: Option<ByteSize>,
+}
+
+impl GridSettings {
+    pub fn kept_in_grid(self) -> KeptInGrid {
+        self.kept_in_grid
+            .and_then(|size| usize::try_from(size.0).ok())
+            .map_or(KeptInGrid::DEFAULT, KeptInGrid::new)
+    }
 }
 
 /// How the SQL formatter writes statements.
@@ -421,6 +441,22 @@ mod tests {
     }
 
     #[test]
+    fn reads_how_much_of_a_binary_value_the_grid_keeps() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = SettingsFile::new(dir.path().join("settings.toml"));
+        assert_eq!(
+            file.load().unwrap().grid.kept_in_grid(),
+            KeptInGrid::DEFAULT
+        );
+
+        std::fs::write(file.path(), "[grid]\nkept_in_grid = \"1 MiB\"\n").unwrap();
+        assert_eq!(
+            file.load().unwrap().grid.kept_in_grid(),
+            KeptInGrid::new(1 << 20)
+        );
+    }
+
+    #[test]
     fn reads_the_reports_defaults_as_a_report_file_writes_them() {
         let cases = [
             ("", Some(ReportSettings::default())),
@@ -516,6 +552,9 @@ mod tests {
                 programs: [("pg_dump".to_owned(), "/opt/pg/17/bin/pg_dump".into())]
                     .into_iter()
                     .collect(),
+            },
+            grid: GridSettings {
+                kept_in_grid: Some(ByteSize(1 << 20)),
             },
         };
 

@@ -67,6 +67,9 @@ pub fn show(ui: &mut egui::Ui, panel: &mut ValuePanel, console: u64) {
             .inner
         })
         .inner;
+    if let Some(summary) = shown.as_ref().and_then(|viewed| viewed.content.summary()) {
+        ui.weak(summary);
+    }
     match shown {
         Some(viewed) => contents(ui, viewed, console),
         None => {

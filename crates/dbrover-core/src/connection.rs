@@ -386,6 +386,12 @@ pub trait Connection: Send {
     /// statement without it; the default does nothing.
     fn allow_next_past_limit(&mut self) {}
 
+    /// How many bytes of each binary value the statements this connection runs from now on
+    /// keep in their cells, in the engine's spelling, before writing a [`crate::NotKept`]
+    /// placeholder instead (**Settings › Grid**, W19). Engines whose values are never bytes
+    /// have nothing to keep, so the default does nothing.
+    fn keep_in_grid(&mut self, _kept: crate::KeptInGrid) {}
+
     /// Whether a transaction is open on this connection, as the database sees it, so a
     /// transaction the user started with their own `BEGIN` counts too.
     ///

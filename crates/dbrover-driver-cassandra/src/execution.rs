@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use dbrover_core::{
-    CancelHandle, ColumnInfo, DriverError, Rejection, RejectionKind, ResultCursor, Row, ServerInfo,
+    CancelHandle, ColumnInfo, DriverError, KeptInGrid, Rejection, RejectionKind, ResultCursor, Row,
+    ServerInfo,
 };
 use dbrover_sql::{Dialect, TokenKind, first_word, tokenize};
 use scylla::client::session::Session;
@@ -135,14 +136,20 @@ fn is_select_without_timeout(sql: &str) -> bool {
         .any(|pair| pair[0] == "using" && pair[1] == "timeout")
 }
 
-/// Runs `sql` and reads its first page.
+/// One statement to run, and how much of each blob its cells keep.
+pub(crate) struct Run<'a> {
+    pub sql: &'a str,
+    pub kept: KeptInGrid,
+}
+
+/// Runs a statement and reads its first page.
 pub(crate) async fn execute(
     session: &Arc<Session>,
     running: &Arc<Running>,
     timeouts: &Timeouts,
-    sql: &str,
+    run: Run<'_>,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
-    let (text, timeout) = timeouts.apply(sql);
+    let (text, timeout) = timeouts.apply(run.sql);
     let mut statement = Statement::new(text).with_page_size(PAGE_SIZE);
     statement.set_request_timeout(timeout);
     let mut cursor = CqlCursor {
@@ -152,6 +159,7 @@ pub(crate) async fn execute(
         columns: Vec::new(),
         rows: VecDeque::new(),
         next: Some(PagingState::start()),
+        kept: run.kept,
     };
     cursor.fetch().await?;
     Ok(Box::new(cursor))
@@ -167,6 +175,7 @@ struct CqlCursor {
     rows: VecDeque<Row>,
     /// Where the next page starts, or `None` after the last.
     next: Option<PagingState>,
+    kept: KeptInGrid,
 }
 
 impl CqlCursor {
@@ -205,7 +214,7 @@ impl CqlCursor {
             self.rows.push_back(
                 row.columns
                     .iter()
-                    .map(|value| value.as_ref().map(values::text))
+                    .map(|value| value.as_ref().map(|value| values::cell(value, self.kept)))
                     .collect(),
             );
         }

@@ -9,9 +9,9 @@ use async_trait::async_trait;
 use dbrover_core::{
     CancelHandle, CatalogMatches, CatalogNode, CatalogPath, CatalogSearch, Cell, ChildrenPage,
     ChildrenQuery, Connection, CostEstimate, DataSourceId, DriverError, HandedOver, Handoff,
-    PrincipalDescription, ProgressHandle, Rejection, RelationName, ResultCursor, RoleDescription,
-    SchemaDescription, SearchableTable, ServerInfo, SshConfig, TableConstraints, TableDescription,
-    TableName, TablesToSearch, TransactionStatus, UserManagement,
+    KeptInGrid, PrincipalDescription, ProgressHandle, Rejection, RelationName, ResultCursor,
+    RoleDescription, SchemaDescription, SearchableTable, ServerInfo, SshConfig, TableConstraints,
+    TableDescription, TableName, TablesToSearch, TransactionStatus, UserManagement,
 };
 use dbrover_ssh::{SshError, Tunnel, TunnelRequest};
 
@@ -215,6 +215,10 @@ impl Connection for Tunnelled {
 
     fn allow_next_past_limit(&mut self) {
         self.connection.allow_next_past_limit();
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.connection.keep_in_grid(kept);
     }
 
     async fn transaction_status(&mut self) -> Result<TransactionStatus, DriverError> {

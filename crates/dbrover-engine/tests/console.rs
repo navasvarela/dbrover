@@ -1922,3 +1922,37 @@ fn applies_cql_edits_one_at_a_time() {
         finish_run(&mut engine, 2);
     }
 }
+
+/// W19b: **Settings › Grid** decides how much of each blob a console's cells keep, from the
+/// next run on.
+#[test]
+fn keeps_as_much_of_each_blob_as_the_settings_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut engine, id) = engine_with_sqlite(dir.path());
+    engine.send(Command::SaveSettings(dbrover_store::Settings {
+        grid: dbrover_store::GridSettings {
+            kept_in_grid: Some(dbrover_core::ByteSize(16 << 10)),
+        },
+        ..dbrover_store::Settings::default()
+    }));
+    loop {
+        if let Event::SettingsLoaded { result, .. } = engine.next_event() {
+            result.unwrap();
+            break;
+        }
+    }
+
+    execute(&engine, id, 1, &["SELECT zeroblob(20000), zeroblob(2)"]);
+    loop {
+        if let Event::RowsFetched { rows, .. } = next_run_event(&mut engine) {
+            assert_eq!(
+                rows,
+                [[
+                    Some("<bytes, 20.0 KB>".to_owned()),
+                    Some("x'0000'".to_owned())
+                ]]
+            );
+            break;
+        }
+    }
+}

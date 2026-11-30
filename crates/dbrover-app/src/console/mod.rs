@@ -5,6 +5,7 @@
 
 mod catalog_lint;
 mod catalog_source;
+mod cell_content;
 pub(crate) mod cell_viewer;
 mod chart;
 mod clipboard;
@@ -544,11 +545,19 @@ pub struct CellAt {
     pub cell: CellPos,
 }
 
+/// The column of a cell the value panel shows: its name, and what its values are.
+pub struct ViewedColumn {
+    name: String,
+    content: cell_content::ColumnContent,
+}
+
 /// A copy of one cell, so the value panel keeps it while new rows arrive or a new run starts.
 pub struct ViewedCell {
     at: CellAt,
     column: String,
     value: Cell,
+    /// What the value was recognised as: bytes, or text.
+    content: cell_content::CellContent,
     /// The value read as JSON, when it is an object or an array, for the tree.
     tree: Option<dbrover_document::Value>,
     /// How the tree reads it: Extended JSON from a document, plain JSON otherwise.
@@ -558,12 +567,23 @@ pub struct ViewedCell {
 }
 
 impl ViewedCell {
-    fn new(at: CellAt, column: String, value: Cell, syntax: dbrover_document::Syntax) -> Self {
+    fn new(
+        at: CellAt,
+        column: ViewedColumn,
+        value: Cell,
+        syntax: dbrover_document::Syntax,
+    ) -> Self {
         let tree = value.as_deref().and_then(cell_viewer::json_tree);
+        let content = value
+            .as_deref()
+            .map_or(cell_content::CellContent::Text, |value| {
+                cell_content::CellContent::of(value, column.content)
+            });
         Self {
             at,
-            column,
+            column: column.name,
             value,
+            content,
             tree,
             syntax,
             shown_as: cell_viewer::ShownAs::Tree,

@@ -17,10 +17,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, Connection, DriverError,
-    MysqlConfig, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection, RelationName,
-    ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId, SessionStop,
-    StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch, TlsMode,
-    TransactionStatus, UserManagement,
+    KeptInGrid, MysqlConfig, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection,
+    RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId,
+    SessionStop, StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch,
+    TlsMode, TransactionStatus, UserManagement,
 };
 use mysql_async::consts::StatusFlags;
 use mysql_async::prelude::Queryable;
@@ -103,6 +103,7 @@ pub async fn connect(
             connection_id,
         }),
         server_info,
+        kept: KeptInGrid::DEFAULT,
     })
 }
 
@@ -196,6 +197,7 @@ pub struct MysqlConnection {
     conn: Arc<Mutex<Conn>>,
     cancel: Arc<MysqlCancel>,
     server_info: ServerInfo,
+    kept: KeptInGrid,
 }
 
 #[async_trait]
@@ -223,7 +225,7 @@ impl Connection for MysqlConnection {
     }
 
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.conn, sql, &[]).await
+        self.execute_bound(sql, &[]).await
     }
 
     async fn execute_bound(
@@ -231,7 +233,12 @@ impl Connection for MysqlConnection {
         sql: &str,
         values: &[Cell],
     ) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.conn, sql, values).await
+        let run = execution::Run {
+            sql,
+            values,
+            kept: self.kept,
+        };
+        execution::execute(&self.conn, run).await
     }
 
     async fn searchable_tables(
@@ -309,6 +316,10 @@ impl Connection for MysqlConnection {
         } else {
             TransactionStatus::Idle
         })
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.kept = kept;
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {

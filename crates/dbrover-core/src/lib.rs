@@ -6,6 +6,7 @@
 mod account;
 mod activity;
 mod batch;
+mod binary;
 mod blob_id;
 mod byte_size;
 mod catalog;
@@ -14,6 +15,7 @@ mod catalog_walk;
 mod cloud_sign_in;
 mod command_template;
 mod connection;
+mod content;
 mod cost;
 mod data_search;
 mod data_source;
@@ -51,6 +53,7 @@ pub use activity::{
     spoken_duration,
 };
 pub use batch::{BatchCursor, bulk_kind};
+pub use binary::{BinarySpelling, HexCase, KeptInGrid, NotKept, NotKeptText};
 pub use blob_id::{BlobId, InvalidBlobId};
 pub use byte_size::ByteSize;
 pub use catalog::{
@@ -64,6 +67,7 @@ pub use catalog_walk::searchable_tables_from_catalog;
 pub use cloud_sign_in::{AzureTool, CloudProvider, CloudSignIn};
 pub use command_template::{CommandTemplate, DataSourceFields};
 pub use connection::{Connection, Rejection, RejectionKind, ServerInfo};
+pub use content::{Format, ValueContent};
 pub use cost::{
     ByteCount, CostEstimate, CostGuard, FullScan, Precision, ReadPace, ScanEstimate, ScanGuard,
     TimeLimit,

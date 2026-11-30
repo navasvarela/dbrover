@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dbrover_core::{DataSource, DataSourceId, Password, ProjectId, SafetyLevel, describe_error};
+use dbrover_core::{
+    DataSource, DataSourceId, KeptInGrid, Password, ProjectId, SafetyLevel, describe_error,
+};
 use dbrover_export::ExportSpec;
 use dbrover_store::{
     ConsoleFiles, CustomFiles, DiagramFiles, ImportPlan, KeymapFile, Project, Secret, SecretError,
@@ -75,6 +77,7 @@ pub(crate) async fn run(
     let settings = settings::load(&config.settings, &mut documents).await;
     let retention = settings::history_retention(&settings);
     let dump_programs = settings::dump_programs(&settings).unwrap_or_default();
+    let kept_in_grid = settings::kept_in_grid(&settings).unwrap_or_default();
     events.send(settings);
     for event in config_files::load_custom(&config.custom_files).await {
         events.send(event);
@@ -131,6 +134,7 @@ pub(crate) async fn run(
         program_versions: ProgramVersions::default(),
         dump_files,
         dump_programs,
+        kept_in_grid,
         saved_dumps,
         next_engine_run: ENGINE_RUNS,
         releases: config.releases,
@@ -201,6 +205,8 @@ struct Engine {
     dump_files: PathBuf,
     /// The dump programs' paths set in Settings, for the runs the engine starts itself.
     dump_programs: ProgramPaths,
+    /// How much of each binary value a console's results keep, as Settings says (W19).
+    kept_in_grid: KeptInGrid,
     /// `dumps.toml` and this machine's schedules (W17h).
     saved_dumps: SharedSavedDumps,
     /// The id the next dump the engine starts itself runs under, apart from the app's.
@@ -419,6 +425,7 @@ impl Engine {
                     purpose,
                     origin,
                     cost,
+                    kept: self.kept_in_grid,
                 },
             ),
             Command::EndTransaction { console, end } => {
@@ -712,6 +719,9 @@ impl Engine {
             }
             Command::ReloadSettings => {
                 let loaded = settings::load(&self.settings_file, &mut self.documents).await;
+                if let Some(kept) = settings::kept_in_grid(&loaded) {
+                    self.kept_in_grid = kept;
+                }
                 self.events.send(loaded);
             }
             Command::SaveSettings(new) => {
@@ -719,6 +729,9 @@ impl Engine {
                 if let Some(saved) = saved {
                     if let Some(programs) = settings::dump_programs(&saved) {
                         self.dump_programs = programs;
+                    }
+                    if let Some(kept) = settings::kept_in_grid(&saved) {
+                        self.kept_in_grid = kept;
                     }
                     if let Some(retention) = settings::history_retention(&saved) {
                         self.history.prune(retention);

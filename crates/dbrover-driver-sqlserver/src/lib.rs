@@ -22,10 +22,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, CloudSignIn, Connection,
-    DriverError, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection, RelationName,
-    ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId, SessionStop,
-    SqlServerConfig, StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch,
-    TransactionStatus, UserManagement,
+    DriverError, KeptInGrid, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection,
+    RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId,
+    SessionStop, SqlServerConfig, StopOutcome, TableConstraints, TableDescription, TableName,
+    TablesToSearch, TransactionStatus, UserManagement,
 };
 use tiberius::{AuthMethod, Client, Config};
 use tokio::net::TcpStream;
@@ -90,6 +90,7 @@ pub async fn connect(
         catalog: warehouse::support(server_info.service),
         server_info,
         statistics_xml: false,
+        kept: KeptInGrid::DEFAULT,
     })
 }
 
@@ -223,6 +224,7 @@ pub struct SqlServerConnection {
     /// left it: each statement's reply then ends with its actual plan, which is what the
     /// statement answers with (Explain analyse, W10).
     statistics_xml: bool,
+    kept: KeptInGrid,
 }
 
 impl SqlServerConnection {
@@ -266,7 +268,13 @@ impl SqlServerConnection {
         } else {
             execution::Answer::Rows
         };
-        let cursor = execution::execute(&self.client, &self.cancel, sql, values, answer).await?;
+        let statement = execution::Statement {
+            sql: sql.to_owned(),
+            values: values.to_vec(),
+            answer,
+            kept: self.kept,
+        };
+        let cursor = execution::execute(&self.client, &self.cancel, statement).await?;
         if let Some(on) = execution::statistics_xml_switch(sql) {
             self.statistics_xml = on;
         }
@@ -386,6 +394,10 @@ impl Connection for SqlServerConnection {
             (_, -1) => TransactionStatus::Failed,
             _ => TransactionStatus::InTransaction,
         })
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.kept = kept;
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {

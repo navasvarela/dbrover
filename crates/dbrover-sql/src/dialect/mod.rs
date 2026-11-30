@@ -8,6 +8,7 @@
 
 mod capabilities;
 mod functions;
+mod value_content;
 mod value_kind;
 
 pub(crate) use value_kind::unwrap_clickhouse;

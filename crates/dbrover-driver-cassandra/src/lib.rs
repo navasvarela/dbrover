@@ -21,9 +21,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use dbrover_core::{
-    CancelHandle, CassandraConfig, CatalogNode, CatalogPath, Connection, DriverError, Password,
-    Rejection, RelationName, ResultCursor, Route, ServerConfig, ServerInfo, TableConstraints,
-    TableDescription, TableName, TransactionStatus,
+    CancelHandle, CassandraConfig, CatalogNode, CatalogPath, Connection, DriverError, KeptInGrid,
+    Password, Rejection, RelationName, ResultCursor, Route, ServerConfig, ServerInfo,
+    TableConstraints, TableDescription, TableName, TransactionStatus,
 };
 pub use dbrover_tls::TlsSetupError;
 use scylla::client::PoolSize;
@@ -60,6 +60,7 @@ pub async fn connect(
         timeouts,
         cancel: Arc::new(execution::CassandraCancel(Arc::clone(&running))),
         running,
+        kept: KeptInGrid::DEFAULT,
     })
 }
 
@@ -146,6 +147,7 @@ pub struct CassandraConnection {
     timeouts: Timeouts,
     running: Arc<Running>,
     cancel: Arc<execution::CassandraCancel>,
+    kept: KeptInGrid,
 }
 
 #[async_trait]
@@ -170,7 +172,11 @@ impl Connection for CassandraConnection {
     }
 
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.session, &self.running, &self.timeouts, sql).await
+        let run = execution::Run {
+            sql,
+            kept: self.kept,
+        };
+        execution::execute(&self.session, &self.running, &self.timeouts, run).await
     }
 
     async fn describe_table(
@@ -193,6 +199,10 @@ impl Connection for CassandraConnection {
 
     async fn transaction_status(&mut self) -> Result<TransactionStatus, DriverError> {
         Ok(TransactionStatus::Idle)
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.kept = kept;
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {

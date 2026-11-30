@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use dbrover_core::{
     BoxError, CancelHandle, CatalogMatches, CatalogNode, CatalogPath, CatalogSearch, Cell,
-    ChildrenPage, ChildrenQuery, Connection, DriverError, Rejection, RelationName, ResultCursor,
-    SearchableTable, ServerInfo, SqliteConfig, TableConstraints, TableDescription, TableName,
-    TablesToSearch, TransactionStatus,
+    ChildrenPage, ChildrenQuery, Connection, DriverError, KeptInGrid, Rejection, RelationName,
+    ResultCursor, SearchableTable, ServerInfo, SqliteConfig, TableConstraints, TableDescription,
+    TableName, TablesToSearch, TransactionStatus,
 };
 use rusqlite::OpenFlags;
 
@@ -46,6 +46,7 @@ pub async fn connect(config: &SqliteConfig) -> Result<SqliteConnection, DriverEr
         )),
         connection: Arc::new(Mutex::new(connection)),
         server_info: ServerInfo::new(PRODUCT, version),
+        kept: KeptInGrid::DEFAULT,
     })
 }
 
@@ -116,6 +117,7 @@ pub struct SqliteConnection {
     /// Works without the lock, which is the point: the statement being cancelled holds it.
     cancel: Arc<execution::SqliteCancel>,
     server_info: ServerInfo,
+    kept: KeptInGrid,
 }
 
 impl SqliteConnection {
@@ -189,7 +191,7 @@ impl Connection for SqliteConnection {
     }
 
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.connection, &self.cancel, sql, &[]).await
+        self.execute_bound(sql, &[]).await
     }
 
     async fn execute_bound(
@@ -197,7 +199,12 @@ impl Connection for SqliteConnection {
         sql: &str,
         values: &[Cell],
     ) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.connection, &self.cancel, sql, values).await
+        let run = execution::Run {
+            sql,
+            values,
+            kept: self.kept,
+        };
+        execution::execute(&self.connection, &self.cancel, run).await
     }
 
     async fn searchable_tables(
@@ -244,6 +251,10 @@ impl Connection for SqliteConnection {
         .await
     }
 
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.kept = kept;
+    }
+
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
         self.cancel.clone()
     }
@@ -275,6 +286,38 @@ mod tests {
             .execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY)")
             .unwrap();
         file
+    }
+
+    /// W19b: a blob up to the limit set by `keep_in_grid` is kept in SQLite's spelling, and a
+    /// longer one is named by what it starts like.
+    #[tokio::test]
+    async fn keeps_blobs_up_to_the_limit_and_names_longer_ones() {
+        let file = database_file();
+        let mut connection = connect(&SqliteConfig {
+            path: file.path().to_owned(),
+            read_only: true,
+        })
+        .await
+        .unwrap();
+        connection.keep_in_grid(KeptInGrid::new(8));
+        let mut cursor = connection
+            .execute(
+                "SELECT x'89504e470d0a1a0a', x'89504e470d0a1a0a00', zeroblob(2000000), \
+                 CAST(x'' AS BLOB)",
+            )
+            .await
+            .unwrap();
+        let rows = cursor.next_page(10).await.unwrap();
+        let cells: Vec<_> = rows[0].iter().map(|cell| cell.as_deref()).collect();
+        assert_eq!(
+            cells,
+            [
+                Some("x'89504e470d0a1a0a'"),
+                Some("<PNG image, 9 bytes>"),
+                Some("<bytes, 2.0 MB>"),
+                Some("x''"),
+            ]
+        );
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use dbrover_core::{
     CancelHandle, CatalogMatches, CatalogNode, CatalogPath, CatalogSearch, Cell, ChildrenPage,
-    ChildrenQuery, ColumnInfo, Connection, CostEstimate, DriverError, JobProgress,
+    ChildrenQuery, ColumnInfo, Connection, CostEstimate, DriverError, JobProgress, KeptInGrid,
     PrincipalDescription, ProgressHandle, Rejection, RelationName, ResultCursor, ResultShape,
     RoleDescription, Row, SchemaDescription, SearchableTable, ServerActivity, ServerInfo,
     SessionId, SessionStop, StopOutcome, TableConstraints, TableDescription, TableName,
@@ -188,6 +188,10 @@ impl Connection for Watched {
 
     fn allow_next_past_limit(&mut self) {
         self.connection.allow_next_past_limit();
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.connection.keep_in_grid(kept);
     }
 
     async fn transaction_status(&mut self) -> Result<TransactionStatus, DriverError> {

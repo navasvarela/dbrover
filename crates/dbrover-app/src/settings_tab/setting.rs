@@ -17,6 +17,7 @@ pub enum Category {
     #[default]
     Appearance,
     Editor,
+    Grid,
     History,
     Activity,
     DataSearch,
@@ -28,9 +29,10 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Appearance,
         Self::Editor,
+        Self::Grid,
         Self::History,
         Self::Activity,
         Self::DataSearch,
@@ -45,6 +47,7 @@ impl Category {
         match self {
             Self::Appearance => "Appearance",
             Self::Editor => "Editor",
+            Self::Grid => "Grid",
             Self::History => "Query history",
             Self::Activity => "Server activity",
             Self::DataSearch => "Data search",
@@ -60,6 +63,7 @@ impl Category {
         match self {
             Self::Appearance => icons::PALETTE,
             Self::Editor => icons::CODE,
+            Self::Grid => icons::TABLE,
             Self::History => icons::CLOCK_COUNTER_CLOCKWISE,
             Self::Activity => icons::PULSE,
             Self::DataSearch => icons::MAGNIFYING_GLASS,
@@ -76,6 +80,7 @@ impl Category {
         match self {
             Self::Appearance => "How DbRover looks.",
             Self::Editor => "How SQL is formatted, and what the console checks while you type.",
+            Self::Grid => "What a result's grid keeps of each value.",
             Self::History => "How long the query history keeps what ran.",
             Self::Activity => "How often a Server activity tab reads its server's sessions.",
             Self::DataSearch => "How long Search data spends on each table, and what it reads.",
@@ -101,6 +106,8 @@ pub enum Setting {
     IndentWidth,
     AskDatabase,
     Lint(LintRule),
+    /// How much of each binary value a result's cell keeps (W19).
+    KeptInGrid,
     HistoryAge,
     HistoryCount,
     ActivityRefresh,
@@ -126,6 +133,7 @@ impl Setting {
         ];
         settings.extend(LintRule::ALL.into_iter().map(Self::Lint));
         settings.extend([
+            Self::KeptInGrid,
             Self::HistoryAge,
             Self::HistoryCount,
             Self::ActivityRefresh,
@@ -149,6 +157,7 @@ impl Setting {
             Self::KeywordCase | Self::IndentWidth | Self::AskDatabase | Self::Lint(_) => {
                 Category::Editor
             }
+            Self::KeptInGrid => Category::Grid,
             Self::HistoryAge | Self::HistoryCount => Category::History,
             Self::ActivityRefresh => Category::Activity,
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => Category::DataSearch,
@@ -166,6 +175,7 @@ impl Setting {
             Self::Theme => "Theme",
             Self::KeywordCase | Self::IndentWidth => "SQL formatting",
             Self::AskDatabase | Self::Lint(_) => "Problems while typing",
+            Self::KeptInGrid => "Binary values",
             Self::HistoryAge | Self::HistoryCount => "Keeping statements",
             Self::ActivityRefresh => "Refreshing",
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => "Each table",
@@ -184,6 +194,7 @@ impl Setting {
             Self::IndentWidth => "Indent".into(),
             Self::AskDatabase => "Ask the database to prepare statements".into(),
             Self::Lint(rule) => rule.description().into(),
+            Self::KeptInGrid => "Keep in each cell up to".into(),
             Self::HistoryAge => "Keep statements for".into(),
             Self::HistoryCount => "Keep per data source".into(),
             Self::ActivityRefresh => "Read a new tab".into(),
@@ -205,6 +216,11 @@ impl Setting {
             Self::IndentWidth => return None,
             Self::AskDatabase => "In connected consoles. Nothing runs.".into(),
             Self::Lint(rule) => format!("Rule {}", rule.id()).into(),
+            Self::KeptInGrid => {
+                "Longer images and blobs show what they are and their size; the value panel \
+                 reads them again by the row's key. Applies to the next run."
+                    .into()
+            }
             Self::HistoryAge => {
                 "Older statements are deleted at start-up and when this changes.".into()
             }
@@ -248,6 +264,9 @@ impl Setting {
             Self::KeywordCase => &["format", "upper", "lower", "case"],
             Self::IndentWidth => &["format", "spaces", "width"],
             Self::AskDatabase | Self::Lint(_) => &["lint", "check", "warning"],
+            Self::KeptInGrid => &[
+                "grid", "blob", "bytes", "binary", "image", "bytea", "hex", "limit", "memory",
+            ],
             Self::HistoryAge | Self::HistoryCount => &["history", "delete", "limit", "prune"],
             Self::ActivityRefresh => &[
                 "activity",

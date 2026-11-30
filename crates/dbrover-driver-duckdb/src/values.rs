@@ -12,17 +12,13 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use dbrover_core::{Cell, ColumnInfo, Row, bulk_kind};
+use dbrover_core::{BinarySpelling, Cell, ColumnInfo, KeptInGrid, Row, bulk_kind};
 use duckdb::arrow::array::{Array, ArrayRef, AsArray, StringArray, StructArray};
 use duckdb::arrow::compute::cast;
 use duckdb::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use duckdb::arrow::error::ArrowError;
 use duckdb::arrow::record_batch::RecordBatch;
 use duckdb::arrow::util::display::{ArrayFormatter, FormatOptions};
-
-/// Binary values longer than this are shown as their size, not their bytes: a result grid is
-/// no place for a megabyte of hex.
-const MAX_BINARY_HEX_BYTES: usize = 64;
 
 /// `2026-10-24 07:28:23.93`, as DuckDB writes a timestamp, rather than Arrow's `T` between the
 /// date and the time.
@@ -85,10 +81,14 @@ fn type_name(data_type: &DataType) -> Option<String> {
 /// The offset Arrow can format a time zone as without a time zone database.
 const UTC_OFFSET: &str = "+00:00";
 
-/// Rows `range` of `chunk`, each column formatted as text.
-pub(crate) fn rows(chunk: &StructArray, range: Range<usize>) -> Vec<Row> {
+/// Rows `range` of `chunk`, each column formatted as text, keeping up to `kept` bytes of a
+/// blob.
+pub(crate) fn rows(chunk: &StructArray, range: Range<usize>, kept: KeptInGrid) -> Vec<Row> {
     let arrays: Vec<ArrayRef> = chunk.columns().iter().map(formattable).collect();
-    let columns: Vec<Column<'_>> = arrays.iter().map(|array| Column::new(array)).collect();
+    let columns: Vec<Column<'_>> = arrays
+        .iter()
+        .map(|array| Column::new(array, kept))
+        .collect();
     range
         .map(|row| columns.iter().map(|column| column.cell(row)).collect())
         .collect()
@@ -108,14 +108,13 @@ pub(crate) fn batch_schema(schema: &Schema) -> SchemaRef {
     Arc::new(Schema::new(fields))
 }
 
-/// Rows `range` of `chunk` as a batch of `schema`, from [`batch_schema`]: a column of a bulk
-/// type as DuckDB handed it over, every other as the text [`rows`] gives it.
+/// `rows` as a batch of `schema`, from [`batch_schema`]: a column of a bulk type as DuckDB
+/// handed it over, every other as the text [`rows`] gives it.
 pub(crate) fn batch(
-    chunk: &StructArray,
+    rows: &StructArray,
     schema: &SchemaRef,
-    range: Range<usize>,
+    kept: KeptInGrid,
 ) -> Result<RecordBatch, ArrowError> {
-    let rows = chunk.slice(range.start, range.len());
     let columns: Vec<ArrayRef> = rows
         .columns()
         .iter()
@@ -124,7 +123,7 @@ pub(crate) fn batch(
             if array.data_type() == field.data_type() {
                 Arc::clone(array)
             } else {
-                text_column(array)
+                text_column(array, kept)
             }
         })
         .collect();
@@ -132,9 +131,9 @@ pub(crate) fn batch(
 }
 
 /// Each value of `array` as the text [`rows`] gives it.
-fn text_column(array: &ArrayRef) -> ArrayRef {
+fn text_column(array: &ArrayRef, kept: KeptInGrid) -> ArrayRef {
     let array = formattable(array);
-    let column = Column::new(array.as_ref());
+    let column = Column::new(array.as_ref(), kept);
     let values: StringArray = (0..array.len()).map(|row| column.cell(row)).collect();
     Arc::new(values)
 }
@@ -156,13 +155,15 @@ fn formattable(array: &ArrayRef) -> ArrayRef {
 struct Column<'a> {
     array: &'a dyn Array,
     formatter: Option<ArrayFormatter<'a>>,
+    kept: KeptInGrid,
 }
 
 impl<'a> Column<'a> {
-    fn new(array: &'a dyn Array) -> Self {
+    fn new(array: &'a dyn Array, kept: KeptInGrid) -> Self {
         Self {
             array,
             formatter: ArrayFormatter::try_new(array, &FORMAT).ok(),
+            kept,
         }
     }
 
@@ -171,7 +172,7 @@ impl<'a> Column<'a> {
             return None;
         }
         if let Some(bytes) = binary(self.array, row) {
-            return Some(hex(bytes));
+            return Some(BinarySpelling::EscapedBytes.cell(bytes, self.kept));
         }
         Some(match &self.formatter {
             Some(formatter) => formatter.value(row).to_string(),
@@ -189,21 +190,18 @@ fn binary(array: &dyn Array, row: usize) -> Option<&[u8]> {
     }
 }
 
-/// `\xDE\xAD`, as DuckDB writes a blob, or its size if it is long.
-fn hex(bytes: &[u8]) -> String {
-    if bytes.len() > MAX_BINARY_HEX_BYTES {
-        return format!("<blob, {} bytes>", bytes.len());
-    }
-    bytes.iter().map(|b| format!("\\x{b:02X}")).collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use duckdb::arrow::array::BinaryArray;
+
     use super::*;
 
     #[test]
-    fn writes_short_blobs_as_duckdb_does_and_long_ones_as_their_size() {
-        assert_eq!(hex(&[0xde, 0xad]), "\\xDE\\xAD");
-        assert_eq!(hex(&[0; 65]), "<blob, 65 bytes>");
+    fn keeps_blobs_up_to_the_limit_as_duckdb_writes_them_and_names_longer_ones() {
+        let array = BinaryArray::from(vec![Some(&[0xde, 0xad][..]), Some(&[0; 3][..]), None]);
+        let column = Column::new(&array, KeptInGrid::new(2));
+        assert_eq!(column.cell(0).as_deref(), Some("\\xDE\\xAD"));
+        assert_eq!(column.cell(1).as_deref(), Some("<bytes, 3 bytes>"));
+        assert_eq!(column.cell(2), None);
     }
 }

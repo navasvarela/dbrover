@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use dbrover_core::{ByteSize, KeptInGrid};
 use dbrover_store::{ActivitySettings, DataSearchSettings, KeywordCase, McpPermissions, Settings};
 use egui::{Button, RichText, ThemePreference, Ui};
 
@@ -69,6 +70,7 @@ fn control(ui: &mut Ui, setting: Setting, title: &str, draft: &mut Draft<'_>) {
                 }
             }
         }
+        Setting::KeptInGrid => kept_in_grid(ui, &mut settings.grid.kept_in_grid),
         Setting::HistoryAge => limit_choice(
             ui,
             "history_max_age",
@@ -278,6 +280,23 @@ fn activity_refresh(ui: &mut Ui, seconds: &mut Option<u32>) {
             }
         });
     *seconds = (chosen != default).then_some(chosen);
+}
+
+/// The sizes offered for what a cell keeps of a binary value, in bytes: from a thumbnail to a
+/// photo. Past a few MiB a page of 500 rows would hold gigabytes.
+const KEPT_SIZES: [u64; 5] = [16 << 10, 64 << 10, 256 << 10, 1 << 20, 4 << 20];
+
+fn kept_in_grid(ui: &mut Ui, kept: &mut Option<ByteSize>) {
+    let default = ByteSize(u64::try_from(KeptInGrid::DEFAULT.bytes()).unwrap_or(u64::MAX));
+    let mut chosen = kept.unwrap_or(default);
+    egui::ComboBox::from_id_salt("kept_in_grid")
+        .selected_text(chosen.to_string())
+        .show_ui(ui, |ui| {
+            for size in KEPT_SIZES.map(ByteSize) {
+                ui.selectable_value(&mut chosen, size, size.to_string());
+            }
+        });
+    *kept = (chosen != default).then_some(chosen);
 }
 
 /// How long a data search may spend on one table, in seconds; 0 for no limit.

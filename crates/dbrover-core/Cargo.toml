@@ -17,6 +17,8 @@ conformance = ["tokio/io-util", "tokio/net"]
 arrow-array.workspace = true
 arrow-schema.workspace = true
 async-trait.workspace = true
+# The Base64 spelling of bytes (BigQuery, MongoDB, DynamoDB), in `binary`.
+base64.workspace = true
 serde.workspace = true
 # Git blob ids of files (VC1, docs/version-control.md), at the version dbrover-ssh builds.
 sha1.workspace = true

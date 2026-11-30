@@ -4,16 +4,15 @@
 //! into calendar dates with `jiff`, which DbRover already depends on, rather than with
 //! `tiberius`'s `chrono` or `time` features.
 
-use dbrover_core::{Cell, ColumnInfo, Row};
+use dbrover_core::{BinarySpelling, Cell, ColumnInfo, HexCase, KeptInGrid, Row};
 use jiff::ToSpan;
 use jiff::civil::{Date as CivilDate, DateTime as CivilDateTime};
 use tiberius::ColumnType;
 use tiberius::time::{Date, DateTime, DateTime2, DateTimeOffset, SmallDateTime, Time};
 use tiberius::{Column, ColumnData};
 
-/// Binary values longer than this are shown as their size, not their bytes: a result grid is
-/// no place for a megabyte of hex.
-const MAX_BINARY_HEX_BYTES: usize = 64;
+/// As SQL Server Management Studio writes bytes.
+const SPELLING: BinarySpelling = BinarySpelling::ZeroX(HexCase::Upper);
 
 /// Where `date`, `datetime2` and `datetimeoffset` count days from.
 const DAY_ONE: CivilDate = CivilDate::constant(1, 1, 1);
@@ -72,15 +71,15 @@ fn type_name(column_type: ColumnType) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn cells(row: tiberius::Row) -> Row {
+pub(crate) fn cells(row: tiberius::Row, kept: KeptInGrid) -> Row {
     let types: Vec<ColumnType> = row.columns().iter().map(Column::column_type).collect();
     row.into_iter()
         .zip(types)
-        .map(|(value, column_type)| cell(value, column_type))
+        .map(|(value, column_type)| cell(value, column_type, kept))
         .collect()
 }
 
-fn cell(value: ColumnData<'static>, column_type: ColumnType) -> Cell {
+fn cell(value: ColumnData<'static>, column_type: ColumnType, kept: KeptInGrid) -> Cell {
     match value {
         ColumnData::U8(number) => number.map(|n| n.to_string()),
         ColumnData::I16(number) => number.map(|n| n.to_string()),
@@ -98,7 +97,7 @@ fn cell(value: ColumnData<'static>, column_type: ColumnType) -> Cell {
         ColumnData::Bit(bit) => bit.map(|bit| if bit { "1" } else { "0" }.to_owned()),
         ColumnData::String(text) => text.map(|text| text.into_owned()),
         ColumnData::Guid(guid) => guid.map(|guid| guid.to_string().to_ascii_uppercase()),
-        ColumnData::Binary(bytes) => bytes.map(|bytes| binary(&bytes)),
+        ColumnData::Binary(bytes) => bytes.map(|bytes| SPELLING.cell(&bytes, kept)),
         ColumnData::Numeric(number) => number.map(|n| n.to_string()),
         ColumnData::Xml(xml) => xml.map(|xml| xml.to_string()),
         ColumnData::DateTime(value) => value.map(datetime),
@@ -108,16 +107,6 @@ fn cell(value: ColumnData<'static>, column_type: ColumnType) -> Cell {
         ColumnData::DateTime2(value) => value.map(datetime2),
         ColumnData::DateTimeOffset(value) => value.map(datetime_offset),
     }
-}
-
-fn binary(bytes: &[u8]) -> String {
-    if bytes.len() > MAX_BINARY_HEX_BYTES {
-        return format!("<binary, {} bytes>", bytes.len());
-    }
-    format!(
-        "0x{}",
-        bytes.iter().map(|b| format!("{b:02X}")).collect::<String>()
-    )
 }
 
 /// `days` after `from`, or `None` past the calendar's end, which no value SQL Server sends
@@ -265,8 +254,16 @@ mod tests {
     }
 
     #[test]
-    fn shows_short_binary_as_hex_and_long_binary_as_its_size() {
-        assert_eq!(binary(&[0x1f, 0xa0]), "0x1FA0");
-        assert_eq!(binary(&[0; 65]), "<binary, 65 bytes>");
+    fn keeps_binary_up_to_the_limit_as_ssms_writes_it_and_names_longer_ones() {
+        let kept = KeptInGrid::new(2);
+        let binary = |bytes: &[u8]| {
+            cell(
+                ColumnData::Binary(Some(bytes.to_vec().into())),
+                ColumnType::BigVarBin,
+                kept,
+            )
+        };
+        assert_eq!(binary(&[0x1f, 0xa0]).as_deref(), Some("0x1FA0"));
+        assert_eq!(binary(&[0; 3]).as_deref(), Some("<bytes, 3 bytes>"));
     }
 }

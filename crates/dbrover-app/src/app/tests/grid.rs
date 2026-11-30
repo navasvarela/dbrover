@@ -694,6 +694,38 @@ fn opens_a_json_value_as_a_tree_and_copies_a_path() {
     );
 }
 
+/// A blob kept in the grid is named by its first bytes in the value panel, and one longer than
+/// the grid keeps is named in its cell and in the panel, with its size (W19b).
+#[test]
+fn the_value_panel_names_a_blob_by_its_first_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        r#"CREATE TABLE orders (id INTEGER PRIMARY KEY, photo BLOB);
+           INSERT INTO orders VALUES (1, x'89504e470d0a1a0a');"#,
+    );
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    jpeg.resize(100_004, 0);
+    rusqlite::Connection::open(dir.path().join("shop.db"))
+        .unwrap()
+        .execute("INSERT INTO orders VALUES (2, ?1)", [jpeg])
+        .unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "2 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label("x'89504e470d0a1a0a'").click();
+    harness.run();
+    harness.get_by_label("Value of photo");
+    harness.get_by_label("PNG image, 8 bytes");
+
+    harness.get_by_label("<JPEG image, 100.0 KB>").click();
+    harness.run();
+    harness.get_by_label("JPEG image, 100.0 KB, longer than the grid keeps");
+}
+
 /// The value panel (D8g) opens from the grid's toolbar, follows the selected cell, and closes.
 #[test]
 fn the_value_panel_follows_the_selected_cell() {

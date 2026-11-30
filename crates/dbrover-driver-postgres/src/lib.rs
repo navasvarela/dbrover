@@ -21,10 +21,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use dbrover_core::{
     CancelHandle, CatalogMatches, CatalogNode, CatalogPath, CatalogSearch, ChildrenPage,
-    ChildrenQuery, Connection, DriverError, ManagedService, NodeKind, Password, PostgresConfig,
-    Rejection, RelationName, ResultCursor, RoleDescription, Route, SchemaDescription,
-    SearchableTable, ServerActivity, ServerInfo, SessionId, SessionStop, StopOutcome,
-    TableConstraints, TableDescription, TableName, TablesToSearch, TransactionStatus,
+    ChildrenQuery, Connection, DriverError, KeptInGrid, ManagedService, NodeKind, Password,
+    PostgresConfig, Rejection, RelationName, ResultCursor, RoleDescription, Route,
+    SchemaDescription, SearchableTable, ServerActivity, ServerInfo, SessionId, SessionStop,
+    StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch, TransactionStatus,
 };
 use tokio::task::{JoinError, JoinHandle};
 use tokio_postgres::tls::MakeTlsConnect;
@@ -91,6 +91,7 @@ pub async fn connect(
         server_info,
         catalog,
         time_limit,
+        kept: KeptInGrid::DEFAULT,
     })
 }
 
@@ -260,6 +261,7 @@ pub struct PostgresConnection {
     catalog: Catalog,
     /// The data source's time limit, which every connection's `statement_timeout` keeps.
     time_limit: Option<ServerLimit>,
+    kept: KeptInGrid,
 }
 
 impl PostgresConnection {
@@ -349,7 +351,7 @@ impl Connection for PostgresConnection {
     /// Always runs on the configured database. The console's connection is its own session,
     /// so there is no other database to pick.
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        execution::execute(&self.primary.client, sql, self.time_limit).await
+        execution::execute(&self.primary.client, sql, self.time_limit, self.kept).await
     }
 
     /// Roles belong to the server, but what the role owns is counted in the configured
@@ -443,6 +445,10 @@ impl Connection for PostgresConnection {
 
     async fn transaction_status(&mut self) -> Result<TransactionStatus, DriverError> {
         execution::transaction_status(&self.primary.client).await
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.kept = kept;
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {

@@ -209,6 +209,38 @@ async fn runs_pages_cancels_and_reports_error_positions() {
     }
 }
 
+/// W19b: binary values, `BIT` and a geometry's stored form are kept in MySQL's spelling up to
+/// the limit, a longer one is named by what it starts like, and text stays text.
+#[tokio::test]
+async fn keeps_binary_values_up_to_the_limit_and_names_longer_ones() {
+    for server in test_servers() {
+        let mut connection = server.connect().await;
+        connection.keep_in_grid(KeptInGrid::new(25));
+        let mut cursor = connection
+            .execute(
+                "SELECT UNHEX('89504E470D0A1A0A'), CAST(REPEAT('a', 26) AS BINARY), \
+                 ST_GeomFromText('POINT(1 2)'), b'101', 'text'",
+            )
+            .await
+            .unwrap();
+        let row = cursor.next_page(1).await.unwrap().remove(0);
+        let cells: Vec<_> = row.iter().map(|cell| cell.as_deref()).collect();
+        assert_eq!(
+            cells,
+            [
+                Some("0x89504e470d0a1a0a"),
+                Some("<bytes, 26 bytes>"),
+                Some("0x000000000101000000000000000000f03f0000000000000040"),
+                Some("0x05"),
+                Some("text"),
+            ],
+            "{}",
+            server.variable
+        );
+        Box::new(connection).close().await.unwrap();
+    }
+}
+
 /// One object of every kind the explorer shows. Run one statement at a time: a procedure's
 /// body holds semicolons.
 const FIXTURE: &[&str] = &[

@@ -26,8 +26,8 @@ use async_trait::async_trait;
 use bucket::tree::BucketPath;
 use dbrover_core::{
     BoxError, CATALOG_PAGE_SIZE, CancelHandle, CatalogNode, CatalogPath, Cell, ChildrenPage,
-    ChildrenQuery, Connection, DriverError, DuckDbConfig, DuckDbDatabase, PageToken, Password,
-    Rejection, RelationName, ResultCursor, SearchableTable, ServerInfo, TableConstraints,
+    ChildrenQuery, Connection, DriverError, DuckDbConfig, DuckDbDatabase, KeptInGrid, PageToken,
+    Password, Rejection, RelationName, ResultCursor, SearchableTable, ServerInfo, TableConstraints,
     TableDescription, TableFormat, TableName, TablesToSearch, TransactionStatus,
 };
 use duckdb::AccessMode;
@@ -93,6 +93,7 @@ pub async fn connect_with_secret(
         connection: Arc::new(Mutex::new(connection)),
         _database: shared,
         server_info: ServerInfo::new(PRODUCT, version),
+        kept: KeptInGrid::DEFAULT,
         bucket: config
             .storage
             .clone()
@@ -345,6 +346,7 @@ pub struct DuckDbConnection {
     /// [`SharedDatabase`].
     _database: Option<Arc<SharedDatabase>>,
     server_info: ServerInfo,
+    kept: KeptInGrid,
     /// The data source's bucket, whose secret is made before a statement when it is due.
     bucket: Option<bucket::Bucket>,
 }
@@ -564,8 +566,7 @@ impl Connection for DuckDbConnection {
     }
 
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        self.make_bucket_secret().await?;
-        execution::execute(&self.connection, &self.cancel, sql, &[]).await
+        self.execute_bound(sql, &[]).await
     }
 
     async fn execute_bound(
@@ -574,7 +575,12 @@ impl Connection for DuckDbConnection {
         values: &[Cell],
     ) -> Result<Box<dyn ResultCursor>, DriverError> {
         self.make_bucket_secret().await?;
-        execution::execute(&self.connection, &self.cancel, sql, values).await
+        let run = execution::Run {
+            sql,
+            values,
+            kept: self.kept,
+        };
+        execution::execute(&self.connection, &self.cancel, run).await
     }
 
     async fn searchable_tables(
@@ -628,6 +634,10 @@ impl Connection for DuckDbConnection {
             }
         })
         .await
+    }
+
+    fn keep_in_grid(&mut self, kept: KeptInGrid) {
+        self.kept = kept;
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {

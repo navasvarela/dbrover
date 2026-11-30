@@ -7,7 +7,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use dbrover_core::{Cell, ColumnInfo, DriverError, Rejection, ResultCursor, Row};
+use dbrover_core::{
+    BinarySpelling, Cell, ColumnInfo, DriverError, HexCase, KeptInGrid, Rejection, ResultCursor,
+    Row,
+};
 use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::prelude::Protocol;
 use mysql_async::prelude::Queryable;
@@ -22,9 +25,17 @@ use crate::errors::{rejection, statement_error};
 /// like, and also numbers and dates, which the server sends as text in it anyway.
 const BINARY_CHARSET: u16 = 63;
 
-/// Binary values longer than this are shown as their size, not their bytes: a result grid is
-/// no place for a megabyte of hex.
-const MAX_BINARY_HEX_BYTES: usize = 64;
+/// How MySQL's own client writes bytes with `--binary-as-hex`, but in lower case, as DbRover
+/// always has.
+const SPELLING: BinarySpelling = BinarySpelling::ZeroX(HexCase::Lower);
+
+/// One statement to run: its text, the values bound to its `?` placeholders, and how much of
+/// each binary value its cells keep.
+pub(crate) struct Run<'a> {
+    pub sql: &'a str,
+    pub values: &'a [Cell],
+    pub kept: KeptInGrid,
+}
 
 /// What the statement task reports once the server has answered: the result's columns, or,
 /// for a statement without rows, how many it changed.
@@ -38,11 +49,9 @@ struct Page {
     exhausted: bool,
 }
 
-/// Runs `sql`, with `values` bound to its `?` placeholders if there are any.
 pub(crate) async fn execute(
     conn: &Arc<Mutex<Conn>>,
-    sql: &str,
-    values: &[Cell],
+    run: Run<'_>,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
     let conn = Arc::clone(conn).lock_owned().await;
     let (started_sender, started) = oneshot::channel();
@@ -56,8 +65,11 @@ pub(crate) async fn execute(
     };
     let task = tokio::spawn(run_statement(
         conn,
-        sql.to_owned(),
-        values.to_vec(),
+        OwnedRun {
+            sql: run.sql.to_owned(),
+            values: run.values.to_vec(),
+            kept: run.kept,
+        },
         channels,
     ));
 
@@ -92,13 +104,13 @@ struct Channels {
 /// one that binds.
 async fn run_statement(
     mut conn: OwnedMutexGuard<Conn>,
-    sql: String,
-    values: Vec<Cell>,
+    run: OwnedRun,
     channels: Channels,
 ) -> Result<(), DriverError> {
+    let OwnedRun { sql, values, kept } = run;
     if values.is_empty() {
         let result = conn.query_iter(sql.as_str()).await;
-        return read_result(result, &sql, channels).await;
+        return read_result(result, &sql, kept, channels).await;
     }
     let values: Vec<Value> = values
         .into_iter()
@@ -107,12 +119,20 @@ async fn run_statement(
     let result = conn
         .exec_iter(sql.as_str(), Params::Positional(values))
         .await;
-    read_result(result, &sql, channels).await
+    read_result(result, &sql, kept, channels).await
+}
+
+/// A [`Run`] the statement task owns.
+struct OwnedRun {
+    sql: String,
+    values: Vec<Cell>,
+    kept: KeptInGrid,
 }
 
 async fn read_result<P: Protocol>(
     result: mysql_async::Result<QueryResult<'_, 'static, P>>,
     sql: &str,
+    kept: KeptInGrid,
     channels: Channels,
 ) -> Result<(), DriverError> {
     let Channels {
@@ -161,7 +181,7 @@ async fn read_result<P: Protocol>(
         let mut exhausted = false;
         while page.len() < max_rows {
             match result.next().await {
-                Ok(Some(row)) => page.push(cells(row, &formats)),
+                Ok(Some(row)) => page.push(cells(row, &formats, kept)),
                 Ok(None) => {
                     exhausted = true;
                     break;
@@ -279,7 +299,7 @@ impl ValueFormat {
     }
 }
 
-fn cells(row: mysql_async::Row, formats: &[ValueFormat]) -> Row {
+fn cells(row: mysql_async::Row, formats: &[ValueFormat], kept: KeptInGrid) -> Row {
     row.unwrap_raw()
         .into_iter()
         .zip(
@@ -288,23 +308,17 @@ fn cells(row: mysql_async::Row, formats: &[ValueFormat]) -> Row {
                 .copied()
                 .chain(std::iter::repeat(ValueFormat::Text)),
         )
-        .map(|(value, format)| cell(value.unwrap_or(Value::NULL), format))
+        .map(|(value, format)| cell(value.unwrap_or(Value::NULL), format, kept))
         .collect()
 }
 
 /// One value as text. The text protocol sends every value as the server formats it, so only
 /// `NULL` and bytes arrive from it; the binary protocol, used when values are bound, sends
 /// numbers, dates and times as such.
-fn cell(value: Value, format: ValueFormat) -> Cell {
+fn cell(value: Value, format: ValueFormat, kept: KeptInGrid) -> Cell {
     match (value, format) {
         (Value::NULL, _) => None,
-        (Value::Bytes(bytes), ValueFormat::Binary) if bytes.len() > MAX_BINARY_HEX_BYTES => {
-            Some(format!("<binary, {} bytes>", bytes.len()))
-        }
-        (Value::Bytes(bytes), ValueFormat::Binary) => Some(format!(
-            "0x{}",
-            bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-        )),
+        (Value::Bytes(bytes), ValueFormat::Binary) => Some(SPELLING.cell(&bytes, kept)),
         (Value::Bytes(bytes), ValueFormat::Text) => {
             Some(String::from_utf8_lossy(&bytes).into_owned())
         }

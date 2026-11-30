@@ -18,7 +18,9 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use dbrover_core::{CancelHandle, Cell, ColumnInfo, DriverError, Rejection, ResultCursor, Row};
+use dbrover_core::{
+    CancelHandle, Cell, ColumnInfo, DriverError, KeptInGrid, Rejection, ResultCursor, Row,
+};
 use dbrover_sql::{Dialect, first_word};
 use futures_util::TryStreamExt;
 use tiberius::{Query, QueryItem, QueryStream};
@@ -173,14 +175,10 @@ struct Channels {
     pages: mpsc::Sender<Result<Page, DriverError>>,
 }
 
-/// Runs `sql`, with `values` bound to its `@P1`, `@P2`, … placeholders if there are any, and
-/// reads its reply for `answer`.
 pub(crate) async fn execute(
     client: &Arc<Mutex<SqlClient>>,
     cancel: &Arc<CancelSlot>,
-    sql: &str,
-    values: &[Cell],
-    answer: Answer,
+    statement: Statement,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
     let client = Arc::clone(client).lock_owned().await;
     // Armed before the statement is sent, so a cancel that arrives as soon as it is running
@@ -197,11 +195,7 @@ pub(crate) async fn execute(
     };
     let task = tokio::spawn(run_statement(
         client,
-        Statement {
-            sql: sql.to_owned(),
-            values: values.to_vec(),
-            answer,
-        },
+        statement,
         channels,
         Arc::clone(cancel),
         cancellation,
@@ -279,11 +273,13 @@ async fn run_statement(
     }
 }
 
-/// A statement to run, the values for its placeholders, and what its reply is read for.
-struct Statement {
-    sql: String,
-    values: Vec<Cell>,
-    answer: Answer,
+/// A statement to run, the values for its `@P1`, `@P2`, … placeholders, what its reply is
+/// read for, and how much of each binary value its cells keep.
+pub(crate) struct Statement {
+    pub sql: String,
+    pub values: Vec<Cell>,
+    pub answer: Answer,
+    pub kept: KeptInGrid,
 }
 
 impl Statement {
@@ -363,7 +359,9 @@ async fn read_statement(
             rows_changed: None,
         }))
         .is_ok();
-    if cursor_waits && let Some(ended) = serve_pages(&mut stream, sql, channels, cancellation).await
+    if cursor_waits
+        && let Some(ended) =
+            serve_pages(&mut stream, (sql, statement.kept), channels, cancellation).await
     {
         return ended;
     }
@@ -398,7 +396,7 @@ async fn read_actual_plan(
             }
             Next::Done(Ok(Some(QueryItem::Row(row)))) => {
                 if let Some(columns) = plan_columns.take() {
-                    plan = Some((columns, values::cells(row)));
+                    plan = Some((columns, values::cells(row, KeptInGrid::DEFAULT)));
                 }
             }
             Next::Done(Ok(None)) => break,
@@ -443,7 +441,7 @@ struct PageChannels {
 /// asking. Returns how the statement ended if it ended here, by failing or being cancelled.
 async fn serve_pages(
     stream: &mut QueryStream<'_>,
-    sql: &str,
+    (sql, kept): (&str, KeptInGrid),
     channels: PageChannels,
     cancellation: &mut Cancellation,
 ) -> Option<Outcome> {
@@ -462,7 +460,7 @@ async fn serve_pages(
         while page.len() < max_rows {
             match until_cancelled(stream.try_next(), GRACE_WITHIN_ROWS, cancellation).await {
                 Next::Cancelled => return Some(Outcome::Cancelled(Report::Page(pages))),
-                Next::Done(Ok(Some(QueryItem::Row(row)))) => page.push(values::cells(row)),
+                Next::Done(Ok(Some(QueryItem::Row(row)))) => page.push(values::cells(row, kept)),
                 Next::Done(Ok(Some(QueryItem::Metadata(_)))) if !in_first_result => {
                     in_first_result = true;
                 }

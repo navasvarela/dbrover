@@ -9,6 +9,7 @@
 
 use std::fmt::Write as _;
 
+use dbrover_core::{BinarySpelling, HexCase, KeptInGrid};
 use scylla::cluster::metadata::{CollectionType, ColumnType, NativeType};
 use scylla::value::{CqlDate, CqlDecimal, CqlDuration, CqlTime, CqlTimestamp, CqlValue};
 
@@ -19,12 +20,23 @@ const NANOS_PER_SECOND: i64 = 1_000_000_000;
 /// in the middle of their range (CQL's native protocol specification, section 6, `date`).
 const DATE_EPOCH_OFFSET: i64 = 1 << 31;
 
+/// How `cqlsh` writes a blob, and CQL reads one back.
+const SPELLING: BinarySpelling = BinarySpelling::ZeroX(HexCase::Lower);
+
+/// A value as a result's cell holds it: a blob up to `kept` bytes, and anything else whole.
+pub(crate) fn cell(value: &CqlValue, kept: KeptInGrid) -> String {
+    match value {
+        CqlValue::Blob(bytes) => SPELLING.cell(bytes, kept),
+        value => text(value),
+    }
+}
+
 /// A value as the grid shows it.
 pub(crate) fn text(value: &CqlValue) -> String {
     match value {
         CqlValue::Ascii(text) | CqlValue::Text(text) => text.clone(),
         CqlValue::Boolean(value) => value.to_string(),
-        CqlValue::Blob(bytes) => blob(bytes),
+        CqlValue::Blob(bytes) => SPELLING.write(bytes),
         CqlValue::Empty => String::new(),
         CqlValue::Counter(counter) => counter.0.to_string(),
         CqlValue::TinyInt(value) => value.to_string(),
@@ -196,15 +208,6 @@ fn write_string(out: &mut String, text: &str) {
         }
     }
     out.push('"');
-}
-
-fn blob(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(2 + 2 * bytes.len());
-    text.push_str("0x");
-    for byte in bytes {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
 }
 
 /// CQL's `NaN`, `Infinity` and `-Infinity`, and the shortest digits that read back as the same
@@ -434,6 +437,14 @@ mod tests {
         for (value, expected) in cases {
             assert_eq!(text(&value), expected, "{value:?}");
         }
+    }
+
+    #[test]
+    fn keeps_a_blob_up_to_the_limit_and_names_a_longer_one() {
+        let kept = KeptInGrid::new(2);
+        assert_eq!(cell(&CqlValue::Blob(vec![0xca, 0xfe]), kept), "0xcafe");
+        assert_eq!(cell(&CqlValue::Blob(vec![0; 3]), kept), "<bytes, 3 bytes>");
+        assert_eq!(cell(&CqlValue::Int(7), kept), "7");
     }
 
     #[test]

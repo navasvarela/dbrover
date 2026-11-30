@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use dbrover_core::{
-    BatchCursor, CancelHandle, Cell, ColumnInfo, DriverError, Rejection, ResultCursor, Row,
+    BatchCursor, CancelHandle, Cell, ColumnInfo, DriverError, KeptInGrid, Rejection, ResultCursor,
+    Row,
 };
 use dbrover_sql::{Dialect, first_word};
 use duckdb::InterruptHandle;
@@ -99,12 +100,18 @@ struct Page {
     exhausted: bool,
 }
 
-/// Runs `sql` with `values` bound to its `$1`, `$2`, … placeholders.
+/// One statement to run: its text, the values bound to its `$1`, `$2`, … placeholders, and
+/// how much of each blob its cells keep.
+pub(crate) struct Run<'a> {
+    pub sql: &'a str,
+    pub values: &'a [Cell],
+    pub kept: KeptInGrid,
+}
+
 pub(crate) async fn execute(
     connection: &Arc<Mutex<duckdb::Connection>>,
     cancel: &DuckDbCancel,
-    sql: &str,
-    values: &[Cell],
+    run: Run<'_>,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
     // A cancel applies to the statement running when it arrives; a new statement starts
     // uncancelled. This runs before the statement thread exists, so a cancel can't slip in
@@ -116,15 +123,21 @@ pub(crate) async fn execute(
     let (demand, demand_receiver) = mpsc::channel(1);
     let (page_sender, pages) = mpsc::channel(1);
     let connection = Arc::clone(connection);
-    let sql = sql.to_owned();
-    let values = values.to_vec();
+    let sql = run.sql.to_owned();
+    let values = run.values.to_vec();
+    let kept = run.kept;
     let thread = tokio::task::spawn_blocking(move || {
         let channels = Channels {
             started: started_sender,
             demand: demand_receiver,
             pages: page_sender,
         };
-        run_statement(&connection, &sql, &values, &cancelled, channels);
+        let run = Run {
+            sql: &sql,
+            values: &values,
+            kept,
+        };
+        run_statement(&connection, run, &cancelled, channels);
     });
 
     let started = started
@@ -153,11 +166,11 @@ struct Channels {
 /// until the result is exhausted, the statement is cancelled, or the cursor goes away.
 fn run_statement(
     connection: &Mutex<duckdb::Connection>,
-    sql: &str,
-    values: &[Cell],
+    run: Run<'_>,
     cancelled: &AtomicBool,
     channels: Channels,
 ) {
+    let Run { sql, values, kept } = run;
     let Channels {
         started,
         mut demand,
@@ -207,6 +220,7 @@ fn run_statement(
             sql,
             cancelled,
             batch_schema,
+            kept,
         };
         fetch.pages(&mut demand, &pages);
     }
@@ -236,6 +250,7 @@ struct Fetch<'a> {
     sql: &'a str,
     cancelled: &'a AtomicBool,
     batch_schema: SchemaRef,
+    kept: KeptInGrid,
 }
 
 impl Fetch<'_> {
@@ -299,7 +314,11 @@ impl Fetch<'_> {
                 });
             };
             let wanted = (max_rows - rows.len()).min(current.len() - next_row);
-            rows.extend(values::rows(&current, next_row..next_row + wanted));
+            rows.extend(values::rows(
+                &current,
+                next_row..next_row + wanted,
+                self.kept,
+            ));
             *chunk = Some((current, next_row + wanted));
         }
         Ok(Page {
@@ -328,8 +347,9 @@ impl Fetch<'_> {
             }
         };
         let wanted = max_rows.max(1).min(current.len() - next_row);
-        let batch = values::batch(&current, &self.batch_schema, next_row..next_row + wanted)
-            .map_err(connection_error)?;
+        let rows = current.slice(next_row, wanted);
+        let batch =
+            values::batch(&rows, &self.batch_schema, self.kept).map_err(connection_error)?;
         *chunk = Some((current, next_row + wanted));
         Ok(Page {
             fetched: Fetched::Batch(Some(batch)),

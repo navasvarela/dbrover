@@ -9,8 +9,8 @@ use std::pin::Pin;
 
 use async_trait::async_trait;
 use dbrover_core::{
-    CancelHandle, ColumnInfo, DriverError, Rejection, RejectionKind, ResultCursor, Row,
-    TransactionStatus,
+    BinarySpelling, ByteCount, CancelHandle, Cell, ColumnInfo, DriverError, Format, HexCase,
+    KeptInGrid, NotKept, Rejection, RejectionKind, ResultCursor, Row, TransactionStatus,
 };
 use futures_util::StreamExt;
 use tokio_postgres::error::{ErrorPosition, SqlState};
@@ -20,11 +20,13 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 use crate::connection_error;
 use crate::time_limit::{ServerLimit, Watch};
 
-/// Runs `sql`, which the server stops at `limit` if the connection has one (C7e).
+/// Runs `sql`, which the server stops at `limit` if the connection has one (C7e), keeping up to
+/// `kept` bytes of each `bytea` in its cell.
 pub(crate) async fn execute(
     client: &Client,
     sql: &str,
     limit: Option<ServerLimit>,
+    kept: KeptInGrid,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
     let watch = Watch::start(limit);
     let to_error = |error| statement_error_under(sql, error, &watch);
@@ -36,6 +38,7 @@ pub(crate) async fn execute(
         exhausted: false,
         sql: sql.to_owned(),
         watch,
+        kept,
     };
     cursor.read_header().await?;
     Ok(Box::new(cursor))
@@ -181,6 +184,7 @@ struct PostgresCursor {
     exhausted: bool,
     sql: String,
     watch: Watch,
+    kept: KeptInGrid,
 }
 
 impl PostgresCursor {
@@ -240,7 +244,7 @@ impl ResultCursor for PostgresCursor {
                 Some(SimpleQueryMessage::Row(row)) => {
                     page.push(
                         (0..row.len())
-                            .map(|i| row.get(i).map(str::to_owned))
+                            .map(|i| cell(row.get(i), self.kept))
                             .collect(),
                     );
                 }
@@ -270,6 +274,49 @@ impl ResultCursor for PostgresCursor {
     }
 }
 
+/// One value's text, with a `bytea` longer than `kept` bytes replaced by a [`NotKept`]
+/// placeholder. The server sends the whole value whatever the cell keeps, since the simple
+/// query protocol has no way to ask for less; this bounds what the grid holds.
+fn cell(text: Option<&str>, kept: KeptInGrid) -> Cell {
+    let text = text?;
+    let longest_kept = kept
+        .bytes()
+        .saturating_mul(2)
+        .saturating_add(BYTEA_PREFIX.len());
+    if text.len() <= longest_kept {
+        return Some(text.to_owned());
+    }
+    Some(match bytea_not_kept(text) {
+        Some(placeholder) => placeholder.to_string(),
+        None => text.to_owned(),
+    })
+}
+
+/// How the server writes a `bytea` with its default `bytea_output = hex`.
+const BYTEA_PREFIX: &str = "\\x";
+
+/// How many of a value's first bytes are decoded to recognise what it is: more than any
+/// signature [`Format::recognise`] reads.
+const RECOGNISED_BYTES: usize = 64;
+
+/// `text` as a placeholder, if it is a `bytea` as the server writes it. The simple query
+/// protocol gives no column types, so a value is taken for a `bytea` by its text alone: `\x`
+/// and an even number of hex digits, which a text column holding the same is rarely long
+/// enough to be mistaken for.
+fn bytea_not_kept(text: &str) -> Option<NotKept> {
+    let digits = text.strip_prefix(BYTEA_PREFIX)?;
+    let all_hex = digits.len().is_multiple_of(2) && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    if !all_hex {
+        return None;
+    }
+    let start_digits = &digits[..digits.len().min(RECOGNISED_BYTES * 2)];
+    let start = BinarySpelling::PlainHex(HexCase::Lower).read(start_digits)?;
+    Some(NotKept {
+        format: Format::recognise(&start),
+        length: ByteCount(u64::try_from(digits.len() / 2).unwrap_or(u64::MAX)),
+    })
+}
+
 /// Cancels through a separate connection to the server, as `psql`'s Ctrl+C does.
 pub(crate) struct PostgresCancel {
     pub(crate) token: CancelToken,
@@ -285,5 +332,27 @@ impl CancelHandle for PostgresCancel {
             .cancel_query(self.tls.clone())
             .await
             .map_err(connection_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_a_bytea_up_to_the_limit_and_names_a_longer_one() {
+        let kept = KeptInGrid::new(4);
+        for (text, cell_text) in [
+            ("\\x89504e47", "\\x89504e47"),
+            ("\\x89504e470d0a1a0a", "<PNG image, 8 bytes>"),
+            ("\\x0000000000", "<bytes, 5 bytes>"),
+            // Text that only starts like a `bytea` is text, however long.
+            ("\\x89504e47 and more", "\\x89504e47 and more"),
+            ("\\x89504e470", "\\x89504e470"),
+            ("a longer text value", "a longer text value"),
+        ] {
+            assert_eq!(cell(Some(text), kept).as_deref(), Some(cell_text), "{text}");
+        }
+        assert_eq!(cell(None, kept), None);
     }
 }

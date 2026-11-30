@@ -2,16 +2,17 @@
 //! loaded rows can be sorted, filtered, selected, copied and exported.
 
 use dbrover_core::SafetyLevel;
-use dbrover_core::{Cell, ColumnInfo, Row};
+use dbrover_core::{Cell, ColumnInfo, Row, ValueContent};
 use dbrover_engine::{RunId, StatementSummary};
 use dbrover_export::CustomFormat;
 use dbrover_language::ExplainDepth;
 use dbrover_language::redis::KeyView;
-use dbrover_sql::{Summary, first_word};
+use dbrover_sql::{Dialect, Summary, first_word};
 use dbrover_store::{ActionId, CustomAction};
 use egui::{Align, Label, Layout, Response, RichText, Sense, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 
+use super::cell_content::ColumnContent;
 use super::cell_viewer::ValuePanel;
 use super::chart;
 use super::documents::{self, CellLook, ColumnFold, DocumentResult, ShownAs};
@@ -21,7 +22,7 @@ use super::keys::{KeyLinks, RowsToOpen};
 use super::plan;
 use super::{
     CellAt, ClipboardCopy, ClipboardFormat, ConsoleAction, QueryConsole, RunState, StatementView,
-    ViewedCell, selected_cells,
+    ViewedCell, ViewedColumn, selected_cells,
 };
 use crate::custom_actions::GridCells;
 use crate::keymap::{Action, Keymap};
@@ -141,7 +142,7 @@ pub fn show(
             .selected_cell()
             .filter(|cell| console.value_panel.follows_to(at(*cell)))
     });
-    if let Some(viewed) = shown.and_then(|cell| viewed_cell(statement, at(cell))) {
+    if let Some(viewed) = shown.and_then(|cell| viewed_cell(statement, at(cell), dialect)) {
         console.value_panel.view(viewed);
     }
     actions.extend(grid_output.open.map(ConsoleAction::OpenRows));
@@ -1550,12 +1551,24 @@ fn value_label(ui: &mut Ui, value: &Cell, look: Look) -> egui::Response {
             .inner
         }
         Some(text) => ui.add(
-            Label::new(styled(RichText::new(text).monospace()))
+            Label::new(styled(RichText::new(shown_in_cell(text)).monospace()))
                 .selectable(false)
                 .truncate()
                 .sense(sense),
         ),
     }
+}
+
+/// The most of a value a grid cell lays out. A cell is a line a few hundred pixels wide, and
+/// a binary value kept whole is up to 128 KiB of hex (`KeptInGrid`), which egui would lay out
+/// in full each time it is drawn.
+const CELL_TEXT_CHARS: usize = 1_000;
+
+/// `text` cut to what a cell can show, at a character boundary.
+fn shown_in_cell(text: &str) -> &str {
+    text.char_indices()
+        .nth(CELL_TEXT_CHARS)
+        .map_or(text, |(end, _)| &text[..end])
 }
 
 /// How the platform spells a click with the command key held: ⌘ on macOS, Ctrl elsewhere.
@@ -1587,15 +1600,54 @@ fn new_cell_label(ui: &mut Ui, new: Option<&NewCell>) -> egui::Response {
 }
 
 /// A copy of the cell at `at` in `statement`'s grid, as shown.
-fn viewed_cell(statement: &StatementView, at: CellAt) -> Option<ViewedCell> {
+fn viewed_cell(
+    statement: &StatementView,
+    at: CellAt,
+    dialect: Option<Dialect>,
+) -> Option<ViewedCell> {
     let cell = at.cell;
     let row = statement.rows.get(*statement.grid.order().get(cell.row)?)?;
+    let column = ViewedColumn {
+        name: statement.columns.get(cell.column)?.name.clone(),
+        content: column_content(statement, cell.column, dialect),
+    };
     Some(ViewedCell::new(
         at,
-        statement.columns.get(cell.column)?.name.clone(),
+        column,
         row.get(cell.column)?.clone(),
         documents::cell_syntax(statement.documents.as_ref()),
     ))
+}
+
+/// What `column`'s values are, from the type the result gives it or, where the result gives
+/// none (PostgreSQL's console), the type the table it was read from declares.
+fn column_content(
+    statement: &StatementView,
+    column: usize,
+    dialect: Option<Dialect>,
+) -> ColumnContent {
+    let Some(dialect) = dialect else {
+        return ColumnContent {
+            content: ValueContent::Undeclared,
+            spelling: None,
+        };
+    };
+    let result_column = statement.columns.get(column);
+    let declared = result_column
+        .and_then(|column| column.type_name.as_deref())
+        .or_else(|| {
+            let name = &result_column?.name;
+            let table = &statement.edits.target()?.table;
+            table
+                .columns
+                .iter()
+                .find(|column| &column.name == name)
+                .map(|column| column.data_type.as_str())
+        });
+    ColumnContent {
+        content: dialect.value_content(declared),
+        spelling: dialect.binary_spelling(),
+    }
 }
 
 /// ⌘C copies the selected cells, unless a text field has focus and copies its own text.
@@ -1643,6 +1695,13 @@ mod tests {
     use dbrover_core::{ByteCount, JobProgress};
 
     use super::*;
+
+    #[test]
+    fn a_cell_lays_out_only_the_start_of_a_long_value() {
+        let hex = format!("0x{}", "é".repeat(2 * CELL_TEXT_CHARS));
+        assert_eq!(shown_in_cell(&hex).chars().count(), CELL_TEXT_CHARS);
+        assert_eq!(shown_in_cell("0xdead"), "0xdead");
+    }
 
     #[test]
     fn a_summary_says_what_its_statement_scanned_where_the_engine_tells() {

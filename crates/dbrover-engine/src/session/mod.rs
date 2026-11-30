@@ -27,8 +27,8 @@ use std::time::{Duration, Instant};
 
 use dbrover_core::{
     CancelHandle, CatalogPath, CatalogSearch, ChildrenQuery, Connection, DataSource, DataSourceId,
-    ProgressHandle, RelationName, SafetyLevel, ServerActivity, SessionId, StopKind, TablesToSearch,
-    TransactionStatus, describe_error,
+    KeptInGrid, ProgressHandle, RelationName, SafetyLevel, ServerActivity, SessionId, StopKind,
+    TablesToSearch, TransactionStatus, describe_error,
 };
 use dbrover_language::QueryLanguage;
 use dbrover_sql::{Dialect, ParameterValues};
@@ -110,6 +110,8 @@ pub(crate) struct Script {
     pub(crate) purpose: RunPurpose,
     pub(crate) origin: RunOrigin,
     pub(crate) cost: CostApproval,
+    /// How much of each binary value the results' cells keep (**Settings › Grid**, W19).
+    pub(crate) kept: KeptInGrid,
 }
 
 /// Who a session works for, which decides how its state changes are reported.
@@ -687,6 +689,7 @@ impl Worker<'_> {
                 self.signals.guard(work, None, self.cancel_handle).await
             }
             SessionRequest::Execute(script) => {
+                self.connection.keep_in_grid(script.kept);
                 self.parked = query::run_script(self, &script).await?;
                 Ok(())
             }

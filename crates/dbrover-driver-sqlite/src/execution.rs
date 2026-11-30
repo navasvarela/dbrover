@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use dbrover_core::{
-    CancelHandle, Cell, ColumnInfo, DriverError, Rejection, RejectionKind, ResultCursor, Row,
+    BinarySpelling, CancelHandle, Cell, ColumnInfo, DriverError, KeptInGrid, Rejection,
+    RejectionKind, ResultCursor, Row,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{InterruptHandle, Statement};
@@ -17,9 +18,13 @@ use tokio::task::JoinHandle;
 
 use crate::{connection_error, poisoned};
 
-/// Blobs longer than this are shown as their size, not their bytes: a result grid is no place
-/// for a megabyte of hex.
-const MAX_BLOB_HEX_BYTES: usize = 64;
+/// One statement to run: its text, the values bound to its `?1`, `?2`, … placeholders, and
+/// how much of each blob its cells keep.
+pub(crate) struct Run<'a> {
+    pub sql: &'a str,
+    pub values: &'a [Cell],
+    pub kept: KeptInGrid,
+}
 
 /// What the statement thread reports once the statement is prepared (and, for statements
 /// without rows, run).
@@ -33,12 +38,10 @@ struct Page {
     exhausted: bool,
 }
 
-/// Runs `sql` with `values` bound to its `?1`, `?2`, … placeholders.
 pub(crate) async fn execute(
     connection: &Arc<Mutex<rusqlite::Connection>>,
     cancel: &SqliteCancel,
-    sql: &str,
-    values: &[Cell],
+    run: Run<'_>,
 ) -> Result<Box<dyn ResultCursor>, DriverError> {
     // A cancel applies to the statement running when it arrives; a new statement starts
     // uncancelled. This runs before the statement thread exists, so a cancel can't slip in
@@ -50,15 +53,21 @@ pub(crate) async fn execute(
     let (demand, demand_receiver) = mpsc::channel(1);
     let (page_sender, pages) = mpsc::channel(1);
     let connection = Arc::clone(connection);
-    let sql = sql.to_owned();
-    let values = values.to_vec();
+    let sql = run.sql.to_owned();
+    let values = run.values.to_vec();
+    let kept = run.kept;
     let thread = tokio::task::spawn_blocking(move || {
         let channels = Channels {
             started: started_sender,
             demand: demand_receiver,
             pages: page_sender,
         };
-        run_statement(&connection, &sql, &values, &cancelled, channels);
+        let run = Run {
+            sql: &sql,
+            values: &values,
+            kept,
+        };
+        run_statement(&connection, run, &cancelled, channels);
     });
 
     let started = started
@@ -86,11 +95,11 @@ struct Channels {
 /// exhausted, the statement is cancelled, or the cursor goes away.
 fn run_statement(
     connection: &Mutex<rusqlite::Connection>,
-    sql: &str,
-    values: &[Cell],
+    run: Run<'_>,
     cancelled: &AtomicBool,
     channels: Channels,
 ) {
+    let Run { sql, values, kept } = run;
     let Channels {
         started,
         mut demand,
@@ -136,14 +145,17 @@ fn run_statement(
     {
         return;
     }
-    step_pages(&mut statement, cancelled, &mut demand, &pages);
+    step_pages(&mut statement, kept, cancelled, (&mut demand, &pages));
 }
 
 fn step_pages(
     statement: &mut Statement<'_>,
+    kept: KeptInGrid,
     cancelled: &AtomicBool,
-    demand: &mut mpsc::Receiver<usize>,
-    pages: &mpsc::Sender<Result<Page, DriverError>>,
+    (demand, pages): (
+        &mut mpsc::Receiver<usize>,
+        &mpsc::Sender<Result<Page, DriverError>>,
+    ),
 ) {
     let column_count = statement.column_count();
     let mut rows = statement.raw_query();
@@ -158,9 +170,11 @@ fn step_pages(
                 return;
             }
             match rows.next() {
-                Ok(Some(row)) => {
-                    page.push((0..column_count).map(|i| cell(row.get_ref(i))).collect())
-                }
+                Ok(Some(row)) => page.push(
+                    (0..column_count)
+                        .map(|i| cell(row.get_ref(i), kept))
+                        .collect(),
+                ),
                 Ok(None) => {
                     exhausted = true;
                     break;
@@ -195,20 +209,14 @@ fn column_info(statement: &Statement<'_>) -> Vec<ColumnInfo> {
         .collect()
 }
 
-fn cell(value: rusqlite::Result<ValueRef<'_>>) -> Cell {
+fn cell(value: rusqlite::Result<ValueRef<'_>>, kept: KeptInGrid) -> Cell {
     match value {
         Ok(ValueRef::Null) => None,
         Ok(ValueRef::Integer(integer)) => Some(integer.to_string()),
         // `{:?}` keeps the decimal point on whole numbers (`100.0`), as the sqlite3 shell does.
         Ok(ValueRef::Real(real)) => Some(format!("{real:?}")),
         Ok(ValueRef::Text(text)) => Some(String::from_utf8_lossy(text).into_owned()),
-        Ok(ValueRef::Blob(blob)) if blob.len() > MAX_BLOB_HEX_BYTES => {
-            Some(format!("<blob, {} bytes>", blob.len()))
-        }
-        Ok(ValueRef::Blob(blob)) => Some(format!(
-            "x'{}'",
-            blob.iter().map(|b| format!("{b:02x}")).collect::<String>()
-        )),
+        Ok(ValueRef::Blob(blob)) => Some(BinarySpelling::QuotedX.cell(blob, kept)),
         Err(error) => Some(format!("<unreadable: {error}>")),
     }
 }
