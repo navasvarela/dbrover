@@ -2480,6 +2480,52 @@ three to five, **L** a track of its own).
   geography values, which are golden tested from their documentation only; OpenStreetMap's real
   tiles, pictured and tested through a stand-in tile server.
 
+- **W20 — DDL generation with options (L):** planned on 2026-11-30 in
+  [Generating DDL with options](ddl-generation.md), its sixteen questions waiting for answers.
+  **Generate DDL…** for a table, some tables or a schema, with a preview, Copy, Open in console
+  and Save, that can leave out the columns the engine marks as hidden, maintained by the system
+  or computed, and the user's own internal columns by name pattern.
+  - **The rules:** name patterns (`_*`, `__etl_*`, `orders.tenant_id`), a keep list and the
+    engine's kinds, saved with the data source in `data_sources.toml`, and followed by
+    **Copy DDL** too. No rule is on until the user sets one.
+  - **What follows a column out:** constraints, indexes and computed columns that name it go
+    too, listed; a key is never shrunk; a column the table can't exist without is kept, with the
+    reason; views that read it are flagged.
+  - **Parts and style:** constraints, indexes, comments, partitioning, storage options, the
+    sequences the columns use, `DROP` first; schema-qualified names, `IF NOT EXISTS`.
+  - **How:** written from the catalog through the object helpers' builder on PostgreSQL and SQL
+    Server, as Copy DDL is today; on MySQL, MariaDB, SQLite, DuckDB and ClickHouse, the server's
+    own statement split with the dialect's lexer and edited, so nothing the server stores is
+    lost.
+  - **Elsewhere:** schema compare can ignore the ruled-out columns; dumps are unchanged; MCP
+    gains a read-only `generate_ddl`.
+  - **W20a — The plan:** the design and this entry.
+  - **W20b — The model, the rules and the splitter:** the column kinds, `ColumnRules`,
+    `GenerateOptions`, `generate` with what it left out, and the stored-statement splitter,
+    golden tested per dialect; Copy DDL's rebuild moved into `dbrover-sql`, unchanged.
+  - **W20c — PostgreSQL:** generated and inherited columns, comments, partitioning, storage
+    options, indexes, owned sequences, views that read a column; generated columns written as
+    generated; round trip into a new schema.
+  - **W20d — The tab, the rules and Copy DDL:** **Generate DDL…**, the rules dialog,
+    `[data_source.ddl]`, Copy DDL following the rules, and SQLite.
+  - **W20e — MySQL and MariaDB:** invisible columns, the generated invisible primary key,
+    system versioning, `SHOW CREATE TABLE` edited; round trips on both servers.
+  - **W20f — SQL Server:** hidden period, ledger, graph and computed columns, written as what
+    they are; comments and indexes; round trip.
+  - **W20g — DuckDB and ClickHouse:** their kinds and stored statements; ClickHouse's key
+    columns kept.
+  - **W20h — Schema compare and MCP:** the compare's filter and `generate_ddl`.
+  - **W20i — Manual and demo note:** the chapter sections, pictures, and the exit as an engine
+    test.
+
+  **Exit:** on PostgreSQL, a schema with a `_loaded_at` column on every table and `tenant_id`
+  in a composite key generates without them under the rules `_*` and `tenant_id`, lists the
+  keys it left out, runs into a new schema, and compares equal to the source apart from what
+  was listed; Copy DDL follows the same rules. On MySQL a table copies without its invisible
+  columns and otherwise as `SHOW CREATE TABLE` gives it; on SQL Server a system-versioned table
+  generates without its hidden period columns as a plain table. With no rules, Copy DDL copies
+  what it did before.
+
 ## Diagrams track
 
 Pictures of a schema. Every other tool in [the comparison](comparison.md) has ER diagrams, and
