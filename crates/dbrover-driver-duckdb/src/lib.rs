@@ -5,6 +5,7 @@
 
 mod bucket;
 mod catalog;
+mod ddl_detail;
 mod errors;
 mod execution;
 mod handoff;
@@ -28,7 +29,7 @@ use dbrover_core::{
     BoxError, CATALOG_PAGE_SIZE, CancelHandle, CatalogNode, CatalogPath, Cell, ChildrenPage,
     ChildrenQuery, Connection, DriverError, DuckDbConfig, DuckDbDatabase, KeptInGrid, PageToken,
     Password, Rejection, RelationName, ResultCursor, SearchableTable, ServerInfo, TableConstraints,
-    TableDescription, TableFormat, TableName, TablesToSearch, TransactionStatus,
+    TableDescription, TableDetail, TableFormat, TableName, TablesToSearch, TransactionStatus,
 };
 use duckdb::AccessMode;
 
@@ -607,6 +608,15 @@ impl Connection for DuckDbConnection {
     ) -> Result<TableConstraints, DriverError> {
         let table = table.clone();
         self.run_blocking(move |connection| table::describe_constraints(connection, &table))
+            .await
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        let table = table.clone();
+        self.run_blocking(move |connection| ddl_detail::describe_table_detail(connection, &table))
             .await
     }
 

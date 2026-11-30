@@ -11,6 +11,7 @@
 mod activity;
 mod batches;
 mod catalog;
+mod ddl_detail;
 mod errors;
 mod execution;
 mod search;
@@ -24,8 +25,8 @@ use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, ClickHouseConfig,
     Connection, DriverError, Password, ProgressHandle, QuoteEscape, Quoting, Rejection,
     RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionStop,
-    StopOutcome, TableConstraints, TableDescription, TableName, TablesToSearch, TlsMode,
-    TransactionStatus,
+    StopOutcome, TableConstraints, TableDescription, TableDetail, TableName, TablesToSearch,
+    TlsMode, TransactionStatus,
 };
 pub use dbrover_tls::TlsSetupError;
 use hyper_rustls::FixedServerNameResolver;
@@ -237,6 +238,13 @@ impl Connection for ClickHouseConnection {
         table: &TableName,
     ) -> Result<TableConstraints, DriverError> {
         table::describe_constraints(&self.session, table).await
+    }
+
+    async fn describe_table_detail(
+        &mut self,
+        table: &TableName,
+    ) -> Result<TableDetail, DriverError> {
+        ddl_detail::describe_table_detail(&self.session, table).await
     }
 
     async fn server_activity(&mut self) -> Result<ServerActivity, DriverError> {

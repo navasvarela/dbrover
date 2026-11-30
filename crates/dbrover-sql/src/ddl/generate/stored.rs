@@ -10,6 +10,8 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use dbrover_core::ColumnKind;
+
 use super::names::{identifier, identifiers};
 use crate::{Dialect, Token, TokenKind, tokenize};
 
@@ -292,6 +294,53 @@ impl Item {
             .filter(|(_, dropped)| !dropped)
             .map(|(token, _)| text(&self.text, token))
             .collect()
+    }
+
+    /// The kinds a column's definition says it is of: computed for `[GENERATED ALWAYS] AS (…)`
+    /// (not `AS IDENTITY` or `AS ROW START`), and on ClickHouse hidden and computed for
+    /// `MATERIALIZED` and `ALIAS`, hidden for `EPHEMERAL`. Read at the definition's top level,
+    /// so a `CAST(… AS …)` in a default doesn't count.
+    pub(super) fn stated_kinds(&self, dialect: Dialect) -> BTreeSet<ColumnKind> {
+        let mut kinds = BTreeSet::new();
+        if !matches!(self.kind, ItemKind::Column(_)) {
+            return kinds;
+        }
+        let tokens = tokenize(&self.text, dialect);
+        let top: Vec<String> = {
+            let mut depth = 0usize;
+            let mut words = Vec::new();
+            for token in tokens.iter().filter(|token| !token.kind.is_trivia()) {
+                let word = text(&self.text, token).to_ascii_uppercase();
+                match word.as_str() {
+                    "(" => {
+                        if depth == 0 {
+                            words.push(word.clone());
+                        }
+                        depth += 1;
+                    }
+                    ")" => depth = depth.saturating_sub(1),
+                    _ if depth == 0 => words.push(word),
+                    _ => {}
+                }
+            }
+            words
+        };
+        if top.windows(2).any(|pair| pair[0] == "AS" && pair[1] == "(") {
+            kinds.insert(ColumnKind::Computed);
+        }
+        if dialect == Dialect::ClickHouse {
+            if top
+                .iter()
+                .any(|word| word == "MATERIALIZED" || word == "ALIAS")
+            {
+                kinds.insert(ColumnKind::Hidden);
+                kinds.insert(ColumnKind::Computed);
+            }
+            if top.iter().any(|word| word == "EPHEMERAL") {
+                kinds.insert(ColumnKind::Hidden);
+            }
+        }
+        kinds
     }
 
     /// The item without its `COMMENT '…'`, where it has one.

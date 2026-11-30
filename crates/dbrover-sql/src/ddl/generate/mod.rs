@@ -166,6 +166,37 @@ impl TableModel {
     }
 }
 
+/// The driver's details for a stored table, with the kinds its statement itself states:
+/// generated columns, which DuckDB's catalog doesn't mark, and ClickHouse's `MATERIALIZED`,
+/// `ALIAS` and `EPHEMERAL` columns. A statement DbRover can't split adds nothing.
+pub fn with_stated_kinds(
+    statement: &str,
+    dialect: Dialect,
+    mut details: Vec<ColumnDetail>,
+) -> Vec<ColumnDetail> {
+    let Ok(split) = stored::StoredStatement::split(statement, dialect) else {
+        return details;
+    };
+    for item in &split.items {
+        let stored::ItemKind::Column(name) = &item.kind else {
+            continue;
+        };
+        let kinds = item.stated_kinds(dialect);
+        if kinds.is_empty() {
+            continue;
+        }
+        match details.iter_mut().find(|detail| detail.name == *name) {
+            Some(detail) => detail.kinds.extend(kinds),
+            None => details.push(ColumnDetail {
+                name: name.clone(),
+                kinds,
+                ..ColumnDetail::default()
+            }),
+        }
+    }
+    details
+}
+
 /// What a Generate DDL tab works on: the tables and views read once from the catalog, which
 /// [`generate`] writes again as the options change.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -10,6 +10,7 @@ use dbrover_core::{
 };
 use dbrover_sql::generate::{
     CatalogTable, Dependent, Scope, StoredTable, TableModel, ViewDdl, order_tables,
+    with_stated_kinds,
 };
 use dbrover_sql::{ColumnSpec, Dialect, ObjectName, TableSpec};
 
@@ -189,8 +190,8 @@ pub(super) async fn read_table(
             .map_err(|error| describe_error(&error))?;
         TableModel::Stored(StoredTable {
             name,
+            details: with_stated_kinds(&statement, dialect, detail.columns.clone()),
             statement,
-            details: detail.columns.clone(),
             indexes: detail
                 .indexes
                 .iter()

@@ -562,3 +562,180 @@ fn generates_a_sql_server_table_with_and_without_its_period() {
     assert_eq!(cleaned, Ok(()));
     engine.shut_down();
 }
+
+/// Generates the one table at `path` with `rules` and the tab's options, drops it, runs what
+/// was generated in its place, and reads it back: what was generated, how running it went, and
+/// the table's columns after.
+fn regenerate(
+    engine: &mut TestEngine,
+    data_source: &DataSource,
+    path: CatalogPath,
+    rules: &DdlRules,
+) -> (
+    dbrover_sql::generate::Generated,
+    Result<(), DdlFailure>,
+    Vec<String>,
+) {
+    let scope = load_scope(engine, data_source.id, path.clone());
+    let choices = BTreeMap::new();
+    let generated = generate(
+        &Generation {
+            tables: &scope.tables,
+            views: &[],
+            rules,
+            choices: &choices,
+            options: GenerateOptions {
+                naming: Naming::Bare,
+                ..GenerateOptions::TAB
+            },
+        },
+        scope.dialect,
+    );
+    let name = path
+        .last()
+        .map(|segment| segment.name.clone())
+        .unwrap_or_default();
+    let mut run = vec![format!("DROP TABLE {name}")];
+    run.extend(
+        split_statements(&generated.text, scope.dialect)
+            .into_iter()
+            .map(|range| generated.text[range].to_owned()),
+    );
+    let ran = apply(engine, data_source.id, run);
+    let again = load_scope(engine, data_source.id, path);
+    let columns = again.tables[0].columns(again.dialect);
+    (generated, ran, columns)
+}
+
+#[test]
+fn generates_duckdb_tables_in_order_without_computed_and_loader_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = start(dir.path());
+    let duckdb = data_source(
+        "duckdb",
+        ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::InMemory)),
+    );
+    save(&mut engine, &duckdb, None);
+    let created = apply(
+        &mut engine,
+        duckdb.id,
+        vec![
+            "CREATE TABLE w20_orders (id INTEGER PRIMARY KEY, customer_id INTEGER \
+             REFERENCES w20_customers (id), price DOUBLE, _batch VARCHAR, \
+             doubled DOUBLE GENERATED ALWAYS AS (price * 2) VIRTUAL)"
+                .to_owned(),
+        ],
+    );
+    assert!(created.is_err(), "DuckDB needs the target first");
+    let created = apply(
+        &mut engine,
+        duckdb.id,
+        vec![
+            "CREATE TABLE w20_customers (id INTEGER PRIMARY KEY, name VARCHAR)".to_owned(),
+            "CREATE TABLE w20_orders (id INTEGER PRIMARY KEY, customer_id INTEGER \
+             REFERENCES w20_customers (id), price DOUBLE, _batch VARCHAR, \
+             doubled DOUBLE GENERATED ALWAYS AS (price * 2) VIRTUAL)"
+                .to_owned(),
+            "CREATE INDEX w20_batch ON w20_orders (_batch)".to_owned(),
+            "COMMENT ON COLUMN w20_orders.price IS 'in euros'".to_owned(),
+        ],
+    );
+    assert_eq!(created, Ok(()));
+    let schema = default_schema(&duckdb);
+    let scope = load_scope(&mut engine, duckdb.id, schema.clone());
+    let names: Vec<&str> = scope
+        .tables
+        .iter()
+        .map(|table| table.name().name.as_str())
+        .collect();
+    assert_eq!(names, ["w20_customers", "w20_orders"], "the target first");
+    let orders = scope.tables[1].details();
+    assert!(
+        orders
+            .iter()
+            .any(|detail| detail.name == "doubled" && detail.kinds.contains(&ColumnKind::Computed))
+    );
+
+    let rules = DdlRules {
+        leave_out: vec!["_*".into()],
+        leave_out_kinds: [ColumnKind::Computed].into_iter().collect(),
+        ..DdlRules::default()
+    };
+    let (generated, ran, columns) = regenerate(
+        &mut engine,
+        &duckdb,
+        schema
+            .child(NodeKind::Folder(FolderKind::Tables), "tables")
+            .child(NodeKind::Table, "w20_orders"),
+        &rules,
+    );
+    assert_eq!(ran, Ok(()), "{}", generated.text);
+    assert_eq!(columns, ["id", "customer_id", "price"]);
+    assert!(
+        generated.text.contains("COMMENT ON COLUMN"),
+        "{}",
+        generated.text
+    );
+    let listed: Vec<String> = generated.left_out.iter().map(ToString::to_string).collect();
+    assert!(
+        listed.contains(&"w20_orders: index w20_batch, which names _batch".to_owned()),
+        "{listed:?}"
+    );
+    engine.shut_down();
+}
+
+#[test]
+fn generates_a_clickhouse_table_keeping_its_key_columns() {
+    let Some((config, password)) = clickhouse_test_server() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = start(dir.path());
+    let clickhouse = data_source("clickhouse", ConnectionConfig::ClickHouse(config));
+    save(&mut engine, &clickhouse, Some(password));
+    let hits = unique("w20_hits", &clickhouse);
+    let created = apply(
+        &mut engine,
+        clickhouse.id,
+        vec![format!(
+            "CREATE TABLE {hits} (id UInt64, tenant_id UInt32, url String COMMENT 'the page', \
+             domain String MATERIALIZED domain(url), _loaded_at DateTime DEFAULT now(), \
+             _batch String) ENGINE = MergeTree PARTITION BY toYYYYMM(_loaded_at) \
+             ORDER BY (tenant_id, id) SETTINGS index_granularity = 8192 COMMENT 'page hits'"
+        )],
+    );
+    assert_eq!(created, Ok(()));
+    let rules = DdlRules {
+        leave_out: vec!["_*".into(), "tenant_id".into()],
+        leave_out_kinds: [ColumnKind::Hidden].into_iter().collect(),
+        ..DdlRules::default()
+    };
+    let path = default_schema(&clickhouse)
+        .child(NodeKind::Folder(FolderKind::Tables), "tables")
+        .child(NodeKind::Table, hits.clone());
+    let (generated, ran, columns) = regenerate(&mut engine, &clickhouse, path, &rules);
+    let cleaned = apply(
+        &mut engine,
+        clickhouse.id,
+        vec![format!("DROP TABLE {hits}")],
+    );
+    assert_eq!(ran, Ok(()), "{}", generated.text);
+    assert_eq!(columns, ["id", "tenant_id", "url", "_loaded_at"]);
+    let listed: Vec<String> = generated.left_out.iter().map(ToString::to_string).collect();
+    for expected in [
+        format!("{hits}.tenant_id kept: in the sorting key"),
+        format!("{hits}._loaded_at kept: in the partition key"),
+        format!("{hits}.domain (rule: hidden by the engine)"),
+        format!("{hits}._batch (rule: name _*)"),
+    ] {
+        assert!(listed.contains(&expected), "{expected} in {listed:?}");
+    }
+    assert!(
+        generated.text.contains("ORDER BY (tenant_id, id)"),
+        "{}",
+        generated.text
+    );
+    assert!(!generated.text.contains("SETTINGS"), "{}", generated.text);
+    assert_eq!(cleaned, Ok(()));
+    engine.shut_down();
+}

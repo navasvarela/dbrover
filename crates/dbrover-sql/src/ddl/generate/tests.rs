@@ -1055,3 +1055,46 @@ fn tables_are_ordered_before_the_tables_that_point_at_them() {
         .collect();
     assert_eq!(names, ["customers", "orders", "lines"]);
 }
+
+#[test]
+fn a_stored_statement_states_its_computed_and_hidden_columns() {
+    let kinds = |statement: &str, dialect| -> Vec<(String, Vec<ColumnKind>)> {
+        with_stated_kinds(statement, dialect, Vec::new())
+            .into_iter()
+            .map(|detail| (detail.name, detail.kinds.into_iter().collect()))
+            .collect()
+    };
+    assert_eq!(
+        kinds(DUCKDB_ITEMS, Dialect::DuckDb),
+        [("total".to_owned(), vec![ColumnKind::Computed])]
+    );
+    assert_eq!(
+        kinds(SQLITE_ITEMS, Dialect::Sqlite),
+        [("doubled".to_owned(), vec![ColumnKind::Computed])]
+    );
+    assert_eq!(
+        kinds(CLICKHOUSE_HITS, Dialect::ClickHouse),
+        [(
+            "domain".to_owned(),
+            vec![ColumnKind::Hidden, ColumnKind::Computed]
+        )]
+    );
+    assert!(
+        kinds(
+            "CREATE TABLE t (a int DEFAULT (CAST(1 AS int)), b int GENERATED ALWAYS AS IDENTITY)",
+            Dialect::Postgres
+        )
+        .is_empty()
+    );
+    let merged = with_stated_kinds(
+        DUCKDB_ITEMS,
+        Dialect::DuckDb,
+        vec![ColumnDetail {
+            comment: Some("twice the price".into()),
+            ..detail("total")
+        }],
+    );
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].comment.as_deref(), Some("twice the price"));
+    assert!(merged[0].kinds.contains(&ColumnKind::Computed));
+}
