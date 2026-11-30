@@ -12,7 +12,7 @@ use dbrover_store::{ActionId, CustomAction};
 use egui::{Align, Label, Layout, Response, RichText, Sense, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 
-use super::cell_content::ColumnContent;
+use super::cell_content::{ColumnContent, GeometryHint};
 use super::cell_viewer::ValuePanel;
 use super::chart;
 use super::documents::{self, CellLook, ColumnFold, DocumentResult, ShownAs};
@@ -1643,6 +1643,7 @@ fn column_content(
         return ColumnContent {
             content: ValueContent::Undeclared,
             spelling: None,
+            geometry: GeometryHint::Any,
         };
     };
     let result_column = statement.columns.get(column);
@@ -1660,6 +1661,23 @@ fn column_content(
     ColumnContent {
         content: dialect.value_content(declared),
         spelling: dialect.binary_spelling(),
+        geometry: geometry_hint(dialect, declared),
+    }
+}
+
+/// How the column's geometries are written, where the engine's form needs saying: SQL Server's
+/// serialization, which doesn't tell a `geography` from a `geometry`, and ClickHouse's shapes,
+/// told apart only by their type. SQL Server's console names no type for either, so a value
+/// there is read as a `geometry`; a table's data tab knows its columns' types.
+fn geometry_hint(dialect: Dialect, declared: Option<&str>) -> GeometryHint {
+    match dialect {
+        Dialect::SqlServer => GeometryHint::SqlServer {
+            geography: declared.is_some_and(|name| name.eq_ignore_ascii_case("geography")),
+        },
+        Dialect::ClickHouse => declared
+            .and_then(dbrover_geometry::ClickHouseShape::of_type)
+            .map_or(GeometryHint::Any, GeometryHint::ClickHouse),
+        _ => GeometryHint::Any,
     }
 }
 

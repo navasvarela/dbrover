@@ -2436,7 +2436,7 @@ three to five, **L** a track of its own).
   - **W19d — The image view, and loading a file:** the decoders and their limits, fit and
     zoom, Base64 and `data:` images; Load from file.
   - **W19e — Reading geometries:** a `dbrover-geometry` crate with each engine's readers, tested
-    on values the servers made, and the drivers' geometry columns.
+    on values the servers made, and the panel's Geometry viewer (EWKT and GeoJSON).
   - **W19f — The map on plain axes:** drawing, zoom, pan, hover, **Map of column**, **Show on
     map** in the JSON tree.
   - **W19g — The basemap, opt-in:** the setting, Web Mercator, tiles with a cache and

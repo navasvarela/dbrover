@@ -2152,3 +2152,126 @@ fn read_value(
         }
     }
 }
+
+/// W19e: the geometries each compose server writes reach a console's cells in a form
+/// `dbrover-geometry` reads: MySQL's and MariaDB's stored form, SQL Server's serialization of
+/// `geometry` and `geography`, and ClickHouse's arrays. PostGIS's hex EWKB too, against the
+/// server `DBROVER_TEST_POSTGIS_URL` names, which no compose service provides (question 10).
+#[test]
+fn reads_each_servers_geometries() {
+    use dbrover_geometry::{BytesFrom, ClickHouseShape, ewkt};
+    let mut cases: Vec<(ConnectionConfig, dbrover_core::Password, &str, GeometryCell)> = Vec::new();
+    for (config, password) in mysql_test_servers() {
+        cases.push((
+            ConnectionConfig::Mysql(config),
+            password,
+            "SELECT ST_GeomFromText('POLYGON((0 0, 4 0, 4 4, 0 0))', 0)",
+            GeometryCell::Bytes(BytesFrom::Any, "SRID=0;POLYGON ((0 0, 4 0, 4 4, 0 0))"),
+        ));
+    }
+    if let Some((config, password)) = sqlserver_test_server() {
+        cases.push((
+            ConnectionConfig::SqlServer(config.clone()),
+            password.clone(),
+            "SELECT geometry::STGeomFromText('POLYGON((0 0, 4 0, 4 4, 0 0))', 0)",
+            GeometryCell::Bytes(
+                BytesFrom::SqlServer { geography: false },
+                "SRID=0;POLYGON ((0 0, 4 0, 4 4, 0 0))",
+            ),
+        ));
+        cases.push((
+            ConnectionConfig::SqlServer(config),
+            password,
+            "SELECT geography::Point(48.85, 2.35, 4326)",
+            GeometryCell::Bytes(
+                BytesFrom::SqlServer { geography: true },
+                "SRID=4326;POINT (2.35 48.85)",
+            ),
+        ));
+    }
+    if let Some((config, password)) = clickhouse_test_server() {
+        cases.push((
+            ConnectionConfig::ClickHouse(config),
+            password,
+            "SELECT CAST([[(0, 0), (4, 0), (4, 4), (0, 0)]] AS Polygon)",
+            GeometryCell::ClickHouse(ClickHouseShape::Polygon, "POLYGON ((0 0, 4 0, 4 4, 0 0))"),
+        ));
+    }
+    if let Ok(url) = std::env::var("DBROVER_TEST_POSTGIS_URL") {
+        let server = common::parse_test_url(&url);
+        cases.push((
+            ConnectionConfig::Postgres(server.config),
+            server.password,
+            "SELECT ST_GeomFromText('POINT(2.35 48.85)', 4326)",
+            GeometryCell::Text("SRID=4326;POINT (2.35 48.85)"),
+        ));
+    }
+    for (config, password, sql, expected) in cases {
+        let language = dbrover_language::QueryLanguage::from(config.driver());
+        let spelling = language
+            .dialect()
+            .and_then(dbrover_sql::Dialect::binary_spelling);
+        let cell = first_cell(config, password, sql);
+        let spatial = match expected {
+            GeometryCell::Bytes(from, _) => {
+                let bytes = spelling.and_then(|spelling| spelling.read(&cell));
+                bytes.and_then(|bytes| dbrover_geometry::from_bytes(&bytes, from))
+            }
+            GeometryCell::ClickHouse(shape, _) => dbrover_geometry::from_clickhouse(&cell, shape),
+            GeometryCell::Text(_) => dbrover_geometry::from_text(&cell),
+        };
+        let written = spatial.as_ref().map(ewkt);
+        assert_eq!(written.as_deref(), Some(expected.ewkt()), "{sql}: {cell}");
+    }
+}
+
+/// How a server's geometry is read, and the EWKT it reads as.
+enum GeometryCell {
+    Bytes(dbrover_geometry::BytesFrom, &'static str),
+    ClickHouse(dbrover_geometry::ClickHouseShape, &'static str),
+    Text(&'static str),
+}
+
+impl GeometryCell {
+    fn ewkt(&self) -> &'static str {
+        match self {
+            Self::Bytes(_, ewkt) | Self::ClickHouse(_, ewkt) | Self::Text(ewkt) => ewkt,
+        }
+    }
+}
+
+/// The first row's first value of `sql`, run in a console on a new data source.
+fn first_cell(config: ConnectionConfig, password: dbrover_core::Password, sql: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = TestEngine::start(&dir.path().join("data_sources.toml"), Arc::default());
+    engine.expect_started(vec![]);
+    let data_source = DataSource {
+        id: DataSourceId::generate(),
+        name: "test server".to_owned(),
+        color: None,
+        safety: dbrover_core::SafetyLevel::Normal,
+        project: None,
+        mcp_login: None,
+        config,
+    };
+    let id = data_source.id;
+    engine.send(Command::SaveDataSource {
+        data_source,
+        password: PasswordUpdate::Set(password),
+        ssh_secret: PasswordUpdate::Keep,
+    });
+    assert!(matches!(engine.next_event(), Event::DataSourceSaved(_)));
+    execute(&engine, id, 1, &[sql]);
+    loop {
+        match next_run_event(&mut engine) {
+            Event::RowsFetched { rows, .. } => {
+                return rows[0][0].clone().unwrap_or_default();
+            }
+            Event::StatementFinished {
+                result: Err(failure),
+                ..
+            } => panic!("{sql}: {}", failure.message),
+            _ => {}
+        }
+    }
+}

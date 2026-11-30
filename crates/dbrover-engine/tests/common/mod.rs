@@ -697,7 +697,7 @@ pub struct ParsedUrl {
 
 /// Parses `postgres://user:password@host:port/database` without pulling tokio-postgres
 /// into this crate's dev-dependencies just for its URL parser.
-fn parse_test_url(url: &str) -> ParsedUrl {
+pub fn parse_test_url(url: &str) -> ParsedUrl {
     let rest = url
         .strip_prefix("postgres://")
         .or_else(|| url.strip_prefix("postgresql://"))

@@ -33,6 +33,7 @@ dbrover-driver-sqlserver = { path = "crates/dbrover-driver-sqlserver" }
 dbrover-driver-snowflake = { path = "crates/dbrover-driver-snowflake" }
 dbrover-driver-trino = { path = "crates/dbrover-driver-trino" }
 dbrover-document = { path = "crates/dbrover-document" }
+dbrover-geometry = { path = "crates/dbrover-geometry" }
 dbrover-dump = { path = "crates/dbrover-dump" }
 dbrover-engine = { path = "crates/dbrover-engine" }
 dbrover-export = { path = "crates/dbrover-export" }
@@ -270,6 +271,9 @@ serde = { version = "1.0.229", features = ["derive"] }
 sqlparser = { version = "0.63.0", features = ["visitor"] }
 # `preserve_order` so the cell viewer pretty-prints JSON without sorting its keys.
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
+# Well-Known Text, as the value panel reads a geometry written in it (W19e). Without geo-types,
+# which DbRover doesn't use.
+wkt = { version = "0.15.0", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }

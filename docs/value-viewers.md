@@ -376,11 +376,11 @@ Question 6 asks whether to write the readers or take georust crates (`wkb`, `wkt
 | PostgreSQL + PostGIS | `geometry`, `geography` | hex EWKB as text, whole (tried on PostGIS 3.5: `SRID=4326;POINT(2.35 48.85)` is `0101000020E6100000CDCC…`) | read from the text; the SRID from the EWKB, or the typmod (`geometry(Point,4326)`) in a data tab |
 | Redshift | `GEOMETRY`, `GEOGRAPHY` | hex EWKB, through the PostgreSQL driver | the same reader; nothing in C7's code changes |
 | MySQL 8 | `GEOMETRY` and its subtypes | `0x…` up to 64 bytes, a placeholder past | the inline limit; the SRID from the value. Tried on 8.4: the stored form of `POINT(48.85 2.35)` in SRID 4326 is `E6100000` then WKB with **x = 2.35, y = 48.85**, longitude first, whereas `ST_AsBinary` gives latitude first, so the raw bytes are what DbRover reads |
-| MariaDB | the same | the same | the same; MariaDB keeps no axis order of its own (*to check*) |
+| MariaDB | the same | the same | the same. Tried on 11.4: the stored form keeps the WKT's order, `POINT(48.85 2.35)` in 4326 stays x = 48.85, so the bytes are read as they are on both |
 | SQLite + GeoPackage | GeoPackage geometry blobs in a `gpkg_geometry_columns` table | `x'…'` up to 64 bytes | read by the `GP` header; the SRID from it |
 | SQLite + SpatiaLite | SpatiaLite blobs | the same | read by its markers, without `mod_spatialite` loaded |
-| DuckDB 1.5 | `GEOMETRY`, built in since 1.5 and stored as WKB | a blob, or `<GEOMETRY value>` if Arrow gives it an extension type (*to check*) | WKB |
-| SQL Server | `geometry`, `geography` (CLR types) | `0x…` up to 64 bytes; `type_name: None` | the inline limit, the type name from tiberius's `UdtInfo` (*to check*), its serialization read (`geography` stores latitude first) |
+| DuckDB 1.5 | `GEOMETRY`, built in since 1.5 and stored as WKB | tried with the bundled 1.5: a blob of WKB, its column typed `blob` | WKB, recognised by content |
+| SQL Server | `geometry`, `geography` (CLR types) | `0x…` up to 64 bytes; `type_name: None` | the inline limit, its serialization read (`geography` stores latitude first). tiberius 0.13 keeps a column's `UdtInfo` to itself, so a console's value is read as a `geometry`; a table's data tab knows which from the catalog |
 | ClickHouse | `Point`, `Ring`, `LineString`, `MultiLineString`, `Polygon`, `MultiPolygon` | JSON arrays, typed (tried on 25.8: `(1.5,2.5)` is a `Point`, `[[(0,0),(1,0),(1,1),(0,0)]]` a `Polygon`) | read by the declared type |
 | Any engine | WKT, EWKT, GeoJSON in text or JSON | text | recognised by content |
 | Snowflake | `GEOGRAPHY`, `GEOMETRY` | GeoJSON, its default output format (*to check*) | GeoJSON |

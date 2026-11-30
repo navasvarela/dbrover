@@ -850,6 +850,68 @@ fn shows_an_image_and_loads_a_file_into_its_cell() {
     assert_eq!(photo, [1, 2, 3]);
 }
 
+/// W19e: a geometry, in a GeoPackage blob or as WKT text, is named under the column's name
+/// and shown as EWKT or GeoJSON, with its bytes in the hex view.
+#[test]
+fn shows_a_geometry_as_ewkt_and_geojson() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, location BLOB, area TEXT);",
+    );
+    let mut geopackage = b"GP\x00\x01".to_vec();
+    geopackage.extend(4326_i32.to_le_bytes());
+    geopackage.extend([1, 1, 0, 0, 0]);
+    geopackage.extend(2.35_f64.to_le_bytes());
+    geopackage.extend(48.85_f64.to_le_bytes());
+    rusqlite::Connection::open(dir.path().join("shop.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO orders VALUES (1, ?1, 'POLYGON((0 0, 4 0, 4 4, 0 0))')",
+            [geopackage],
+        )
+        .unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "1 rows");
+
+    harness.get_by_label("Value").click();
+    harness.run();
+    harness.get_by_label_contains("x'47500001").click();
+    harness.run();
+    harness.get_by_label("Point, SRID 4326, 1 point");
+    show_as(&harness, "Geometry");
+    harness.get_by_label("Read from GeoPackage geometry");
+    assert!(
+        harness
+            .query_all_by_value("SRID=4326;POINT (2.35 48.85)")
+            .next()
+            .is_some()
+    );
+    harness.get_by_label("GeoJSON").click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_value(
+                "{\n  \"type\": \"Point\",\n  \"coordinates\": [\n    2.35,\n    48.85\n  ]\n}"
+            )
+            .next()
+            .is_some()
+    );
+
+    harness
+        .get_by_label("POLYGON((0 0, 4 0, 4 4, 0 0))")
+        .click();
+    harness.run();
+    harness.get_by_label("Polygon, 1 ring, 4 points");
+    assert!(
+        harness
+            .query_all_by_value("POLYGON ((0 0, 4 0, 4 4, 0 0))")
+            .next()
+            .is_some()
+    );
+}
+
 /// W19c: a value longer than the grid keeps is read again by its row's key when the panel
 /// shows it; in rows that come from no one table with a key, the panel says why it can't be.
 #[test]

@@ -1,8 +1,10 @@
 //! What a cell's value is, as the value panel says it under the column's name
 //! (`docs/value-viewers.md`, "How a value is recognised"): bytes kept whole in the engine's
-//! spelling, bytes the cell names but didn't keep, an image held in text, or anything else.
+//! spelling, bytes the cell names but didn't keep, a geometry, an image held in text, or
+//! anything else.
 
 use dbrover_core::{BinarySpelling, ByteCount, Format, NotKept, ValueContent};
+use dbrover_geometry::{BytesFrom, ClickHouseShape, Spatial};
 
 /// What a column's values are, as far as the result and the dialect say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,10 +13,24 @@ pub struct ColumnContent {
     pub content: ValueContent,
     /// How the column's engine writes bytes, if in one known spelling.
     pub spelling: Option<BinarySpelling>,
+    /// How a geometry in the column is written, where the engine's own form needs saying.
+    pub geometry: GeometryHint,
 }
 
-/// A cell's value as recognised.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a column's engine and declared type say of how its geometries are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GeometryHint {
+    /// Any of the binary and text forms, tried in turn.
+    #[default]
+    Any,
+    /// SQL Server's serialization: a `geography` stores latitude first.
+    SqlServer { geography: bool },
+    /// ClickHouse's tuples and arrays, of the declared shape.
+    ClickHouse(ClickHouseShape),
+}
+
+/// A cell's value as recognised. A geometry's coordinates are floats, hence no `Eq`.
+#[derive(Debug, Clone, PartialEq)]
 pub enum CellContent {
     /// Bytes the cell keeps whole, decoded from the engine's spelling.
     Bytes {
@@ -26,6 +42,12 @@ pub enum CellContent {
         format: Option<Format>,
         /// As the cell writes it: `2.3 MB`.
         size: String,
+    },
+    /// A spatial value, read from the cell's bytes or its text.
+    Geometry {
+        spatial: Box<Spatial>,
+        /// The bytes it was read from; `None` for a geometry written as text.
+        bytes: Option<Vec<u8>>,
     },
     /// Text holding an image: an SVG, or an image file's bytes in Base64 or a `data:` URL.
     ImageText(ImageText),
@@ -57,9 +79,12 @@ impl CellContent {
             };
         }
         if let Some(bytes) = column.bytes(value) {
-            return Self::Bytes {
-                format: Format::recognise(&bytes),
-                bytes,
+            return Self::of_bytes(bytes, column.geometry);
+        }
+        if let Some(spatial) = column.text_geometry(value) {
+            return Self::Geometry {
+                spatial: Box::new(spatial),
+                bytes: None,
             };
         }
         match column.content {
@@ -68,6 +93,27 @@ impl CellContent {
             | ValueContent::Xml
             | ValueContent::Text
             | ValueContent::Undeclared => image_text(value).map_or(Self::Text, Self::ImageText),
+        }
+    }
+
+    /// Bytes, as a file format their first bytes name, a geometry one of the binary forms reads
+    /// to the end, or neither.
+    fn of_bytes(bytes: Vec<u8>, hint: GeometryHint) -> Self {
+        let format = Format::recognise(&bytes);
+        let from = match hint {
+            GeometryHint::SqlServer { geography } => BytesFrom::SqlServer { geography },
+            GeometryHint::Any | GeometryHint::ClickHouse(_) => BytesFrom::Any,
+        };
+        match format
+            .is_none()
+            .then(|| dbrover_geometry::from_bytes(&bytes, from))
+            .flatten()
+        {
+            Some(spatial) => Self::Geometry {
+                spatial: Box::new(spatial),
+                bytes: Some(bytes),
+            },
+            None => Self::Bytes { bytes, format },
         }
     }
 
@@ -80,6 +126,7 @@ impl CellContent {
                 (*format, length.to_string(), true)
             }
             Self::NotKept { format, size } => (*format, size.clone(), false),
+            Self::Geometry { spatial, .. } => return Some(spatial.to_string()),
             Self::ImageText(ImageText::Svg) => return Some("SVG image".to_owned()),
             Self::ImageText(ImageText::Encoded { bytes, format }) => {
                 let length = ByteCount(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
@@ -142,6 +189,21 @@ fn is_svg(text: &str) -> bool {
 }
 
 impl ColumnContent {
+    /// A geometry written as text: ClickHouse's shapes by the declared type, or PostGIS's hex,
+    /// WKT, EWKT or GeoJSON in a column that may hold them.
+    fn text_geometry(self, value: &str) -> Option<Spatial> {
+        if let GeometryHint::ClickHouse(shape) = self.geometry {
+            return dbrover_geometry::from_clickhouse(value, shape);
+        }
+        match self.content {
+            ValueContent::Geometry
+            | ValueContent::Json
+            | ValueContent::Text
+            | ValueContent::Undeclared => dbrover_geometry::from_text(value),
+            ValueContent::Bytes | ValueContent::Xml => None,
+        }
+    }
+
     /// Whether a value of the column can be bytes: declared so, or declared as nothing.
     fn may_hold_bytes(self) -> bool {
         matches!(
@@ -177,6 +239,7 @@ mod tests {
         ColumnContent {
             content,
             spelling: Some(spelling),
+            geometry: GeometryHint::Any,
         }
     }
 

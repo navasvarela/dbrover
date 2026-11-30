@@ -579,6 +579,8 @@ pub struct ViewedCell {
     shown_as: cell_viewer::Viewer,
     hex: hex_view::HexState,
     image: image_view::ImageState,
+    /// WKT or GeoJSON, for a geometry.
+    geometry_text: cell_viewer::GeometryText,
 }
 
 impl ViewedCell {
@@ -608,6 +610,7 @@ impl ViewedCell {
             shown_as: cell_viewer::Viewer::Text,
             hex: hex_view::HexState::default(),
             image: image_view::ImageState::default(),
+            geometry_text: cell_viewer::GeometryText::default(),
         };
         viewed.shown_as = viewed.viewers()[0];
         viewed

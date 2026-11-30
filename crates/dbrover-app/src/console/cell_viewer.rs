@@ -128,6 +128,7 @@ impl ValuePanel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Viewer {
     Image,
+    Geometry,
     Tree,
     Text,
     Hex,
@@ -137,6 +138,7 @@ impl Viewer {
     fn label(self) -> &'static str {
         match self {
             Self::Image => "Image",
+            Self::Geometry => "Geometry",
             Self::Tree => "Tree",
             Self::Text => "Text",
             Self::Hex => "Hex",
@@ -168,9 +170,13 @@ impl Whole {
         match (content, addressed) {
             (CellContent::NotKept { .. }, true) => Self::Wanted,
             (CellContent::NotKept { .. }, false) => Self::Unreadable,
-            (CellContent::Bytes { .. } | CellContent::ImageText(_) | CellContent::Text, _) => {
-                Self::InCell
-            }
+            (
+                CellContent::Bytes { .. }
+                | CellContent::Geometry { .. }
+                | CellContent::ImageText(_)
+                | CellContent::Text,
+                _,
+            ) => Self::InCell,
         }
     }
 }
@@ -187,6 +193,17 @@ impl ViewedCell {
                     Some(_) => vec![Viewer::Image, Viewer::Hex, Viewer::Text],
                     None => vec![Viewer::Hex, Viewer::Text],
                 }
+            }
+            (CellContent::Geometry { bytes, .. }, tree) => {
+                let mut viewers = vec![Viewer::Geometry];
+                if bytes.is_some() {
+                    viewers.push(Viewer::Hex);
+                }
+                if tree.is_some() {
+                    viewers.push(Viewer::Tree);
+                }
+                viewers.push(Viewer::Text);
+                viewers
             }
             (CellContent::ImageText(_), _) => vec![Viewer::Image, Viewer::Text],
             (CellContent::Text, Some(_)) => vec![Viewer::Tree, Viewer::Text],
@@ -205,7 +222,9 @@ impl ViewedCell {
         match &self.content {
             CellContent::Bytes { format, .. } | CellContent::NotKept { format, .. } => *format,
             CellContent::ImageText(ImageText::Encoded { format, .. }) => Some(*format),
-            CellContent::ImageText(ImageText::Svg) | CellContent::Text => None,
+            CellContent::Geometry { .. }
+            | CellContent::ImageText(ImageText::Svg)
+            | CellContent::Text => None,
         }
     }
 
@@ -355,13 +374,56 @@ fn contents(
         }
         Viewer::Hex => hex_viewer(ui, viewed, context.dialect),
         Viewer::Image => image_viewer(ui, viewed, context.dialect),
+        Viewer::Geometry => {
+            geometry_viewer(ui, viewed);
+            None
+        }
     }
+}
+
+/// How the Geometry viewer writes the shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GeometryText {
+    #[default]
+    Wkt,
+    GeoJson,
+}
+
+/// The shape as WKT (EWKT where it has an SRID) or GeoJSON, with Copy.
+fn geometry_viewer(ui: &mut egui::Ui, viewed: &mut ViewedCell) {
+    let CellContent::Geometry { spatial, .. } = &viewed.content else {
+        return;
+    };
+    let written = match viewed.geometry_text {
+        GeometryText::Wkt => dbrover_geometry::ewkt(spatial),
+        GeometryText::GeoJson => dbrover_geometry::to_geojson(&spatial.geometry),
+    };
+    ui.horizontal(|ui| {
+        let wkt = if spatial.srid.is_some() {
+            "EWKT"
+        } else {
+            "WKT"
+        };
+        ui.selectable_value(&mut viewed.geometry_text, GeometryText::Wkt, wkt);
+        ui.selectable_value(&mut viewed.geometry_text, GeometryText::GeoJson, "GeoJSON");
+        if ui.button("Copy").clicked() {
+            ui.ctx().copy_text(written.clone());
+        }
+        ui.weak(format!("Read from {}", spatial.form.name()));
+    });
+    read_only_text(ui, &written);
 }
 
 /// The bytes `content` holds, or the value read again.
 fn bytes<'a>(content: &'a CellContent, whole: &'a Whole) -> Option<&'a [u8]> {
     match (content, whole) {
-        (CellContent::Bytes { bytes, .. }, _)
+        (
+            CellContent::Geometry {
+                bytes: Some(bytes), ..
+            },
+            _,
+        )
+        | (CellContent::Bytes { bytes, .. }, _)
         | (CellContent::ImageText(ImageText::Encoded { bytes, .. }), _) => Some(bytes),
         (_, Whole::Read(read)) => Some(&read.bytes),
         _ => None,
@@ -410,7 +472,10 @@ fn image_viewer(
 fn whole_value(ui: &mut egui::Ui, viewed: &mut ViewedCell) -> Option<PanelAction> {
     let size = match &viewed.content {
         CellContent::NotKept { size, .. } => size.clone(),
-        CellContent::Bytes { .. } | CellContent::ImageText(_) | CellContent::Text => return None,
+        CellContent::Bytes { .. }
+        | CellContent::Geometry { .. }
+        | CellContent::ImageText(_)
+        | CellContent::Text => return None,
     };
     match &viewed.whole {
         Whole::InCell => None,
