@@ -575,7 +575,8 @@ the basemap off, no request leaves the app.
 
 ## Decisions
 
-Proposed, waiting for the answers to the open questions below.
+The twelve open questions below were answered on 2026-11-30, all as proposed; the rest are
+confirmed as their layers are built.
 
 | Question | Proposed | Consequence |
 | --- | --- | --- |
@@ -626,7 +627,7 @@ Proposed, waiting for the answers to the open questions below.
 
 ## Open questions
 
-Each has a proposed answer. W19b starts once they are answered.
+Answered on 2026-11-30: all twelve as proposed. Kept as they were asked.
 
 1. **Engines.** PostgreSQL with PostGIS, MySQL, MariaDB, SQLite with GeoPackage and SpatiaLite
    blobs, DuckDB, SQL Server and ClickHouse in W19, tested on the compose servers and in

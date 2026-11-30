@@ -2407,8 +2407,8 @@ three to five, **L** a track of its own).
   appears in the history, the log or the review panel.
 
 - **W19 — Images, bytes and shapes in the value panel (M):** planned on 2026-11-29 in
-  [Images, bytes and shapes in the value panel](value-viewers.md), its questions not yet
-  answered. The value panel beside the grid shows an image as a picture, any other bytes in a
+  [Images, bytes and shapes in the value panel](value-viewers.md), its twelve questions
+  answered on 2026-11-30, all as proposed. The value panel beside the grid shows an image as a picture, any other bytes in a
   hex view, and a geometry as a shape on plain axes, each copied and saved as its raw bytes.
   Fourth in the competitor-gap review of 2026-11-25: DataGrip, DBeaver and DBX all have it.
   - **Choosing the viewer:** from the column's declared type, then the value's first bytes or
@@ -2426,7 +2426,7 @@ three to five, **L** a track of its own).
     painter, with WKT, EWKT and GeoJSON beside it; **Map of column** for the loaded rows.
   - **Network:** none by default. A basemap (OpenStreetMap or a tile URL of one's own) is
     opt-in in Settings, for WGS 84 and Web Mercator shapes only.
-  - **History and MCP:** nothing new proposed.
+  - **History and MCP:** nothing new.
   - **W19a — The plan:** the design and this entry.
   - **W19b — Bytes in the grid:** the shared spellings and inline limit, content signatures,
     `Dialect::value_content`, the drivers moved onto them, the cell's type and key in the
