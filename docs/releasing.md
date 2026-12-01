@@ -108,7 +108,7 @@ a command line; saved dumps run on a schedule while DbRover is open, or by `dbro
 from the system's scheduler; each run recorded in History; and users and roles beyond
 PostgreSQL: MySQL's and MariaDB's accounts and roles, and SQL Server's logins, server roles,
 database users and database roles, listed in the explorer and created, changed, renamed and
-dropped through dialogs, passwords hashed on this computer where the engine allows it) and
+dropped through dialogs, passwords hashed on this computer where the engine allows it),
 v0.42.0 (Amazon Redshift signed in with AWS IAM, as the IAM identity or a database user on a
 provisioned cluster and on Serverless, its tables described as Redshift describes them, its
 materialized views, functions and procedures in the explorer, **Stop statements after** kept as
@@ -117,7 +117,14 @@ bytes and shapes in the value panel: images drawn, any binary value in a hex vie
 save, a cell set from a file, and the spatial values of PostgreSQL with PostGIS, MySQL,
 MariaDB, SQLite, DuckDB, SQL Server and ClickHouse drawn on plain axes, a column on one map, and
 over a tile server's map when chosen; and a Cookbook in the manual, worked examples on a sample
-shop loaded by `just shop`).
+shop loaded by `just shop`) and
+v0.43.0 (DDL generated with options: **Generate DDL…** on a table or a schema opens a tab that
+leaves columns out by rules saved per data source, by name, hidden by the engine, kept by the system
+or computed, together with the constraints and indexes that need them, and chooses the parts to
+write, such as constraints, indexes, comments, partitioning and `DROP` first, with a preview; **Copy
+DDL** and schema compare follow the same rules, the generated, computed, period and hidden columns
+of PostgreSQL, MySQL, MariaDB, SQL Server, DuckDB and ClickHouse are written as what they are, and
+the DDL can be generated over MCP).
 R3's update notice is built, ahead of R2 (see [R3](#r3--updates)).
 Decisions settled on 2026-10-23 (see [Decisions](#decisions)).
 
