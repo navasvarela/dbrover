@@ -40,8 +40,8 @@ pub struct Remembered {
 /// Where a file being read is to be shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
-    /// A new console on this data source.
-    NewConsole(DataSourceId),
+    /// A new console on this data source, in the focused pane or beside it.
+    NewConsole(DataSourceId, Placement),
     /// The console tab of the last session's layout that showed it.
     Restored(ConsoleKey),
 }
@@ -155,12 +155,22 @@ impl SqlFiles {
     }
 }
 
+/// Which pane a file opened in a new console goes to (W21e).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    /// The focused pane of the main area, as File › Open… opens files.
+    Focused,
+    /// A new pane to the right of the focused one: ⌥-click and **Open to the side**.
+    Beside,
+}
+
 /// The dialog File › Open… shows when it can't tell which data source to open a file on, or
 /// when the file couldn't be read.
 pub enum OpenFileDialog {
     ChooseDataSource {
         path: PathBuf,
         chosen: Option<DataSourceId>,
+        placement: Placement,
     },
     Failed {
         error: String,
@@ -168,7 +178,7 @@ pub enum OpenFileDialog {
 }
 
 pub enum OpenFileAction {
-    Open(PathBuf, DataSourceId),
+    Open(PathBuf, DataSourceId, Placement),
     Close,
 }
 
@@ -184,9 +194,11 @@ impl OpenFileDialog {
         };
         let id = Id::new("open_file_dialog");
         let modal = dialog::modal(ctx, id, size).show(ctx, |ui| match self {
-            Self::ChooseDataSource { path, chosen } => {
-                choose_data_source(ui, path, chosen, data_sources)
-            }
+            Self::ChooseDataSource {
+                path,
+                chosen,
+                placement,
+            } => choose_data_source(ui, path, chosen, *placement, data_sources),
             Self::Failed { error } => {
                 form::Header::new(icons::WARNING, "Couldn't open the file").show(ui);
                 ui.label(error.as_str());
@@ -207,6 +219,7 @@ fn choose_data_source(
     ui: &mut egui::Ui,
     path: &Path,
     chosen: &mut Option<DataSourceId>,
+    placement: Placement,
     data_sources: &[&DataSource],
 ) -> Option<OpenFileAction> {
     let name = path.file_name().map_or_else(
@@ -235,7 +248,7 @@ fn choose_data_source(
         if open.clicked()
             && let Some(id) = *chosen
         {
-            Some(OpenFileAction::Open(path.to_owned(), id))
+            Some(OpenFileAction::Open(path.to_owned(), id, placement))
         } else if ui.button("Cancel").clicked() {
             Some(OpenFileAction::Close)
         } else {
@@ -292,12 +305,21 @@ mod tests {
 
         assert_eq!(files.restore(&key), Some(path.clone()));
         assert_eq!(files.restore(&key), None, "restored once");
-        files.reading(path.clone(), Destination::NewConsole(source));
-        files.reading("/work/other.sql".into(), Destination::NewConsole(source));
+        files.reading(
+            path.clone(),
+            Destination::NewConsole(source, Placement::Focused),
+        );
+        files.reading(
+            "/work/other.sql".into(),
+            Destination::NewConsole(source, Placement::Beside),
+        );
 
         assert_eq!(
             files.read(&path),
-            [Destination::Restored(key), Destination::NewConsole(source)]
+            [
+                Destination::Restored(key),
+                Destination::NewConsole(source, Placement::Focused)
+            ]
         );
         assert!(files.read(&path).is_empty());
     }

@@ -80,7 +80,7 @@ use crate::schema_compare::{CompareAction, LiveSchema, Reading, SchemaCompares};
 use crate::search_tab::{SearchAction, SearchDefaults, SearchTabs};
 use crate::settings::AppSettings;
 use crate::settings_tab::{Page, SettingsAction, SettingsTab};
-use crate::sql_files::{self, Destination, OpenFileAction, OpenFileDialog, SqlFiles};
+use crate::sql_files::{self, Destination, OpenFileAction, OpenFileDialog, Placement, SqlFiles};
 use crate::state::{AppState, DataSources, EngineStatus};
 use crate::system_look::SystemLook;
 use crate::theme::{self, Palette};
@@ -754,7 +754,7 @@ impl DbRoverApp {
         if matches!(event, Event::ConsolesLoaded(_)) {
             self.restore_console_tabs();
             for path in std::mem::take(&mut self.files_to_open) {
-                self.open_sql_file(path);
+                self.open_sql_file(path, Placement::Focused);
             }
         }
     }
@@ -777,7 +777,7 @@ impl DbRoverApp {
     fn sql_file_read(&mut self, path: &Path, result: &Result<SqlFileContents, String>) {
         for destination in self.sql_files.read(path) {
             match (destination, result) {
-                (Destination::NewConsole(id), Ok(contents)) => {
+                (Destination::NewConsole(id, placement), Ok(contents)) => {
                     if let Some(key) = self.consoles.showing_file(path) {
                         workspace::focus_console_tab(&mut self.dock, &key);
                         continue;
@@ -793,9 +793,9 @@ impl DbRoverApp {
                         |key| tabs.contains(key),
                     );
                     self.sql_files.remember(path.to_owned(), id);
-                    workspace::open_console_tab(&mut self.dock, key);
+                    self.place_console_tab(key, placement);
                 }
-                (Destination::NewConsole(_), Err(error)) => {
+                (Destination::NewConsole(..), Err(error)) => {
                     self.sql_files.forget(path);
                     self.open_file_dialog = Some(OpenFileDialog::Failed {
                         error: error.clone(),
@@ -832,7 +832,7 @@ impl DbRoverApp {
                 let reads = self.query_folders.reload();
                 self.send_all(reads);
             }
-            QueryFolderAction::Open(path) => self.open_sql_file(path),
+            QueryFolderAction::Open(path, placement) => self.open_sql_file(path, placement),
             QueryFolderAction::NewQuery(folder) => {
                 let open = workspace::console_tabs(&self.dock);
                 let data_source = self
@@ -874,8 +874,8 @@ impl DbRoverApp {
             .data_source
             .filter(|id| self.state.data_source(*id).is_some())
         {
-            Some(id) => self.read_sql_file(created.path, id),
-            None => self.open_sql_file(created.path),
+            Some(id) => self.read_sql_file(created.path, id, Placement::Focused),
+            None => self.open_sql_file(created.path, Placement::Focused),
         }
     }
 
@@ -912,13 +912,13 @@ impl DbRoverApp {
     /// Asks for a SQL file, and opens it.
     fn choose_sql_file(&mut self) {
         if let Some(path) = (self.pick_sql_file)() {
-            self.open_sql_file(path);
+            self.open_sql_file(path, Placement::Focused);
         }
     }
 
     /// Opens `path` in a console: the one already showing it, or a new one on the data source
     /// it was last opened on (or the only one there is). Otherwise asks which data source.
-    fn open_sql_file(&mut self, path: PathBuf) {
+    fn open_sql_file(&mut self, path: PathBuf, placement: Placement) {
         if let Some(key) = self.consoles.showing_file(&path) {
             workspace::focus_console_tab(&mut self.dock, &key);
             return;
@@ -934,17 +934,23 @@ impl DbRoverApp {
         };
         let data_source = remembered.or(only);
         match data_source {
-            Some(id) => self.read_sql_file(path, id),
+            Some(id) => self.read_sql_file(path, id, placement),
             None => {
                 let chosen = focused.or_else(|| entries.first().map(|entry| entry.data_source.id));
-                self.open_file_dialog = Some(OpenFileDialog::ChooseDataSource { path, chosen });
+                self.open_file_dialog = Some(OpenFileDialog::ChooseDataSource {
+                    path,
+                    chosen,
+                    placement,
+                });
             }
         }
     }
 
-    fn read_sql_file(&mut self, path: PathBuf, data_source: DataSourceId) {
-        self.sql_files
-            .reading(path.clone(), Destination::NewConsole(data_source));
+    fn read_sql_file(&mut self, path: PathBuf, data_source: DataSourceId, placement: Placement) {
+        self.sql_files.reading(
+            path.clone(),
+            Destination::NewConsole(data_source, placement),
+        );
         self.send(Command::OpenSqlFile(path));
     }
 
@@ -963,8 +969,8 @@ impl DbRoverApp {
             return;
         };
         self.open_file_dialog = None;
-        if let OpenFileAction::Open(path, data_source) = action {
-            self.read_sql_file(path, data_source);
+        if let OpenFileAction::Open(path, data_source, placement) = action {
+            self.read_sql_file(path, data_source, placement);
         }
     }
 
@@ -1027,12 +1033,13 @@ impl DbRoverApp {
                 .collect()
         });
         for path in dropped {
-            self.open_sql_file(path);
+            self.open_sql_file(path, Placement::Focused);
         }
     }
 
-    /// The keys that open and save files, wherever the focus is.
-    fn file_shortcuts(&mut self, ctx: &egui::Context) {
+    /// The keys that open and save files, and those that split and focus panes, wherever the
+    /// focus is.
+    fn app_shortcuts(&mut self, ctx: &egui::Context) {
         let triggered = ctx.input_mut(|input| {
             self.keymap.consume(
                 input,
@@ -1041,6 +1048,13 @@ impl DbRoverApp {
                     keymap::Action::Save,
                     keymap::Action::SaveAs,
                     keymap::Action::Settings,
+                    keymap::Action::SplitRight,
+                    keymap::Action::SplitDown,
+                    keymap::Action::MoveToNextPane,
+                    keymap::Action::FocusPane(workspace::PaneNumber::One),
+                    keymap::Action::FocusPane(workspace::PaneNumber::Two),
+                    keymap::Action::FocusPane(workspace::PaneNumber::Three),
+                    keymap::Action::FocusPane(workspace::PaneNumber::Four),
                 ],
             )
         });
@@ -2769,6 +2783,8 @@ impl DbRoverApp {
             has_data_sources: !self.state.data_sources.entries().is_empty(),
             theme: ctx.options(|options| options.theme_preference),
             subject: self.action_subject_kind(),
+            panes: workspace::pane_count(&self.dock),
+            pane_focused: workspace::has_focused_pane(&self.dock),
         }
     }
 
@@ -2777,7 +2793,7 @@ impl DbRoverApp {
         tracing::debug!(command = %command.id(), "running a menu command");
         match command {
             AppCommand::OpenFile => self.choose_sql_file(),
-            AppCommand::OpenRecent(path) => self.open_sql_file(path),
+            AppCommand::OpenRecent(path) => self.open_sql_file(path, Placement::Focused),
             AppCommand::ClearRecentFiles => self.sql_files.clear_recent(),
             AppCommand::AddQueryFolder => self.add_query_folder(),
             AppCommand::Save => {
@@ -2805,6 +2821,14 @@ impl DbRoverApp {
             AppCommand::ResetLayout => {
                 self.dock = workspace::default_layout();
                 tracing::info!("layout reset");
+            }
+            AppCommand::SplitRight => self.split_focused_console(workspace::SplitDirection::Right),
+            AppCommand::SplitDown => self.split_focused_console(workspace::SplitDirection::Down),
+            AppCommand::MoveToNextPane => {
+                workspace::move_to_next_pane(&mut self.dock);
+            }
+            AppCommand::FocusPane(pane) => {
+                workspace::focus_pane(&mut self.dock, pane);
             }
             AppCommand::Format | AppCommand::FormatAll if self.focused_report().is_some() => {
                 if let Some(name) = self.focused_report() {
@@ -2860,6 +2884,40 @@ impl DbRoverApp {
             .collect();
         let options = self.settings.format_options();
         self.reports.format(name, &data_sources, &options);
+    }
+
+    /// Shows a console just opened from a file in the focused pane, or in a new pane beside it.
+    fn place_console_tab(&mut self, console: ConsoleKey, placement: Placement) {
+        let placed = match placement {
+            Placement::Focused => false,
+            Placement::Beside => workspace::split(
+                &mut self.dock,
+                workspace::SplitDirection::Right,
+                Tab::QueryConsole(console.clone()),
+            ),
+        };
+        if !placed {
+            workspace::open_console_tab(&mut self.dock, console);
+        }
+    }
+
+    /// Split right and Split down: a new console on the focused console's data source, in a pane
+    /// beside the focused one.
+    fn split_focused_console(&mut self, direction: workspace::SplitDirection) {
+        let Some(focused) = self.focused_console() else {
+            return;
+        };
+        let Some(entry) = self.state.data_source(focused.data_source) else {
+            return;
+        };
+        let console = self.consoles.open(&entry.data_source, String::new());
+        if !workspace::split(
+            &mut self.dock,
+            direction,
+            Tab::QueryConsole(console.clone()),
+        ) {
+            workspace::open_console_tab(&mut self.dock, console);
+        }
     }
 
     /// Toggle comment from the Code menu, in the focused console or report file.
@@ -3655,7 +3713,7 @@ impl eframe::App for DbRoverApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.file_shortcuts(&ctx);
+        self.app_shortcuts(&ctx);
         self.custom_action_shortcuts(&ctx);
         self.custom_format_shortcuts(&ctx);
         self.program_shortcuts(&ctx);
@@ -3948,6 +4006,7 @@ mod tests {
     mod menus;
     mod modify_table;
     mod outside_changes;
+    mod panes;
     mod parameters;
     mod password_commands;
     mod plans;

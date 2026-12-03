@@ -24,6 +24,8 @@ On Linux and Windows, read Ctrl wherever this page says ⌘.
 | ⇧⌘G, ⇧F3 | Go to the previous match | the editor or the find bar has focus |
 | ⌘, | Open the settings | always |
 | ⌘O | Open a `.sql` file in a new console | always |
+| ⌘\\ | Open a new console on the same data source in a pane to the right | a console's tab is selected |
+| ⌘1 to ⌘4 | Focus the first to the fourth pane of tabs | always |
 | ⌘S | Save the console to its `.sql` file | a console's tab is selected |
 | ⇧⌘S | Save the console to a new `.sql` file | a console's tab is selected |
 | Space | Show the selected cell's whole value | the grid has focus |
@@ -35,7 +37,7 @@ A click on a cell gives the grid the keys, until a click in the editor or a text
 them; with two consoles side by side, the grid's keys act on the one clicked last.
 
 Console shortcuts are taken before the editor sees them, so ⌘↵ runs a statement instead of
-inserting a new line. **History**, **Commit** and **Rollback** have no shortcut by default, nor do the grid's
+inserting a new line. **History**, **Commit**, **Rollback**, **Split down** and **Move tab to next pane** have no shortcut by default, nor do the grid's
 **Copy as** formats (`grid.copy-as.csv`, `.tsv`, `.markdown`, `.json`, `.jsonl`, `.html`,
 `.sql-insert` and `.sql-update`); give any of them one in `keymap.toml`.
 

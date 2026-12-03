@@ -13,6 +13,7 @@ use dbrover_export::CustomFormat;
 use crate::console::{ClipboardCopy, ClipboardFormat};
 use crate::custom_actions::SubjectKind;
 use crate::keymap::Keymap;
+use crate::workspace::PaneNumber;
 use crate::{icons, keymap};
 
 /// Something a menu item does.
@@ -33,6 +34,12 @@ pub enum AppCommand {
     ShowExports,
     ShowSettings,
     ResetLayout,
+    /// A new console on the focused console's data source, in a pane to the right (W21e).
+    SplitRight,
+    /// The same, in a pane below.
+    SplitDown,
+    MoveToNextPane,
+    FocusPane(PaneNumber),
     Format,
     FormatAll,
     ToggleComment,
@@ -72,6 +79,9 @@ pub struct CommandState {
     pub theme: ThemePreference,
     /// What custom actions would act on: the focused console's cells, or the explorer's node.
     pub subject: Option<SubjectKind>,
+    /// How many panes the main area has, and whether one of them has the focus.
+    pub panes: usize,
+    pub pane_focused: bool,
 }
 
 impl AppCommand {
@@ -93,6 +103,10 @@ impl AppCommand {
             Self::ToggleComment => keymap::Action::ToggleComment.id(),
             Self::RunToFile => keymap::Action::RunToFile.id(),
             Self::ShowSettings => keymap::Action::Settings.id(),
+            Self::SplitRight => keymap::Action::SplitRight.id(),
+            Self::SplitDown => keymap::Action::SplitDown.id(),
+            Self::MoveToNextPane => keymap::Action::MoveToNextPane.id(),
+            Self::FocusPane(pane) => keymap::Action::FocusPane(*pane).id(),
             Self::OpenRecent(_) => "file.open-recent",
             Self::ClearRecentFiles => "file.clear-recent",
             Self::AddQueryFolder => "file.add-query-folder",
@@ -142,6 +156,13 @@ impl AppCommand {
             Self::ShowExports => "Exports…",
             Self::ShowSettings => "Settings…",
             Self::ResetLayout => "Reset layout",
+            Self::SplitRight => "Split right",
+            Self::SplitDown => "Split down",
+            Self::MoveToNextPane => "Move tab to next pane",
+            Self::FocusPane(PaneNumber::One) => "Pane 1",
+            Self::FocusPane(PaneNumber::Two) => "Pane 2",
+            Self::FocusPane(PaneNumber::Three) => "Pane 3",
+            Self::FocusPane(PaneNumber::Four) => "Pane 4",
             Self::Format => "Format",
             Self::FormatAll => "Format all",
             Self::ToggleComment => "Toggle comment",
@@ -167,6 +188,10 @@ impl AppCommand {
             Self::ToggleComment => Some(keymap::Action::ToggleComment),
             Self::RunToFile => Some(keymap::Action::RunToFile),
             Self::ShowSettings => Some(keymap::Action::Settings),
+            Self::SplitRight => Some(keymap::Action::SplitRight),
+            Self::SplitDown => Some(keymap::Action::SplitDown),
+            Self::MoveToNextPane => Some(keymap::Action::MoveToNextPane),
+            Self::FocusPane(pane) => Some(keymap::Action::FocusPane(*pane)),
             Self::Copy(copy) => copy_action(copy),
             _ => None,
         }
@@ -207,6 +232,10 @@ impl AppCommand {
             keymap::Action::ToggleComment => Some(Self::ToggleComment),
             keymap::Action::RunToFile => Some(Self::RunToFile),
             keymap::Action::Settings => Some(Self::ShowSettings),
+            keymap::Action::SplitRight => Some(Self::SplitRight),
+            keymap::Action::SplitDown => Some(Self::SplitDown),
+            keymap::Action::MoveToNextPane => Some(Self::MoveToNextPane),
+            keymap::Action::FocusPane(pane) => Some(Self::FocusPane(pane)),
             keymap::Action::CopyWithHeaders => Some(Self::Copy(ClipboardCopy::WithHeaders)),
             keymap::Action::CopyAs(format) => Some(Self::Copy(ClipboardCopy::As(format))),
             _ => None,
@@ -257,7 +286,11 @@ impl AppCommand {
             | Self::Format
             | Self::FormatAll
             | Self::ToggleComment
-            | Self::RunToFile => Some("Select a query console first"),
+            | Self::RunToFile
+            | Self::SplitRight
+            | Self::SplitDown => Some("Select a query console first"),
+            Self::MoveToNextPane => Some("Select a tab beside the consoles first"),
+            Self::FocusPane(_) => Some("There is no such pane"),
             Self::RunAction(_) => Some("Select something the action applies to first"),
             Self::Copy(_) => Some("Select cells in a query console's results first"),
             _ => None,
@@ -272,7 +305,11 @@ impl AppCommand {
             | Self::FormatAll
             | Self::ToggleComment
             | Self::RunToFile
+            | Self::SplitRight
+            | Self::SplitDown
             | Self::Copy(_) => state.console_focused,
+            Self::MoveToNextPane => state.pane_focused,
+            Self::FocusPane(pane) => pane.number() <= state.panes,
             Self::ExportDataSources => state.has_data_sources,
             Self::RunAction(action) => state.subject.is_some_and(|subject| subject.offers(action)),
             _ => true,
@@ -485,14 +522,18 @@ pub fn egui_menu_bar(
         },
         Menu {
             title: "View",
-            entries: vec![
-                Submenu(theme()),
-                Command(C::ShowKeymap),
-                Command(C::ShowActions),
-                Command(C::ShowExports),
-                Command(C::ShowSettings),
-                Command(C::ResetLayout),
-            ],
+            entries: [
+                vec![
+                    Submenu(theme()),
+                    Command(C::ShowKeymap),
+                    Command(C::ShowActions),
+                    Command(C::ShowExports),
+                    Command(C::ShowSettings),
+                    Command(C::ResetLayout),
+                ],
+                pane_entries(),
+            ]
+            .concat(),
         },
         code(),
         actions_menu(actions),
@@ -571,15 +612,18 @@ pub fn macos_menu_bar(
         },
         Menu {
             title: "View",
-            entries: vec![
-                Submenu(theme()),
-                Command(C::ShowKeymap),
-                Command(C::ShowActions),
-                Command(C::ShowExports),
-                Command(C::ResetLayout),
-                Separator,
-                System(SystemItem::FullScreen),
-            ],
+            entries: [
+                vec![
+                    Submenu(theme()),
+                    Command(C::ShowKeymap),
+                    Command(C::ShowActions),
+                    Command(C::ShowExports),
+                    Command(C::ResetLayout),
+                ],
+                pane_entries(),
+                vec![Separator, System(SystemItem::FullScreen)],
+            ]
+            .concat(),
         },
         code(),
         actions_menu(actions),
@@ -633,6 +677,23 @@ fn theme() -> Menu {
         .map(|preference| Entry::Command(AppCommand::Theme(preference)))
         .collect(),
     }
+}
+
+/// The View menu's commands for the main area's panes (W21e).
+fn pane_entries() -> Vec<Entry> {
+    vec![
+        Entry::Separator,
+        Entry::Command(AppCommand::SplitRight),
+        Entry::Command(AppCommand::SplitDown),
+        Entry::Command(AppCommand::MoveToNextPane),
+        Entry::Submenu(Menu {
+            title: "Focus pane",
+            entries: PaneNumber::ALL
+                .into_iter()
+                .map(|pane| Entry::Command(AppCommand::FocusPane(pane)))
+                .collect(),
+        }),
+    ]
 }
 
 /// Formatting and comments, for the console whose tab has focus.
@@ -694,6 +755,8 @@ mod tests {
         has_data_sources: false,
         theme: ThemePreference::System,
         subject: None,
+        panes: 0,
+        pane_focused: false,
     };
 
     fn menu<'a>(menus: &'a [Menu], title: &str) -> &'a Menu {

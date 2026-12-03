@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use dbrover_engine::{Command, Event, QueryFolderProblem};
 use dbrover_store::{QueryTree, expand_home, home_relative};
 
+use crate::sql_files::Placement;
+
 pub use new_query::{CreatedQuery, NewQueryAction, NewQueryDialog};
 pub use section::{SectionState, section};
 
@@ -21,8 +23,8 @@ pub enum QueryFolderAction {
     Remove(PathBuf),
     /// Reads every folder again.
     Reload,
-    /// Opens the `.sql` file as **File › Open…** does.
-    Open(PathBuf),
+    /// Opens the `.sql` file as **File › Open…** does, in the focused pane or beside it.
+    Open(PathBuf, Placement),
     /// Asks for a name, and creates an empty `.sql` file in this folder.
     NewQuery(PathBuf),
 }

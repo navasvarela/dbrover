@@ -325,7 +325,11 @@ fn perform(console: &QueryConsole, action: Action, actions: &mut Vec<ConsoleActi
         | Action::Find
         | Action::Replace
         | Action::FindNext
-        | Action::FindPrevious => return,
+        | Action::FindPrevious
+        | Action::SplitRight
+        | Action::SplitDown
+        | Action::MoveToNextPane
+        | Action::FocusPane(_) => return,
     };
     let statements = console.statements_to_run(scope);
     let purpose = scope.purpose();
@@ -396,7 +400,11 @@ fn is_enabled(console: &QueryConsole, action: Action) -> bool {
         | Action::Find
         | Action::Replace
         | Action::FindNext
-        | Action::FindPrevious => true,
+        | Action::FindPrevious
+        | Action::SplitRight
+        | Action::SplitDown
+        | Action::MoveToNextPane
+        | Action::FocusPane(_) => true,
     }
 }
 
@@ -459,7 +467,11 @@ fn toolbar_icon(action: Action) -> Option<(&'static str, Role)> {
         | Action::Find
         | Action::Replace
         | Action::FindNext
-        | Action::FindPrevious => None,
+        | Action::FindPrevious
+        | Action::SplitRight
+        | Action::SplitDown
+        | Action::MoveToNextPane
+        | Action::FocusPane(_) => None,
     }
 }
 

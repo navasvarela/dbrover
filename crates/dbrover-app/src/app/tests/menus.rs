@@ -83,6 +83,9 @@ fn lists_every_command_with_its_shortcut_and_state() {
         has_data_sources: false,
         theme: ThemePreference::System,
         subject: None,
+        // The Welcome tab's pane, with the log console focused at start-up.
+        panes: 1,
+        pane_focused: false,
     };
 
     for menu in commands::egui_menu_bar([], &[]) {

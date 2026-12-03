@@ -9,6 +9,7 @@ use dbrover_store::{ActionId, KeymapBindings};
 use egui::{InputState, Key, KeyboardShortcut, Modifiers};
 
 use crate::console::ClipboardFormat;
+use crate::workspace::PaneNumber;
 
 /// Something a key can do. The ids are what `keymap.toml` names, so they never change once
 /// released; descriptions can.
@@ -48,10 +49,18 @@ pub enum Action {
     CopyWithHeaders,
     /// Copy the selected cells in a format, as **Copy as ›** does.
     CopyAs(ClipboardFormat),
+    /// Open a new console on the focused console's data source in a pane to the right (W21e).
+    SplitRight,
+    /// The same, in a pane below.
+    SplitDown,
+    /// Move the focused tab to the main area's next pane.
+    MoveToNextPane,
+    /// Focus the main area's pane by its number.
+    FocusPane(PaneNumber),
 }
 
 impl Action {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 42] = [
         Self::Complete,
         Self::RunCurrent,
         Self::RunAll,
@@ -87,6 +96,13 @@ impl Action {
         Self::CopyAs(ClipboardFormat::JsonLines),
         Self::CopyAs(ClipboardFormat::Html),
         Self::CopyAs(ClipboardFormat::SqlUpdate),
+        Self::SplitRight,
+        Self::SplitDown,
+        Self::MoveToNextPane,
+        Self::FocusPane(PaneNumber::One),
+        Self::FocusPane(PaneNumber::Two),
+        Self::FocusPane(PaneNumber::Three),
+        Self::FocusPane(PaneNumber::Four),
     ];
 
     pub fn id(self) -> &'static str {
@@ -119,6 +135,13 @@ impl Action {
             Self::RunToFile => "console.run-to-file",
             Self::CopyWithHeaders => "grid.copy-with-headers",
             Self::CopyAs(format) => format.keymap_id(),
+            Self::SplitRight => "view.split-right",
+            Self::SplitDown => "view.split-down",
+            Self::MoveToNextPane => "view.move-to-next-pane",
+            Self::FocusPane(PaneNumber::One) => "view.focus-pane-1",
+            Self::FocusPane(PaneNumber::Two) => "view.focus-pane-2",
+            Self::FocusPane(PaneNumber::Three) => "view.focus-pane-3",
+            Self::FocusPane(PaneNumber::Four) => "view.focus-pane-4",
         }
     }
 
@@ -154,6 +177,13 @@ impl Action {
             Self::RunToFile => "Run the statement at the cursor straight into a file",
             Self::CopyWithHeaders => "Copy the selected cells with their column names",
             Self::CopyAs(format) => format.description(),
+            Self::SplitRight => "Open a new console on the same data source in a pane to the right",
+            Self::SplitDown => "Open a new console on the same data source in a pane below",
+            Self::MoveToNextPane => "Move the tab to the next pane, or to a new one",
+            Self::FocusPane(PaneNumber::One) => "Focus the first pane of tabs",
+            Self::FocusPane(PaneNumber::Two) => "Focus the second pane of tabs",
+            Self::FocusPane(PaneNumber::Three) => "Focus the third pane of tabs",
+            Self::FocusPane(PaneNumber::Four) => "Focus the fourth pane of tabs",
         }
     }
 
@@ -214,12 +244,27 @@ impl Action {
             Self::RunToFile => shortcut(Modifiers::COMMAND | Modifiers::ALT, Key::Enter),
             // ⌘C with ⇧, which no other action here takes.
             Self::CopyWithHeaders => shortcut(Modifiers::COMMAND | Modifiers::SHIFT, Key::C),
+            // VS Code's keys. 1Password's autofill may take ⌘\ first on macOS; the manual says
+            // how to rebind it.
+            Self::SplitRight => shortcut(Modifiers::COMMAND, Key::Backslash),
+            Self::FocusPane(pane) => shortcut(Modifiers::COMMAND, pane_key(pane)),
             Self::ShowHistory
             | Self::SearchData
             | Self::Commit
             | Self::Rollback
-            | Self::CopyAs(_) => Vec::new(),
+            | Self::CopyAs(_)
+            | Self::SplitDown
+            | Self::MoveToNextPane => Vec::new(),
         }
+    }
+}
+
+fn pane_key(pane: PaneNumber) -> Key {
+    match pane {
+        PaneNumber::One => Key::Num1,
+        PaneNumber::Two => Key::Num2,
+        PaneNumber::Three => Key::Num3,
+        PaneNumber::Four => Key::Num4,
     }
 }
 

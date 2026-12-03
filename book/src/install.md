@@ -191,6 +191,23 @@ a panel to split it. Drag the gaps between panels to resize them. DbRover rememb
 and the window size when you quit. **View → Reset layout** puts everything back where it
 started.
 
+**Side by side.** The consoles' area can hold several panes of tabs, each beside or below
+another:
+
+- **View → Split right** (⌘\\) opens a new console on the focused console's data source in a pane
+  to the right of the focused one; **View → Split down** does the same below it.
+- **View → Move tab to next pane** moves the focused tab into the next pane, or into a new one
+  to the right when there is only one.
+- **View → Focus pane** (⌘1 to ⌘4) focuses the first to the fourth pane, in order from the left
+  and the top: a split's left or upper side comes before its right or lower side.
+- ⌥-click a file in the explorer's **Query folders**, or choose **Open to the side** in its
+  menu, to open it in a pane to the right.
+
+New consoles and opened files go to the focused pane. A pane whose last tab closes goes away.
+The explorer and the log console aren't panes of the consoles' area, so these keys never move
+them. On macOS, 1Password's autofill may take ⌘\\ before DbRover sees it; give Split right
+another key in `keymap.toml` (`"view.split-right" = "cmd+alt+\\"`, say).
+
 ## On a Mac
 
 On macOS DbRover's menus are in the menu bar at the top of the screen, like any Mac app's, and

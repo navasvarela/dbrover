@@ -20,6 +20,7 @@ pub enum KeymapSection {
     Grid,
     Editor,
     File,
+    View,
     App,
     Custom,
     Exports,
@@ -33,6 +34,7 @@ impl KeymapSection {
             Some("grid") => Self::Grid,
             Some("editor") => Self::Editor,
             Some("file") => Self::File,
+            Some("view") => Self::View,
             _ => Self::App,
         }
     }
@@ -43,6 +45,7 @@ impl KeymapSection {
             Self::Grid => "Grid",
             Self::Editor => "Editor",
             Self::File => "File",
+            Self::View => "Panes",
             Self::App => "App",
             Self::Custom => "Custom actions",
             Self::Exports => "Copy as your own formats",
@@ -181,6 +184,7 @@ mod tests {
         assert_eq!(KeymapSection::of("console.run"), KeymapSection::Console);
         assert_eq!(KeymapSection::of("grid.copy-as.csv"), KeymapSection::Grid);
         assert_eq!(KeymapSection::of("app.settings"), KeymapSection::App);
+        assert_eq!(KeymapSection::of("view.split-right"), KeymapSection::View);
         for action in Action::ALL {
             let id = action.id();
             if KeymapSection::of(id) == KeymapSection::App {

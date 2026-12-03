@@ -10,6 +10,7 @@ use egui::{Id, Label, RichText, Sense, Ui};
 use super::{Listing, QueryFolder, QueryFolderAction, QueryFolders};
 use crate::explorer::expander;
 use crate::icons;
+use crate::sql_files::Placement;
 use crate::theme::Palette;
 use crate::widgets;
 
@@ -202,9 +203,16 @@ impl Tree<'_> {
             }
         }
         for file in tree.files.iter().filter(|file| self.shows_file(file)) {
-            if self.file_row(ui, file).clicked() {
-                actions.push(QueryFolderAction::Open(file.path.clone()));
+            let row = self.file_row(ui, file);
+            if row.clicked() {
+                let placement = if ui.input(|input| input.modifiers.alt) {
+                    Placement::Beside
+                } else {
+                    Placement::Focused
+                };
+                actions.push(QueryFolderAction::Open(file.path.clone(), placement));
             }
+            widgets::context_menu(&row, |ui| file_menu(ui, &file.path, actions));
         }
     }
 
@@ -248,7 +256,8 @@ impl Tree<'_> {
         label
     }
 
-    /// A file's row; clicking it opens the file as **File › Open…** does.
+    /// A file's row; clicking it opens the file as **File › Open…** does, and ⌥-clicking it
+    /// opens it in a pane to the right.
     fn file_row(&self, ui: &mut Ui, file: &QueryFile) -> egui::Response {
         ui.horizontal(|ui| {
             // Lined up with the folders' icons, past where their carets are.
@@ -274,6 +283,18 @@ impl Tree<'_> {
 enum FolderLook {
     Present,
     Missing,
+}
+
+/// A file's menu: opening it in the focused pane, or in a pane to its right (W21e).
+fn file_menu(ui: &mut Ui, file: &Path, actions: &mut Vec<QueryFolderAction>) {
+    for (glyph, label, placement) in [
+        (icons::FILE_SQL, "Open", Placement::Focused),
+        (icons::COLUMNS, "Open to the side", Placement::Beside),
+    ] {
+        if widgets::menu_item(ui, glyph, label).clicked() {
+            actions.push(QueryFolderAction::Open(file.to_owned(), placement));
+        }
+    }
 }
 
 fn new_query_item(ui: &mut Ui, folder: &Path, actions: &mut Vec<QueryFolderAction>) {

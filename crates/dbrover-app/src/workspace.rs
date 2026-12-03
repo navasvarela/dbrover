@@ -1,5 +1,7 @@
 //! The dockable panel layout: which tabs exist, where they start, and what each one draws.
 
+mod panes;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -47,6 +49,11 @@ use crate::settings_tab::{SettingsAction, SettingsTab, SettingsView};
 use crate::state::DataSources;
 use crate::theme::{self, Palette};
 use crate::welcome;
+
+pub use panes::{
+    PaneNumber, SplitDirection, focus_pane, has_focused_pane, move_to_next_pane, pane_count, split,
+};
+use panes::{focused_pane, panes};
 
 /// Tab titles are a little smaller than body text, like an IDE's.
 const TAB_TITLE_SIZE: f32 = 12.5;
@@ -321,28 +328,32 @@ pub fn open_settings_tab(layout: &mut DockState<Tab>) {
     }
 }
 
-/// Adds `tab` next to the consoles (or the Welcome or Settings tab), and makes it the active
-/// tab and its area the focused one.
+/// Whether `tab` belongs in the main area, beside the consoles, rather than in the explorer's
+/// column or under the consoles with the log.
+fn is_main_area_tab(tab: &Tab) -> bool {
+    match tab {
+        Tab::QueryConsole(_)
+        | Tab::Welcome
+        | Tab::Settings
+        | Tab::Diagram(_)
+        | Tab::Report(_)
+        | Tab::History(_)
+        | Tab::Definition(_)
+        | Tab::SchemaCompare(_)
+        | Tab::Activity(_)
+        | Tab::DataSearch(_)
+        | Tab::GenerateDdl(_) => true,
+        Tab::Explorer | Tab::LogConsole => false,
+    }
+}
+
+/// Adds `tab` to the focused pane of the main area, or its first pane while the focus is
+/// elsewhere, and makes it the active tab and its pane the focused one.
 fn open_in_main_area(layout: &mut DockState<Tab>, tab: Tab) {
+    let pane = focused_pane(layout).or_else(|| panes(layout).first().copied());
     let tree = layout.main_surface_mut();
-    let in_main_area = |tab: &Tab| {
-        matches!(
-            tab,
-            Tab::QueryConsole(_)
-                | Tab::Welcome
-                | Tab::Settings
-                | Tab::Diagram(_)
-                | Tab::Report(_)
-                | Tab::History(_)
-                | Tab::Definition(_)
-                | Tab::SchemaCompare(_)
-                | Tab::Activity(_)
-                | Tab::DataSearch(_)
-                | Tab::GenerateDdl(_)
-        )
-    };
-    match tree.find_tab_from(in_main_area) {
-        Some((node, _)) => tree[node].append_tab(tab.clone()),
+    match pane {
+        Some(node) => tree[node].append_tab(tab.clone()),
         // The consoles' area was closed; give them a new one beside everything else, taking
         // what the main area would.
         None => {
