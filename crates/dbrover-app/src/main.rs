@@ -60,6 +60,7 @@ mod picture;
 mod previous_install;
 mod project_dialog;
 mod query_folders;
+mod quick_open;
 mod relaunch;
 mod renderer;
 mod repaint;

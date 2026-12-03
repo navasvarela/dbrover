@@ -402,6 +402,36 @@ second is a connected PostgreSQL or SQLite data source, which is searched whole 
 and shows what it found under **Found on the server**; see
 [Searching a large catalog](cloud.md#searching-a-large-catalog).
 
+## Quick open
+
+**⌘P**, or **View › Quick open…**, opens a box at the top of the window that finds things by a
+few letters of their names, wherever they are: the open tabs, the `.sql` files of the query
+folders and of **File › Open recent**, the reports, the data sources and the projects. A name
+that starts with what you typed comes first; then names whose letters appear in the same order,
+with each letter skipped over ending at the start of a word, so `ordit` finds `order_items.sql`.
+Among equal matches, what you picked lately comes first, then open tabs, files, reports, data
+sources and projects. An empty box lists the open tabs, then what you picked lately, which is
+remembered with the window's layout.
+
+↑ and ↓ move through the list, ↵ opens the row, and Esc or a click outside closes the box. The
+footer says what ↵ and ⌥↵ do on the row:
+
+| Row | ↵ | ⌥↵ |
+| --- | --- | --- |
+| Open tab | Brings it to the front | — |
+| File | Opens it in a console, or brings its console to the front | Opens it in the pane beside |
+| Report | Opens its tab | — |
+| Data source | Selects it in the explorer | Opens a new console on it |
+| Project | Shows it in the explorer | — |
+
+Showing something in the explorer brings the explorer to the front, unfolds its project and
+clears the filter, which could hide it.
+
+Type `>` first, or press **⇧⌘P** (**View › Commands…**), to search the menus' commands
+instead, with their keys beside them: `>split` finds **Split right** and **Split down**, and ↵
+runs the one chosen. Only the commands that can run now are listed, and the custom actions of
+`actions.toml` are among them.
+
 ## Large schemas
 
 A schema's tables, views, materialized views and sequences load 1,000 at a time on PostgreSQL

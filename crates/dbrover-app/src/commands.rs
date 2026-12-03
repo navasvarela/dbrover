@@ -34,6 +34,10 @@ pub enum AppCommand {
     ShowExports,
     ShowSettings,
     ResetLayout,
+    /// Opens Quick open (W21f).
+    QuickOpen,
+    /// Opens Quick open on the commands.
+    ShowCommands,
     /// A new console on the focused console's data source, in a pane to the right (W21e).
     SplitRight,
     /// The same, in a pane below.
@@ -103,6 +107,8 @@ impl AppCommand {
             Self::ToggleComment => keymap::Action::ToggleComment.id(),
             Self::RunToFile => keymap::Action::RunToFile.id(),
             Self::ShowSettings => keymap::Action::Settings.id(),
+            Self::QuickOpen => keymap::Action::QuickOpen.id(),
+            Self::ShowCommands => keymap::Action::Commands.id(),
             Self::SplitRight => keymap::Action::SplitRight.id(),
             Self::SplitDown => keymap::Action::SplitDown.id(),
             Self::MoveToNextPane => keymap::Action::MoveToNextPane.id(),
@@ -156,6 +162,8 @@ impl AppCommand {
             Self::ShowExports => "Exports…",
             Self::ShowSettings => "Settings…",
             Self::ResetLayout => "Reset layout",
+            Self::QuickOpen => "Quick open…",
+            Self::ShowCommands => "Commands…",
             Self::SplitRight => "Split right",
             Self::SplitDown => "Split down",
             Self::MoveToNextPane => "Move tab to next pane",
@@ -188,6 +196,8 @@ impl AppCommand {
             Self::ToggleComment => Some(keymap::Action::ToggleComment),
             Self::RunToFile => Some(keymap::Action::RunToFile),
             Self::ShowSettings => Some(keymap::Action::Settings),
+            Self::QuickOpen => Some(keymap::Action::QuickOpen),
+            Self::ShowCommands => Some(keymap::Action::Commands),
             Self::SplitRight => Some(keymap::Action::SplitRight),
             Self::SplitDown => Some(keymap::Action::SplitDown),
             Self::MoveToNextPane => Some(keymap::Action::MoveToNextPane),
@@ -232,6 +242,8 @@ impl AppCommand {
             keymap::Action::ToggleComment => Some(Self::ToggleComment),
             keymap::Action::RunToFile => Some(Self::RunToFile),
             keymap::Action::Settings => Some(Self::ShowSettings),
+            keymap::Action::QuickOpen => Some(Self::QuickOpen),
+            keymap::Action::Commands => Some(Self::ShowCommands),
             keymap::Action::SplitRight => Some(Self::SplitRight),
             keymap::Action::SplitDown => Some(Self::SplitDown),
             keymap::Action::MoveToNextPane => Some(Self::MoveToNextPane),
@@ -524,6 +536,9 @@ pub fn egui_menu_bar(
             title: "View",
             entries: [
                 vec![
+                    Command(C::QuickOpen),
+                    Command(C::ShowCommands),
+                    Separator,
                     Submenu(theme()),
                     Command(C::ShowKeymap),
                     Command(C::ShowActions),
@@ -614,6 +629,9 @@ pub fn macos_menu_bar(
             title: "View",
             entries: [
                 vec![
+                    Command(C::QuickOpen),
+                    Command(C::ShowCommands),
+                    Separator,
                     Submenu(theme()),
                     Command(C::ShowKeymap),
                     Command(C::ShowActions),

@@ -347,6 +347,74 @@ fn is_main_area_tab(tab: &Tab) -> bool {
     }
 }
 
+/// The panels beside the main area, whose titles are drawn bold.
+fn is_tool_window(tab: &Tab) -> bool {
+    matches!(
+        tab,
+        Tab::Explorer | Tab::Welcome | Tab::LogConsole | Tab::Settings
+    )
+}
+
+/// What a tab's title is made from, for the tab itself and for Quick open's list.
+pub struct TabNames<'a> {
+    pub data_sources: &'a DataSources,
+    pub consoles: &'a BTreeMap<ConsoleKey, QueryConsole>,
+    pub reports: &'a Reports,
+    pub definitions: &'a DefinitionTabs,
+    pub generate: &'a GenerateTabs,
+    pub compares: &'a SchemaCompares,
+}
+
+impl TabNames<'_> {
+    /// The tab's title as plain text, without its icon or, for a report, the mark of unsaved
+    /// changes the tab adds.
+    pub fn title(&self, tab: &Tab) -> String {
+        match tab {
+            Tab::Explorer => "Explorer".to_owned(),
+            Tab::Welcome => "Welcome".to_owned(),
+            Tab::LogConsole => "Log console".to_owned(),
+            Tab::Settings => "Settings".to_owned(),
+            Tab::Diagram(key) => key.name.to_string(),
+            Tab::Report(name) => self
+                .reports
+                .find(name)
+                .map_or_else(|| name.to_string(), |listed| listed.title().to_owned()),
+            Tab::History(data_source) => {
+                format!("History of {}", self.data_source_name(*data_source))
+            }
+            Tab::Activity(data_source) => {
+                format!("Activity on {}", self.data_source_name(*data_source))
+            }
+            Tab::DataSearch(data_source) => {
+                format!("Search in {}", self.data_source_name(*data_source))
+            }
+            Tab::Definition(id) => self
+                .definitions
+                .title(*id)
+                .unwrap_or("Definition")
+                .to_owned(),
+            Tab::GenerateDdl(id) => {
+                format!("DDL of {}", self.generate.title(*id).unwrap_or("tables"))
+            }
+            Tab::SchemaCompare(id) => self.compares.title(*id),
+            Tab::QueryConsole(key) => self
+                .consoles
+                .get(key)
+                .map_or_else(|| "console".to_owned(), QueryConsole::tab_title),
+        }
+    }
+
+    fn data_source_name(&self, data_source: DataSourceId) -> &str {
+        self.data_sources
+            .entries()
+            .iter()
+            .find(|entry| entry.data_source.id == data_source)
+            .map_or("a removed data source", |entry| {
+                entry.data_source.name.as_str()
+            })
+    }
+}
+
 /// Adds `tab` to the focused pane of the main area, or its first pane while the focus is
 /// elsewhere, and makes it the active tab and its pane the focused one.
 fn open_in_main_area(layout: &mut DockState<Tab>, tab: Tab) {
@@ -364,7 +432,7 @@ fn open_in_main_area(layout: &mut DockState<Tab>, tab: Tab) {
 }
 
 /// Makes `tab` the active tab and its area the focused one. Returns whether the tab exists.
-fn focus_tab(layout: &mut DockState<Tab>, tab: &Tab) -> bool {
+pub fn focus_tab(layout: &mut DockState<Tab>, tab: &Tab) -> bool {
     let Some(path) = layout.find_tab(tab) else {
         return false;
     };
@@ -465,145 +533,18 @@ impl TabViewer for Panels<'_> {
     }
 
     fn title(&mut self, tab: &mut Tab) -> WidgetText {
-        let palette = self.palette;
-        let tool_window = |icon: Icon, title: &str| {
-            tab_title(palette, icon, title, fonts::semibold(TAB_TITLE_SIZE))
-        };
-        match tab {
-            Tab::Explorer => tool_window(icons::node(dbrover_core::NodeKind::Database), "Explorer"),
-            Tab::Welcome => tool_window(
-                Icon {
-                    glyph: icons::SPARKLE,
-                    role: Role::Primary,
-                },
-                "Welcome",
-            ),
-            Tab::LogConsole => tool_window(
-                Icon {
-                    glyph: icons::LIST_DASHES,
-                    role: Role::Weak,
-                },
-                "Log console",
-            ),
-            Tab::Settings => tool_window(
-                Icon {
-                    glyph: icons::GEAR,
-                    role: Role::Primary,
-                },
-                "Settings",
-            ),
-            Tab::Diagram(key) => tab_title(
-                palette,
-                Icon {
-                    glyph: icons::GRAPH,
-                    role: Role::Primary,
-                },
-                key.name.as_str(),
-                FontId::proportional(TAB_TITLE_SIZE),
-            ),
-            Tab::Report(name) => {
-                let mut title = self
-                    .reports
-                    .find(name)
-                    .map_or_else(|| name.to_string(), |listed| listed.title().to_owned());
-                if self.reports.is_unsaved(name) {
-                    title.push_str(" \u{2022}");
-                }
-                tab_title(
-                    palette,
-                    Icon {
-                        glyph: icons::CLIPBOARD_TEXT,
-                        role: Role::Primary,
-                    },
-                    &title,
-                    FontId::proportional(TAB_TITLE_SIZE),
-                )
-            }
-            Tab::History(data_source) => {
-                let name = self
-                    .data_sources
-                    .entries()
-                    .iter()
-                    .find(|entry| entry.data_source.id == *data_source)
-                    .map_or("a removed data source", |entry| {
-                        entry.data_source.name.as_str()
-                    });
-                tab_title(
-                    palette,
-                    Icon {
-                        glyph: icons::CLOCK_COUNTER_CLOCKWISE,
-                        role: Role::Primary,
-                    },
-                    &format!("History of {name}"),
-                    FontId::proportional(TAB_TITLE_SIZE),
-                )
-            }
-            Tab::Activity(data_source) => {
-                let name = self.data_source_name(*data_source);
-                tab_title(
-                    palette,
-                    Icon {
-                        glyph: icons::PULSE,
-                        role: Role::Primary,
-                    },
-                    &format!("Activity on {name}"),
-                    FontId::proportional(TAB_TITLE_SIZE),
-                )
-            }
-            Tab::DataSearch(data_source) => {
-                let name = self.data_source_name(*data_source);
-                tab_title(
-                    palette,
-                    Icon {
-                        glyph: icons::MAGNIFYING_GLASS,
-                        role: Role::Primary,
-                    },
-                    &format!("Search in {name}"),
-                    FontId::proportional(TAB_TITLE_SIZE),
-                )
-            }
-            Tab::Definition(id) => tab_title(
-                palette,
-                Icon {
-                    glyph: icons::CODE,
-                    role: Role::Primary,
-                },
-                self.definitions.title(*id).unwrap_or("Definition"),
-                FontId::proportional(TAB_TITLE_SIZE),
-            ),
-            Tab::GenerateDdl(id) => tab_title(
-                palette,
-                Icon {
-                    glyph: icons::FILE_SQL,
-                    role: Role::Primary,
-                },
-                &format!("DDL of {}", self.generate.title(*id).unwrap_or("tables")),
-                FontId::proportional(TAB_TITLE_SIZE),
-            ),
-            Tab::SchemaCompare(id) => tab_title(
-                palette,
-                Icon {
-                    glyph: icons::GIT_DIFF,
-                    role: Role::Primary,
-                },
-                &self.compares.title(*id),
-                FontId::proportional(TAB_TITLE_SIZE),
-            ),
-            Tab::QueryConsole(key) => {
-                let title = self
-                    .consoles
-                    .get(key)
-                    .map_or_else(|| "console".to_owned(), QueryConsole::tab_title);
-                let role = self
-                    .console_color(key)
-                    .map_or(Role::Secondary, Role::Source);
-                let icon = Icon {
-                    glyph: icons::FILE_SQL,
-                    role,
-                };
-                tab_title(palette, icon, &title, FontId::proportional(TAB_TITLE_SIZE))
-            }
+        let mut title = self.names().title(tab);
+        if let Tab::Report(name) = tab
+            && self.reports.is_unsaved(name)
+        {
+            title.push_str(" \u{2022}");
         }
+        let font = if is_tool_window(tab) {
+            fonts::semibold(TAB_TITLE_SIZE)
+        } else {
+            FontId::proportional(TAB_TITLE_SIZE)
+        };
+        tab_title(self.palette, self.title_icon(tab), &title, font)
     }
 
     /// A console showing a `.sql` file names its path on hover.
@@ -828,14 +769,45 @@ impl TabViewer for Panels<'_> {
 }
 
 impl Panels<'_> {
-    fn data_source_name(&self, data_source: DataSourceId) -> &str {
-        self.data_sources
-            .entries()
-            .iter()
-            .find(|entry| entry.data_source.id == data_source)
-            .map_or("a removed data source", |entry| {
-                entry.data_source.name.as_str()
-            })
+    fn names(&self) -> TabNames<'_> {
+        TabNames {
+            data_sources: self.data_sources,
+            consoles: self.consoles,
+            reports: self.reports,
+            definitions: self.definitions,
+            generate: self.generate,
+            compares: self.compares,
+        }
+    }
+
+    fn title_icon(&self, tab: &Tab) -> Icon {
+        let primary = |glyph| Icon {
+            glyph,
+            role: Role::Primary,
+        };
+        match tab {
+            Tab::Explorer => icons::node(dbrover_core::NodeKind::Database),
+            Tab::Welcome => primary(icons::SPARKLE),
+            Tab::LogConsole => Icon {
+                glyph: icons::LIST_DASHES,
+                role: Role::Weak,
+            },
+            Tab::Settings => primary(icons::GEAR),
+            Tab::Diagram(_) => primary(icons::GRAPH),
+            Tab::Report(_) => primary(icons::CLIPBOARD_TEXT),
+            Tab::History(_) => primary(icons::CLOCK_COUNTER_CLOCKWISE),
+            Tab::Activity(_) => primary(icons::PULSE),
+            Tab::DataSearch(_) => primary(icons::MAGNIFYING_GLASS),
+            Tab::Definition(_) => primary(icons::CODE),
+            Tab::GenerateDdl(_) => primary(icons::FILE_SQL),
+            Tab::SchemaCompare(_) => primary(icons::GIT_DIFF),
+            Tab::QueryConsole(key) => Icon {
+                glyph: icons::FILE_SQL,
+                role: self
+                    .console_color(key)
+                    .map_or(Role::Secondary, Role::Source),
+            },
+        }
     }
 
     fn show_generate(&mut self, ui: &mut Ui, id: GenerateId) {

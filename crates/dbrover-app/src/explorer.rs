@@ -12,7 +12,7 @@ use dbrover_language::QueryLanguage;
 use dbrover_sql::{Capabilities, SchemaCreation, SearchSupport, TableChange, UserModel};
 use dbrover_store::{ActionId, ActionTarget, ConsoleKey, CustomAction, DiagramKey, Project};
 use egui::{
-    Color32, CornerRadius, DragAndDrop, Id, Label, LayerId, Order, Rangef, Rect, Response,
+    Align, Color32, CornerRadius, DragAndDrop, Id, Label, LayerId, Order, Rangef, Rect, Response,
     RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo,
     WidgetType, epaint::RectShape, vec2,
 };
@@ -231,6 +231,18 @@ pub struct ExplorerOptions {
     pub selected: Option<(DataSourceId, CatalogPath)>,
     /// What is folded and opened in **Query folders**.
     pub query_folders: SectionState,
+    /// A row to scroll into view the next time the explorer is drawn, once: what Quick open
+    /// showed in the explorer.
+    pub reveal: Option<Reveal>,
+}
+
+/// A row of the explorer to scroll into view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reveal {
+    /// The row of [`ExplorerOptions::selected`].
+    Selected,
+    /// A group's header.
+    Group(Group),
 }
 
 /// A group of data sources in the explorer.
@@ -300,6 +312,7 @@ pub fn show(
                 saved_diagrams: view.saved_diagrams,
                 actions: view.actions,
                 selected: options.selected.as_ref(),
+                reveal: options.reveal.take(),
             };
             let collapsed = &mut options.collapsed_groups;
             let query_folders = &mut options.query_folders;
@@ -346,6 +359,7 @@ struct SourcesView<'a> {
     saved_diagrams: &'a SavedDiagrams,
     actions: &'a [CustomAction],
     selected: Option<&'a (DataSourceId, CatalogPath)>,
+    reveal: Option<Reveal>,
 }
 
 /// Each project with its data sources, in the projects' order, then No project. Entries keep
@@ -446,6 +460,9 @@ fn group_tree(
     let forced_open = filtering && !shows_every_member;
     let expanded = forced_open || !collapsed.contains(&group);
     let response = group_header_row(ui, header, members.len(), expanded);
+    if tree.reveal == Some(Reveal::Group(group)) {
+        response.name.scroll_to_me(Some(Align::Center));
+    }
     if response.toggled {
         if expanded {
             collapsed.insert(group);
@@ -818,6 +835,9 @@ fn data_source_tree(
     };
     if let Some(fill) = fill {
         paint_row(ui, row_background, row.response.rect, fill);
+    }
+    if selected && tree.reveal == Some(Reveal::Selected) {
+        row.response.scroll_to_me(Some(Align::Center));
     }
     let response = row.inner.on_hover_text(tooltip(entry));
 

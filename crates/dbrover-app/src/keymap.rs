@@ -43,6 +43,10 @@ pub enum Action {
     FindNext,
     FindPrevious,
     Settings,
+    /// Open Quick open, to go to a tab, file or data source by its name (W21f).
+    QuickOpen,
+    /// Open Quick open on the menus' commands.
+    Commands,
     /// Run the statement at the cursor straight into a file.
     RunToFile,
     /// Copy the selected cells as TSV with a header line.
@@ -60,7 +64,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 44] = [
         Self::Complete,
         Self::RunCurrent,
         Self::RunAll,
@@ -86,6 +90,8 @@ impl Action {
         Self::FindNext,
         Self::FindPrevious,
         Self::Settings,
+        Self::QuickOpen,
+        Self::Commands,
         Self::RunToFile,
         Self::CopyWithHeaders,
         Self::CopyAs(ClipboardFormat::Csv),
@@ -132,6 +138,8 @@ impl Action {
             Self::FindNext => "editor.find-next",
             Self::FindPrevious => "editor.find-previous",
             Self::Settings => "app.settings",
+            Self::QuickOpen => "app.quick-open",
+            Self::Commands => "app.commands",
             Self::RunToFile => "console.run-to-file",
             Self::CopyWithHeaders => "grid.copy-with-headers",
             Self::CopyAs(format) => format.keymap_id(),
@@ -174,6 +182,8 @@ impl Action {
             Self::FindNext => "Go to the next match",
             Self::FindPrevious => "Go to the previous match",
             Self::Settings => "Open the settings",
+            Self::QuickOpen => "Go to a tab, file, report or data source by its name",
+            Self::Commands => "Run a menu command by its name",
             Self::RunToFile => "Run the statement at the cursor straight into a file",
             Self::CopyWithHeaders => "Copy the selected cells with their column names",
             Self::CopyAs(format) => format.description(),
@@ -239,6 +249,9 @@ impl Action {
             ],
             // The settings key of macOS apps, and of VS Code and JetBrains IDEs elsewhere.
             Self::Settings => shortcut(Modifiers::COMMAND, Key::Comma),
+            // VS Code's and Sublime Text's keys; DbRover prints nothing, so ⌘P is free.
+            Self::QuickOpen => shortcut(Modifiers::COMMAND, Key::P),
+            Self::Commands => shortcut(Modifiers::COMMAND | Modifiers::SHIFT, Key::P),
             // ⌘↵ with ⌥, as ⇧ runs everything: DataGrip's Execute to File has no key of its
             // own, and this one is free.
             Self::RunToFile => shortcut(Modifiers::COMMAND | Modifiers::ALT, Key::Enter),

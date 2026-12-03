@@ -320,6 +320,8 @@ fn perform(console: &QueryConsole, action: Action, actions: &mut Vec<ConsoleActi
         | Action::PreviousProblem
         | Action::OpenFile
         | Action::Settings
+        | Action::QuickOpen
+        | Action::Commands
         | Action::Save
         | Action::SaveAs
         | Action::Find
@@ -395,6 +397,8 @@ fn is_enabled(console: &QueryConsole, action: Action) -> bool {
         | Action::PreviousProblem
         | Action::OpenFile
         | Action::Settings
+        | Action::QuickOpen
+        | Action::Commands
         | Action::Save
         | Action::SaveAs
         | Action::Find
@@ -462,6 +466,8 @@ fn toolbar_icon(action: Action) -> Option<(&'static str, Role)> {
         | Action::Complete
         | Action::OpenFile
         | Action::Settings
+        | Action::QuickOpen
+        | Action::Commands
         | Action::Save
         | Action::SaveAs
         | Action::Find

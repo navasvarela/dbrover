@@ -73,6 +73,10 @@ impl Consoles {
             .collect()
     }
 
+    pub fn by_key(&self) -> &BTreeMap<ConsoleKey, QueryConsole> {
+        &self.open
+    }
+
     pub fn open_and_saved_mut(
         &mut self,
     ) -> (

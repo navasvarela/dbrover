@@ -6,6 +6,7 @@
 mod comment;
 mod find;
 pub mod find_bar;
+pub mod fuzzy;
 pub mod highlight;
 mod view;
 

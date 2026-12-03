@@ -40,7 +40,7 @@ use crate::diagram::{
     Diagram, DiagramAction, DiagramDialog, DiagramDialogAction, Diagrams, Growth,
 };
 use crate::dump_dialog::{self, DumpAction, DumpDialog};
-use crate::explorer::{ExplorerAction, ExplorerOptions};
+use crate::explorer::{self, ExplorerAction, ExplorerOptions, Reveal};
 use crate::export_dialog::{
     self, ExportChoices, ExportDialog, ExportDialogAction, ExportPreview, ExportSubject, FileType,
     TableTarget,
@@ -72,6 +72,7 @@ use crate::project_dialog::{
 use crate::query_folders::{
     self, CreatedQuery, NewQueryAction, NewQueryDialog, QueryFolderAction, QueryFolders,
 };
+use crate::quick_open::{self, QuickOpen};
 use crate::reports::{self, RenameAction, RenameReportDialog, ReportAction, Reports, ReportsSetup};
 use crate::restore_dialog::{RestoreAction, RestoreDialog};
 use crate::rollback_dialog::{Closing, RollbackChoice, RollbackConfirmation};
@@ -265,6 +266,7 @@ pub struct DbRoverApp {
     sql_files: SqlFiles,
     /// The explorer's **Query folders**, as `settings.toml` lists them.
     query_folders: QueryFolders,
+    quick_open: QuickOpen,
     /// Asks for a folder of `.sql` files to list. A field so tests can answer it.
     pub(crate) pick_query_folder: Box<dyn Fn() -> Option<PathBuf>>,
     /// **New query here**, asking for the new file's name.
@@ -326,6 +328,10 @@ impl DbRoverApp {
         let export_choices = cc
             .storage
             .and_then(|storage| eframe::get_value(storage, export_dialog::STORAGE_KEY))
+            .unwrap_or_default();
+        let picked_lately = cc
+            .storage
+            .and_then(|storage| eframe::get_value(storage, quick_open::STORAGE_KEY))
             .unwrap_or_default();
         let remembered_files = cc
             .storage
@@ -414,6 +420,7 @@ impl DbRoverApp {
             diagram_dialog: None,
             sql_files: SqlFiles::new(remembered_files),
             query_folders: QueryFolders::new(std::env::home_dir()),
+            quick_open: QuickOpen::new(picked_lately),
             pick_query_folder: Box::new(file_picker::pick_query_folder),
             new_query_dialog: None,
             last_console: None,
@@ -1048,6 +1055,8 @@ impl DbRoverApp {
                     keymap::Action::Save,
                     keymap::Action::SaveAs,
                     keymap::Action::Settings,
+                    keymap::Action::QuickOpen,
+                    keymap::Action::Commands,
                     keymap::Action::SplitRight,
                     keymap::Action::SplitDown,
                     keymap::Action::MoveToNextPane,
@@ -2735,6 +2744,96 @@ impl DbRoverApp {
         }
     }
 
+    /// Draws Quick open, if it is open, and opens what was picked in it.
+    fn show_quick_open(&mut self, ctx: &egui::Context) {
+        let Some(search) = self.quick_open.search() else {
+            return;
+        };
+        let entries = match search {
+            quick_open::Search::Everything => self.quick_open_entries(),
+            quick_open::Search::Commands => {
+                let state = self.command_state(ctx);
+                let menus = commands::egui_menu_bar([], self.custom_files.actions());
+                quick_open::commands(&menus, &state, &self.keymap)
+            }
+        };
+        if let Some(picked) = self.quick_open.show(ctx, entries) {
+            self.open_picked(picked, ctx);
+        }
+    }
+
+    /// Quick open's rows besides commands. The explorer isn't one: Quick open is a way into it.
+    fn quick_open_entries(&self) -> Vec<quick_open::Entry> {
+        let names = workspace::TabNames {
+            data_sources: &self.state.data_sources,
+            consoles: self.consoles.by_key(),
+            reports: &self.reports,
+            definitions: &self.definitions,
+            generate: &self.generate,
+            compares: &self.compares,
+        };
+        let tabs = self
+            .dock
+            .iter_all_tabs()
+            .filter(|(_, tab)| **tab != Tab::Explorer)
+            .map(|(_, tab)| (tab.clone(), names.title(tab)))
+            .collect();
+        quick_open::index(quick_open::Sources {
+            tabs,
+            query_folders: self.query_folders.listed(),
+            recent_files: self.sql_files.recent(),
+            reports: self.reports.listed(),
+            data_sources: self.state.data_sources.entries(),
+            projects: self.state.projects.projects(),
+            home: self.query_folders.home(),
+        })
+    }
+
+    fn open_picked(&mut self, picked: quick_open::Picked, ctx: &egui::Context) {
+        use quick_open::{Opening, Target};
+        match (picked.target, picked.opening) {
+            (Target::Tab(tab), _) => {
+                workspace::focus_tab(&mut self.dock, &tab);
+            }
+            (Target::File(path), Opening::Primary) => self.open_sql_file(path, Placement::Focused),
+            (Target::File(path), Opening::Alternate) => self.open_sql_file(path, Placement::Beside),
+            (Target::Report(name), _) => self.open_report_tab(name),
+            (Target::DataSource(id), Opening::Primary) => {
+                let project = self
+                    .state
+                    .data_source(id)
+                    .and_then(|entry| entry.data_source.project);
+                self.explorer_options.selected = Some((id, CatalogPath::root()));
+                self.show_in_explorer(Reveal::Selected, project);
+            }
+            (Target::DataSource(id), Opening::Alternate) => {
+                if let Some(entry) = self.state.data_source(id) {
+                    let console = self.consoles.open(&entry.data_source, String::new());
+                    workspace::open_console_tab(&mut self.dock, console);
+                }
+            }
+            (Target::Project(id), _) => {
+                self.show_in_explorer(Reveal::Group(explorer::Group::Project(id)), Some(id));
+            }
+            (Target::Command(command), _) => self.run_command(command, ctx),
+        }
+    }
+
+    /// Brings the explorer to the front and scrolls `reveal` into view, unfolding the group it
+    /// is in and clearing the filter, which could hide it.
+    fn show_in_explorer(&mut self, reveal: Reveal, project: Option<ProjectId>) {
+        let options = &mut self.explorer_options;
+        options.collapsed_groups.remove(&explorer::Group::NoProject);
+        if let Some(project) = project {
+            options
+                .collapsed_groups
+                .remove(&explorer::Group::Project(project));
+        }
+        options.filter.clear();
+        options.reveal = Some(reveal);
+        workspace::focus_tab(&mut self.dock, &Tab::Explorer);
+    }
+
     /// The title bar strip, the egui menu bar, both, or neither (macOS with a native menu bar
     /// and a title bar of its own, which never happens).
     fn top_strip(&mut self, ui: &mut egui::Ui, bar: Frame) {
@@ -2822,6 +2921,8 @@ impl DbRoverApp {
                 self.dock = workspace::default_layout();
                 tracing::info!("layout reset");
             }
+            AppCommand::QuickOpen => self.quick_open.open(quick_open::Search::Everything),
+            AppCommand::ShowCommands => self.quick_open.open(quick_open::Search::Commands),
             AppCommand::SplitRight => self.split_focused_console(workspace::SplitDirection::Right),
             AppCommand::SplitDown => self.split_focused_console(workspace::SplitDirection::Down),
             AppCommand::MoveToNextPane => {
@@ -3714,6 +3815,7 @@ impl eframe::App for DbRoverApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.app_shortcuts(&ctx);
+        self.show_quick_open(&ctx);
         self.custom_action_shortcuts(&ctx);
         self.custom_format_shortcuts(&ctx);
         self.program_shortcuts(&ctx);
@@ -3945,6 +4047,11 @@ impl eframe::App for DbRoverApp {
             &self.sql_files.remembered(self.consoles.files()),
         );
         eframe::set_value(storage, export_dialog::STORAGE_KEY, &self.export_choices);
+        eframe::set_value(
+            storage,
+            quick_open::STORAGE_KEY,
+            self.quick_open.picked_lately(),
+        );
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -4012,6 +4119,7 @@ mod tests {
     mod plans;
     mod projects;
     mod query_folders;
+    mod quick_open;
     mod reports;
     mod schema_compare;
     mod search;
