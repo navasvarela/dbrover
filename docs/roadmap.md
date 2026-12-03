@@ -2554,6 +2554,55 @@ three to five, **L** a track of its own).
   generates without its hidden period columns as a plain table. With no rules, Copy DDL copies
   what it did before.
 
+- **W21 — Editor ergonomics (L):** planned on 2026-12-03 in
+  [Editor ergonomics](editor-ergonomics.md), its eighteen questions waiting for answers. Gap 5
+  of [the comparison](comparison.md#gaps-worth-closing-soon) (quick open, split editors, a vim
+  mode) with the three issues that belong with it: #227, #229 and #231.
+  - **Toggle comment:** ⌘/ comments the lines the selection touches with the console's
+    language's marker (`-- `, `#`, `//`) and uncomments them, in one undo step, in consoles and
+    report files.
+  - **Keys in the grid:** arrows, ⇧ and ⌘ with arrows, Page Up and Down move and extend the
+    selection; the grid has keyboard focus of its own, so keys act on one grid.
+  - **Quick open:** ⌘P finds open tabs, files, data sources, and tables, views and routines by a
+    part of their name, from what the explorer has loaded and the server search it already
+    uses; `>` (⇧⌘P) finds commands. It never connects.
+  - **Split panes:** **Split right** (⌘\\) opens a new console on the same data source beside the
+    focused one; **Move tab to next pane**; ⌘1 to ⌘4 focus a pane.
+  - **Vim mode:** off by default; normal, insert, visual and replace modes, motions, operators,
+    text objects (`is` being the statement), counts, registers with the system clipboard as
+    `+`, `.`, undo per change, search and `:w :q :s`, in consoles and report files. The keymap's
+    keys stay DbRover's in every mode. No visual block, marks, macros or mappings.
+  - **The manual:** the Keyboard shortcuts page lists every key, the fixed ones and the dialogs
+    Esc closes included.
+  - **W21a — The plan:** the design and this entry; the comparison's gap 5 points here.
+  - **W21b — Toggle comment:** `console.toggle-comment`, each language's marker, report files.
+    Closes #227.
+  - **W21c — Keys in the grid:** moving and extending the selection, the grid's focus. Closes
+    #229.
+  - **W21d — Every key in the manual:** Fixed keys completed, Dialogs made accurate. Closes #231.
+  - **W21e — Split panes:** split, move and focus commands and keys; new consoles in the focused
+    pane; **Open to the side** for files.
+  - **W21f — Quick open:** the box, ranking shared with completion, tabs, files, data sources and
+    commands.
+  - **W21g — Quick open's catalog objects:** tables, views and routines from the explorer's
+    catalogs and the server search.
+  - **W21h — The vim machine:** modes, motions, operators, text objects, counts, registers, `.`
+    and undo, with no UI, each case checked against Vim.
+  - **W21i — Vim in the editor:** the events, the block cursor, the mode in the toolbar, the
+    clipboard, `[editor]` in `settings.toml`, relative line numbers.
+  - **W21j — Vim's search and command line:** `/ ? n N * #`, `:w :q :wq :{n} :s :noh`, `Ctrl-W`
+    between panes.
+  - **W21k — Manual and demo note:** the Vim mode section and its coverage, Quick open and panes
+    in the manual, pictures, the comparison's rows marked built, and the exit as `w21_exit`.
+
+  **Exit:** on the SQLite shop, ⌘/ comments two selected lines and ⌘/ gives them back, one undo
+  step each; a click on a cell and ↓ ↓ ⇧→ selects two cells of the third row; ⌘P `ordit` ↵
+  selects `order_items` in the explorer and `>format` formats; ⌘\\ opens a second console to the
+  right, ⌘1 and ⌘2 move between them, and ↓ moves only the grid clicked last. With vim mode on,
+  `dap` deletes a statement, `u` brings it back, `.` repeats `ciwfoo<Esc>`, `/order` `n` finds
+  the second match, `:w` saves a file and ⌘↵ still runs. With it off, the editor's keys and undo
+  are as before W21.
+
 ## Diagrams track
 
 Pictures of a schema. Every other tool in [the comparison](comparison.md) has ER diagrams, and

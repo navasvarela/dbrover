@@ -19,6 +19,8 @@ W19, images, bytes and geometry in the value panel, planned on 2026-11-29 in
 W20, DDL generation with options (leaving out the engine's hidden columns and the user's
 internal ones), planned on 2026-11-30 in [Generating DDL with options](ddl-generation.md) and
 built.
+W21, editor ergonomics (toggle comment, keys in the grid, quick open, split panes and a vim
+mode), planned on 2026-12-03 in [Editor ergonomics](editor-ergonomics.md).
 Proposed on 2026-10-24.
 
 DbRover browses, queries and edits PostgreSQL, SQLite, MySQL and MariaDB, and ships as a

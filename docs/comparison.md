@@ -121,8 +121,8 @@ Beekeeper's is Community unless it names a paid tier (Indie, Professional, Busin
 | Explain plan | ✅ a tree with each step's cost and rows, and Explain analyse, on PostgreSQL, MySQL, MariaDB and SQL Server; text elsewhere [R24] | ✅ graph view; some engines PRO [D17] | ✅ diagram and flame graph [J15] | ❔ | ⚠️ a plugin [B19] | ✅ plan tree with costs [X8] |
 | `:name` parameters | ✅ [R6] | ❔ | ❔ | ❔ | ✅ [B9] | ❔ |
 | `.sql` files, find and replace | ✅ [R6] | ✅ scripts [D2] | ✅ [J1] | ❔ | ❔ | ❔ |
-| Vim keys | ❌ | ❔ | ✅ IdeaVim [J32] | ❔ | ✅ [B18] | ✅ [X1] |
-| Quick open, split editors | ❌ | ❔ | ✅ Search Everywhere; split ❔ [J33] | ✅ Open Anything, split panes [T21] | ❔ | ✅ both [X1][X3] |
+| Vim keys | ❌ planned (W21) | ❔ | ✅ IdeaVim [J32] | ❔ | ✅ [B18] | ✅ [X1] |
+| Quick open, split editors | ⚠️ panes by dragging a tab; quick open and split commands planned (W21) [R12] | ❔ | ✅ Search Everywhere; split ❔ [J33] | ✅ Open Anything, split panes [T21] | ❔ | ✅ both [X1][X3] |
 
 ### Data grid, import and export
 
@@ -131,8 +131,8 @@ Beekeeper's is Community unless it names a paid tier (Indie, Professional, Busin
 | Edit, add and delete rows | ✅ submitted together, all or none [R7] | ✅ [D3] | ✅ [J8] | ✅ reviewed before ⌘S [T6][T7] | ✅ tables; query results Indie and up [B1] | ✅ shows the SQL before saving [X9] |
 | Follow foreign keys | ✅ both ways [R7] | ❔ | ❔ | ❔ | ❔ | ✅ the referenced row beside the cell [X3] |
 | Sort and filter in the database | ✅ [R7] | ❔ | ❔ | ❔ | ❔ | ❔ |
-| Value viewers | ⚠️ long text, XML, and JSON as a tree; no images, hex or maps [R5] | ✅ binary, JSON, XML, HTML; a GIS map in Lite and up [D38][D29] | ✅ binary, and a geo viewer [J31] | ❔ JSON and tree views [T3] | ⚠️ JSON Indie and up; a map plugin [B1][B19] | ✅ hex, images, maps of geometry [X9] |
-| Search for a value across a database's tables | ❌ being built (W16) | ❔ a full-text search page, edition not stated | ✅ Full-Text Search [J28] | ✅ Search in Database [T21] | ❔ | ❔ object search only [X1] |
+| Value viewers | ✅ long text, XML, JSON as a tree, and since this refresh images, hex and maps of geometry (W19) [R5] | ✅ binary, JSON, XML, HTML; a GIS map in Lite and up [D38][D29] | ✅ binary, and a geo viewer [J31] | ❔ JSON and tree views [T3] | ⚠️ JSON Indie and up; a map plugin [B1][B19] | ✅ hex, images, maps of geometry [X9] |
+| Search for a value across a database's tables | ✅ since this refresh: a data source, database, schema or table, with each row opened where it was found (W16) [R36] | ❔ a full-text search page, edition not stated | ✅ Full-Text Search [J28] | ✅ Search in Database [T21] | ❔ | ❔ object search only [X1] |
 | Export | ✅ CSV, Excel, TSV, Markdown, SQL, JSON, JSON Lines, Parquet, HTML, and formats of your own; every row streamed [R26][R27] | ✅ CSV, JSON, HTML, Markdown, SQL, TXT; XLSX, XML, Parquet PRO [D18] | ✅ CSV, JSON, HTML, Markdown, Excel, custom [J8] | ✅ CSV, JSON, SQL, Excel [T8] | ⚠️ Indie and up: CSV, Excel, JSON, Markdown, SQL [B1][B12] | ✅ CSV, TSV, JSON, Markdown, XLSX, SQL [X9] |
 | Import | ⚠️ CSV with a mapping and preview [R7] | ✅ CSV; XLSX, XML PRO [D18][D20] | ✅ CSV, TSV, dumps [J16] | ✅ CSV, JSON, SQL dump [T8] | ⚠️ Indie and up: CSV, JSON, XLSX [B1][B11] | ✅ CSV, JSON, Excel, SQL; Parquet into DuckDB [X10] |
 | Compare rows between two tables | ❌ | ⚠️ Enterprise and Ultimate [D36] | ✅ [J29] | ❌ Sync Database replaces tables, without a diff [T17] | ❔ | ✅ with a script [X11] |
@@ -233,11 +233,11 @@ track of its own. Ranked again on 2026-11-25, after all six gaps of October were
 
 | # | Gap | Who has it | Hit how often | Size | Why this rank |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **Search across a database's data:** a value typed once, looked for in every table's columns, with the rows that hold it. | DataGrip [J28], TablePlus [T21]; DBeaver has a page for it, edition not stated | Weekly, for anyone chasing an id or an email through a schema they don't know | **M** | Hard to do by hand and quick to show. **Being built as W16.** The explorer already searches a catalog's object names on the server (v0.23.0) [R17]; this searches the rows. |
+| 1 | **Search across a database's data:** a value typed once, looked for in every table's columns, with the rows that hold it. | DataGrip [J28], TablePlus [T21]; DBeaver has a page for it, edition not stated | Weekly, for anyone chasing an id or an email through a schema they don't know | **M** | Hard to do by hand and quick to show. **Built as W16** ([Searching a database's data](data-search.md)). The explorer already searches a catalog's object names on the server (v0.23.0) [R17]; this searches the rows. |
 | 2 | **Dump and restore:** a database or chosen tables written to a dump file and read back, PostgreSQL and MySQL first. | DBeaver Community [D35], DataGrip [J37], TablePlus [T17], DBX [X21], DbGate [L18], Tabularis [L14]; Beekeeper Indie and up [B1] | Weekly: a copy of production for local work, a backup before a migration | **M** | Every other tool has it, most of them free, so its absence is noticed at once. Most wrap `pg_dump` and `mysqldump`, which DbRover would have to find on the machine or do without. TablePlus and DBX also run it on a schedule. **Built as W17** ([Dump and restore](dump-restore.md)). |
 | 3 | **Users and roles beyond PostgreSQL:** MySQL's and MariaDB's accounts, SQL Server's logins and users. | DataGrip [J30], TablePlus [T20], DBX [X14] | Monthly, but on every engine people run | **M** | PostgreSQL's dialogs show the way [R28]; MySQL's `'name'@'host'` accounts and SQL Server's logins are already planned on their own. **Built as W18** ([Users beyond PostgreSQL](users-beyond-postgres.md)). |
 | 4 | **Image, hex and geometry viewers** in the value panel. | DataGrip [J31], DBeaver [D38], DBX [X9] | Weekly, for tables with blobs or PostGIS columns | **M** | The value panel beside the grid is there to hold them [R5]. Maps need tiles or a basemap, which makes geometry the largest of the three. **Built as W19** ([Images, bytes and shapes in the value panel](value-viewers.md)). |
-| 5 | **Vim mode, quick open, split editors.** | DataGrip [J32][J33], TablePlus [T21], Beekeeper [B18], DBX [X1], Tabularis [L13] | Daily for the people who use them, never for the rest | **M** for the three | Small each, and a vim mode is often the first thing a terminal user asks for. Quick open fits the command list the menus already use. Ranked below the data gaps because nobody is blocked without them. |
+| 5 | **Vim mode, quick open, split editors.** | DataGrip [J32][J33], TablePlus [T21], Beekeeper [B18], DBX [X1], Tabularis [L13] | Daily for the people who use them, never for the rest | **M** for the three | Small each, and a vim mode is often the first thing a terminal user asks for. Quick open fits the command list the menus already use. Ranked below the data gaps because nobody is blocked without them. **Planned as W21** ([Editor ergonomics](editor-ergonomics.md)), with toggling comments and keys in the grid. |
 | 6 | **Row data compare:** two tables' rows side by side by key, and the script that makes one match the other. | DataGrip [J29], DBX [X11]; DBeaver Enterprise and Ultimate [D36]; DbGate Premium [L19] | Monthly | **M–L** | Schema compare (W13) gives the tab and the script to build on [R31]. Large tables need the comparison done in the database, by key ranges or hashes. |
 | 7 | **Query builder, mock data, notebooks, debugger.** | Query builder: DBeaver Lite and up [D39], Tabularis [L16], DbGate Premium [L19]. Mock data: DBeaver Enterprise and up [D1], DBX [X14]. Notebooks: Tabularis [L16]. A debugger: DBeaver Enterprise for PostgreSQL [D1], DBX for Oracle [X22] | Rarely, each | **L** each | Each serves fewer people than the gaps above and costs a track of its own. Reports [R32] and charts in a query's text [R25] cover part of what notebooks do. |
 | — | **AI chat inside the app** | DBeaver, DataGrip, TablePlus, DBX; Beekeeper in paid tiers | — | — | Not proposed. DbRover serves the agents people already use over MCP rather than brokering a model. The trend below is worth watching. |
@@ -328,9 +328,8 @@ Shared with one or two of the others, and done well:
   [R33][R34][R31]. DataGrip and Tabularis commit from inside the app [J34][L13]; DbRover leaves
   Git to Git.
 
-What DbRover doesn't do yet, said as plainly on the site: search across a database's data
-(being built as W16), users and roles beyond PostgreSQL, image, hex and map
-viewers, a vim mode, quick open and split editors, row data compare, a query builder, mock data,
+What DbRover doesn't do yet, said as plainly on the site: a vim mode, quick open and split
+commands (planned as W21), row data compare, a query builder, mock data,
 notebooks, a debugger, schema compare beyond PostgreSQL, editing from an ER diagram, Oracle,
 import beyond CSV, AI chat inside the app, and plugins beyond actions and commands.
 
@@ -375,6 +374,7 @@ cells that cite it carry that day's facts. Each tag in the tables links here and
 - R33: [Manual: Where DbRover keeps its files (keeping your settings in Git)](../book/src/files.md)
 - R34: [Manual: The explorer (query folders)](../book/src/explorer.md)
 - R35: [Roadmap (H3, W15, the milestones above)](roadmap.md)
+- R36: [Manual: Searching a database's data](../book/src/data-search.md)
 
 **DBeaver**
 
@@ -566,6 +566,7 @@ D24 (DBeaver Lite 26.2's page, seen only in a search listing) is no longer cited
 [R33]: ../book/src/files.md
 [R34]: ../book/src/explorer.md
 [R35]: roadmap.md
+[R36]: ../book/src/data-search.md
 [D1]: https://dbeaver.com/edition/
 [D2]: https://github.com/dbeaver/dbeaver
 [D3]: https://dbeaver.io/
