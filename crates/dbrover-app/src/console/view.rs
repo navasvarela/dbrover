@@ -264,7 +264,7 @@ fn snippet_keys(ui: &mut Ui, console: &mut QueryConsole) {
         console.next_snippet_field(false);
     } else if pressed(egui::Modifiers::NONE, egui::Key::Tab) {
         console.next_snippet_field(true);
-    } else if completion_popup::escape_pressed(ui, console) {
+    } else if pressed(egui::Modifiers::NONE, egui::Key::Escape) {
         console.leave_snippet();
     }
 }
@@ -510,7 +510,6 @@ fn toolbar(
         ui.add_space(6.0);
         ui.separator();
         ui.add_space(6.0);
-        code_editor::mode_line(ui, &console.editor);
         safety_badge(ui, console, palette);
         lost_connection(ui, console, palette, actions);
         run_status(ui, console, palette);
@@ -524,6 +523,8 @@ fn toolbar(
             ui.colored_label(palette.error, "Not formatted")
                 .on_hover_text(error);
         }
+        ui.add_space(6.0);
+        code_editor::mode_line(ui, &console.editor);
     });
 }
 

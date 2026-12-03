@@ -24,7 +24,7 @@ pub fn handle_keys(ui: &mut Ui, console: &mut QueryConsole) {
     };
     let has_candidates = !open.candidates.is_empty();
     let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-    if escape_pressed(ui, console) {
+    if pressed(Key::Escape) {
         console.close_completion();
     } else if !has_candidates {
         // Nothing to pick: the keys belong to the editor.
@@ -34,16 +34,6 @@ pub fn handle_keys(ui: &mut Ui, console: &mut QueryConsole) {
         console.move_completion(false);
     } else if pressed(Key::Enter) || pressed(Key::Tab) {
         console.accept_completion(Instant::now());
-    }
-}
-
-/// Whether Esc was pressed, taking it from the editor unless Vim mode is on: then it also
-/// leaves insert mode, as in Vim with a completion menu open.
-pub fn escape_pressed(ui: &Ui, console: &QueryConsole) -> bool {
-    if console.editor.vim_mode().is_some() {
-        ui.input(|input| input.key_pressed(Key::Escape))
-    } else {
-        ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
     }
 }
 
