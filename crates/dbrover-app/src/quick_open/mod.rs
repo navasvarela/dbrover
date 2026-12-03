@@ -5,6 +5,11 @@
 
 mod index;
 mod rank;
+mod server_search;
+
+use std::time::{Duration, Instant};
+
+use dbrover_core::{CatalogMatches, CatalogNode, CatalogSearch, DataSourceId};
 
 use egui::{
     Align, Align2, Area, Frame, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Order,
@@ -13,6 +18,8 @@ use egui::{
 
 pub use index::{Entry, Hint, Sources, Target, commands, index};
 pub use rank::PickedLately;
+pub use server_search::Next;
+use server_search::ServerSearch;
 
 /// Where eframe keeps what was picked lately, beside the window's layout.
 pub const STORAGE_KEY: &str = "quick_open_picked";
@@ -33,11 +40,13 @@ pub enum Search {
     Commands,
 }
 
-/// Which key opened a row: ↵, or ⌥↵ for the row's other way (beside, a new console).
+/// Which key opened a row: ↵; ⌥↵ for the row's other way (beside, its data, a new console);
+/// or ⇧↵ for an object's definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
     Primary,
     Alternate,
+    Shifted,
 }
 
 /// A row the box was asked to open.
@@ -51,6 +60,7 @@ pub struct Picked {
 pub struct QuickOpen {
     open: Option<OpenBox>,
     picked: PickedLately,
+    servers: ServerSearch,
 }
 
 #[derive(Debug, Default)]
@@ -104,7 +114,10 @@ enum BoxKey {
 
 impl QuickOpen {
     pub fn new(picked: PickedLately) -> Self {
-        Self { open: None, picked }
+        Self {
+            picked,
+            ..Self::default()
+        }
     }
 
     pub fn picked_lately(&self) -> &PickedLately {
@@ -128,6 +141,51 @@ impl QuickOpen {
         self.open.is_some()
     }
 
+    /// Follows what is typed for the servers' catalogs: once typing pauses, the searches to
+    /// send to the `connected` data sources. Nothing is searched while the box is closed or
+    /// lists commands.
+    pub fn follow_servers(
+        &mut self,
+        connected: &[DataSourceId],
+        now: Instant,
+        pause: Duration,
+    ) -> Next {
+        let typed = match &self.open {
+            Some(open) => match split_text(&open.text) {
+                (Search::Everything, text) => text,
+                (Search::Commands, _) => "",
+            },
+            None => "",
+        };
+        self.servers.follow(typed, connected, now, pause)
+    }
+
+    /// Records the answer to a search of a server's catalog, if it was Quick open's.
+    pub fn searched(
+        &mut self,
+        id: DataSourceId,
+        search: &CatalogSearch,
+        result: &Result<Option<CatalogMatches>, String>,
+    ) {
+        self.servers.searched(id, search, result);
+    }
+
+    /// What the servers found for the text typed.
+    pub fn found_on_server(&self) -> Vec<(DataSourceId, &CatalogNode)> {
+        self.servers.found()
+    }
+
+    pub fn searched_on_server(&self, id: DataSourceId) -> bool {
+        self.servers.searched_on_server(id)
+    }
+
+    /// Whether the open box has something typed to match, besides a `>`.
+    pub fn has_text(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| !split_text(&open.text).1.trim().is_empty())
+    }
+
     /// What the open box is searching, so the caller gathers only those rows; `None` while it
     /// is closed.
     pub fn search(&self) -> Option<Search> {
@@ -136,9 +194,9 @@ impl QuickOpen {
     }
 
     /// Draws the box over everything, if it is open, listing `entries` as ranked for what is
-    /// typed, and returns the row ↵, ⌥↵ or a click opened. The box closes on opening a row,
-    /// on Esc, and on a click outside it.
-    pub fn show(&mut self, ctx: &egui::Context, entries: Vec<Entry>) -> Option<Picked> {
+    /// typed, with `note` under them, and returns the row ↵, ⌥↵, ⇧↵ or a click opened. The box
+    /// closes on opening a row, on Esc, and on a click outside it.
+    pub fn show(&mut self, ctx: &egui::Context, entries: Vec<Entry>, note: &str) -> Option<Picked> {
         let open = self.open.as_mut()?;
         let (_, query) = split_text(&open.text);
         let rows = rank::rank(entries, query, &self.picked);
@@ -156,7 +214,7 @@ impl QuickOpen {
             .anchor(Align2::CENTER_TOP, vec2(0.0, OFFSET_FROM_TOP))
             .show(ctx, |ui| {
                 Frame::popup(ui.style())
-                    .show(ui, |ui| draw(ui, open, &rows))
+                    .show(ui, |ui| draw(ui, open, &rows, note))
                     .inner
             });
         if area.response.clicked_elsewhere() {
@@ -167,9 +225,7 @@ impl QuickOpen {
         let clicked = area.inner.map(|index| (index, Opening::Primary));
         let (index, opening) = clicked.or(keyed)?;
         let entry = rows.get(index)?;
-        if opening == Opening::Alternate && entry.target.keys().1.is_none() {
-            return None;
-        }
+        entry.target.keys().of(opening)?;
         self.picked.record(entry);
         self.open = None;
         Some(Picked {
@@ -189,13 +245,14 @@ fn split_text(text: &str) -> (Search, &str) {
 }
 
 /// Takes the keys the box answers out of this frame's input, so the text field doesn't move
-/// its cursor with the arrows and ↵ doesn't reach anything behind the box. ⌥↵ is taken before
-/// ↵, which would otherwise match it too.
+/// its cursor with the arrows and ↵ doesn't reach anything behind the box. ⌥↵ and ⇧↵ are taken
+/// before ↵, which would otherwise match them too.
 fn take_keys(ctx: &egui::Context) -> Vec<BoxKey> {
     let answered = [
         (Modifiers::NONE, Key::ArrowUp, BoxKey::Up),
         (Modifiers::NONE, Key::ArrowDown, BoxKey::Down),
         (Modifiers::ALT, Key::Enter, BoxKey::Open(Opening::Alternate)),
+        (Modifiers::SHIFT, Key::Enter, BoxKey::Open(Opening::Shifted)),
         (Modifiers::NONE, Key::Enter, BoxKey::Open(Opening::Primary)),
         (Modifiers::NONE, Key::Escape, BoxKey::Close),
     ];
@@ -209,7 +266,7 @@ fn take_keys(ctx: &egui::Context) -> Vec<BoxKey> {
 }
 
 /// Draws the text field, the rows and the footer. Returns the row clicked.
-fn draw(ui: &mut Ui, open: &mut OpenBox, rows: &[Entry]) -> Option<usize> {
+fn draw(ui: &mut Ui, open: &mut OpenBox, rows: &[Entry], note: &str) -> Option<usize> {
     ui.set_width(WIDTH);
     let field = ui.add(
         TextEdit::singleline(&mut open.text)
@@ -242,6 +299,9 @@ fn draw(ui: &mut Ui, open: &mut OpenBox, rows: &[Entry]) -> Option<usize> {
     open.scroll_to_highlighted = false;
     ui.separator();
     footer(ui, rows.get(open.highlighted));
+    if !note.is_empty() {
+        ui.weak(note);
+    }
     clicked
 }
 
@@ -251,7 +311,7 @@ fn row(ui: &mut Ui, index: usize, entry: &Entry, highlighted: bool) -> egui::Res
         ui.set_min_width(ui.available_width());
         ui.add_sized(
             vec2(80.0, ui.spacing().interact_size.y),
-            Label::new(RichText::new(entry.kind().label()).weak()).selectable(false),
+            Label::new(RichText::new(entry.target.kind_label()).weak()).selectable(false),
         );
         ui.add(Label::new(&entry.label).selectable(false).truncate());
         ui.add(
@@ -292,23 +352,26 @@ fn hint_text(ui: &Ui, hint: Hint) -> String {
     }
 }
 
-/// What ↵ and ⌥↵ do on the highlighted row.
+/// What ↵, ⌥↵ and ⇧↵ do on the highlighted row.
 fn footer(ui: &mut Ui, highlighted: Option<&Entry>) {
-    let Some(entry) = highlighted else {
-        ui.weak("Esc closes");
-        return;
-    };
-    let (primary, alternate) = entry.target.keys();
-    let format = |modifiers| {
-        ui.ctx()
-            .format_shortcut(&KeyboardShortcut::new(modifiers, Key::Enter))
-    };
-    let mut text = format!("{} {primary}", format(Modifiers::NONE));
-    if let Some(alternate) = alternate {
-        text.push_str(&format!("    {} {alternate}", format(Modifiers::ALT)));
-    }
-    text.push_str("    Esc closes");
-    ui.weak(text);
+    let keys = highlighted.map(|entry| entry.target.keys());
+    let openings = [
+        (Opening::Primary, Modifiers::NONE),
+        (Opening::Alternate, Modifiers::ALT),
+        (Opening::Shifted, Modifiers::SHIFT),
+    ];
+    let mut parts: Vec<String> = openings
+        .into_iter()
+        .filter_map(|(opening, modifiers)| {
+            let what = keys?.of(opening)?;
+            let key = ui
+                .ctx()
+                .format_shortcut(&KeyboardShortcut::new(modifiers, Key::Enter));
+            Some(format!("{key} {what}"))
+        })
+        .collect();
+    parts.push("Esc closes".to_owned());
+    ui.weak(parts.join("    "));
 }
 
 #[cfg(test)]

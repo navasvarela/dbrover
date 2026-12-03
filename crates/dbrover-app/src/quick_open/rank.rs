@@ -48,7 +48,7 @@ pub fn rank(entries: Vec<Entry>, text: &str, picked: &PickedLately) -> Vec<Entry
         .into_iter()
         .enumerate()
         .filter_map(|(order, entry)| {
-            let quality = match_quality(&entry.label, text)?;
+            let quality = quality(&entry, text)?;
             let recency = picked.rank(&entry).unwrap_or(usize::MAX);
             Some((quality, recency, entry.kind(), order, entry))
         })
@@ -59,6 +59,20 @@ pub fn rank(entries: Vec<Entry>, text: &str, picked: &PickedLately) -> Vec<Entry
         .map(|(.., entry)| entry)
         .take(MAX_ROWS)
         .collect()
+}
+
+/// How well the row matches `text`, as [`match_quality`] says. A text with a dot matches a
+/// catalog object's schema (or database) before the dot and its name after it: `pub.ord` for
+/// `public.orders`.
+fn quality(entry: &Entry, text: &str) -> Option<usize> {
+    if let (Some((container_text, name_text)), Some(container)) =
+        (text.rsplit_once('.'), entry.container.as_deref())
+    {
+        return Some(
+            match_quality(container, container_text)? + match_quality(&entry.label, name_text)?,
+        );
+    }
+    match_quality(&entry.label, text)
 }
 
 fn unfiltered(entries: Vec<Entry>, picked: &PickedLately) -> Vec<Entry> {
@@ -80,17 +94,18 @@ fn unfiltered(entries: Vec<Entry>, picked: &PickedLately) -> Vec<Entry> {
 mod tests {
     use std::path::PathBuf;
 
-    use dbrover_core::DataSourceId;
+    use dbrover_core::{CatalogPath, DataSourceId};
 
     use super::*;
     use crate::commands::AppCommand;
-    use crate::quick_open::index::Target;
+    use crate::quick_open::index::{CatalogObject, Target};
     use crate::workspace::Tab;
 
     fn entry(target: Target, label: &str) -> Entry {
         Entry {
             label: label.to_owned(),
             detail: String::new(),
+            container: None,
             hint: None,
             target,
         }
@@ -151,6 +166,44 @@ mod tests {
             labels(&rank(entries(), "ord", &picked)),
             ["orders", "Orders console", "order_items.sql"],
             "a recent pick wins among equal matches",
+        );
+    }
+
+    #[test]
+    fn a_dot_matches_an_objects_schema_and_its_name() {
+        let object = |schema: &str, name: &str| Entry {
+            container: Some(schema.to_owned()),
+            ..entry(
+                Target::Object(CatalogObject {
+                    data_source: DataSourceId::generate(),
+                    path: CatalogPath::root(),
+                    label: "table",
+                    opens_data: true,
+                    has_definition: true,
+                }),
+                name,
+            )
+        };
+        let entries = || {
+            vec![
+                object("public", "orders"),
+                object("audit", "orders"),
+                object("public", "customers"),
+                file("orders.sql"),
+            ]
+        };
+        let none = PickedLately::default();
+        let ranked = rank(entries(), "pub.ord", &none);
+        assert_eq!(labels(&ranked), ["orders"]);
+        assert_eq!(ranked[0].container.as_deref(), Some("public"));
+        assert_eq!(
+            labels(&rank(entries(), "ord", &none)),
+            ["orders.sql", "orders", "orders"]
+        );
+        assert_eq!(
+            labels(&rank(entries(), "orders.sql", &none)),
+            ["orders.sql"],
+            "a file's dot is part of its name"
         );
     }
 

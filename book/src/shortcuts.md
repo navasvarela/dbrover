@@ -23,7 +23,7 @@ On Linux and Windows, read Ctrl wherever this page says ⌘.
 | ⌘G, F3 | Go to the next match | the editor or the find bar has focus |
 | ⇧⌘G, ⇧F3 | Go to the previous match | the editor or the find bar has focus |
 | ⌘, | Open the settings | always |
-| ⌘P | [Quick open](explorer.md#quick-open): go to a tab, file, report or data source by its name | always |
+| ⌘P | [Quick open](explorer.md#quick-open): go to a tab, file, report, table or data source by its name | always |
 | ⇧⌘P | Quick open on the menus' commands, to run one by its name | always |
 | ⌘O | Open a `.sql` file in a new console | always |
 | ⌘\\ | Open a new console on the same data source in a pane to the right | a console's tab is selected |
@@ -146,5 +146,6 @@ These keys can't be changed in `keymap.toml`:
 | Space, ↵ | A button that has focus | Presses it |
 | ↑, ↓ | [Quick open](explorer.md#quick-open) | Moves through the list |
 | ↵ | Quick open | Opens the row, as its footer says |
-| ⌥↵ | Quick open | Opens a file in the pane beside, or a new console on a data source |
+| ⌥↵ | Quick open | Opens a file in the pane beside, a table's data, or a new console on a data source |
+| ⇧↵ | Quick open | Shows a table's, view's or function's definition |
 | Esc | Quick open | Closes it |

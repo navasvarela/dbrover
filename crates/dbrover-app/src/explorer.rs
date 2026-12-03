@@ -1,6 +1,7 @@
 //! The connection explorer panel: data sources and their catalogs as a lazily loaded tree.
 //! It only reports what the user asked for; the app turns that into engine commands.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use dbrover_core::{
@@ -231,8 +232,8 @@ pub struct ExplorerOptions {
     pub selected: Option<(DataSourceId, CatalogPath)>,
     /// What is folded and opened in **Query folders**.
     pub query_folders: SectionState,
-    /// A row to scroll into view the next time the explorer is drawn, once: what Quick open
-    /// showed in the explorer.
+    /// A row to scroll into view, once, when it is next drawn: what Quick open showed in the
+    /// explorer. It stays until then, while the levels above an object load.
     pub reveal: Option<Reveal>,
 }
 
@@ -306,13 +307,15 @@ pub fn show(
                 needle: (!needle.is_empty()).then_some(needle.as_str()),
                 show_system: options.show_system,
             };
+            let revealed = Cell::new(false);
             let tree = SourcesView {
                 projects: view.projects,
                 saved_consoles: view.saved_consoles,
                 saved_diagrams: view.saved_diagrams,
                 actions: view.actions,
                 selected: options.selected.as_ref(),
-                reveal: options.reveal.take(),
+                reveal: options.reveal,
+                revealed: &revealed,
             };
             let collapsed = &mut options.collapsed_groups;
             let query_folders = &mut options.query_folders;
@@ -336,6 +339,9 @@ pub fn show(
                 );
                 auto_scroll_while_dragging(ui);
             });
+            if revealed.get() {
+                options.reveal = None;
+            }
         }
     }
 }
@@ -360,6 +366,18 @@ struct SourcesView<'a> {
     actions: &'a [CustomAction],
     selected: Option<&'a (DataSourceId, CatalogPath)>,
     reveal: Option<Reveal>,
+    /// Set once the row `reveal` names has been scrolled to.
+    revealed: &'a Cell<bool>,
+}
+
+impl SourcesView<'_> {
+    /// Scrolls `row` into view if it is the row to reveal.
+    fn reveal_if(&self, wanted: Reveal, row: &Response) {
+        if self.reveal == Some(wanted) {
+            row.scroll_to_me(Some(Align::Center));
+            self.revealed.set(true);
+        }
+    }
 }
 
 /// Each project with its data sources, in the projects' order, then No project. Entries keep
@@ -460,9 +478,7 @@ fn group_tree(
     let forced_open = filtering && !shows_every_member;
     let expanded = forced_open || !collapsed.contains(&group);
     let response = group_header_row(ui, header, members.len(), expanded);
-    if tree.reveal == Some(Reveal::Group(group)) {
-        response.name.scroll_to_me(Some(Align::Center));
-    }
+    tree.reveal_if(Reveal::Group(group), &response.name);
     if response.toggled {
         if expanded {
             collapsed.insert(group);
@@ -836,8 +852,8 @@ fn data_source_tree(
     if let Some(fill) = fill {
         paint_row(ui, row_background, row.response.rect, fill);
     }
-    if selected && tree.reveal == Some(Reveal::Selected) {
-        row.response.scroll_to_me(Some(Align::Center));
+    if selected {
+        tree.reveal_if(Reveal::Selected, &row.response);
     }
     let response = row.inner.on_hover_text(tooltip(entry));
 
@@ -867,6 +883,7 @@ fn data_source_tree(
                 .selected
                 .filter(|(selected, _)| *selected == id)
                 .map(|(_, path)| path),
+            sources: tree,
         };
         ui.indent(Id::new(id), |ui| {
             children(ui, &tree, &root, filter, actions);
@@ -1158,6 +1175,8 @@ struct TreeView<'a> {
     actions: &'a [CustomAction],
     /// The selected node, if it is in this data source.
     selected: Option<&'a CatalogPath>,
+    /// What Quick open asked to reveal, and where to say it was, as [`SourcesView`]'s.
+    sources: &'a SourcesView<'a>,
 }
 
 impl TreeView<'_> {
@@ -1394,6 +1413,7 @@ fn node_row(
     if tree.selected == Some(&node.path) {
         let fill = ui.visuals().selection.bg_fill;
         paint_row(ui, row_background, row.response.rect, fill);
+        tree.sources.reveal_if(Reveal::Selected, &row.response);
     }
     let response = row.inner;
 

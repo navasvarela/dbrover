@@ -82,7 +82,7 @@ use crate::search_tab::{SearchAction, SearchDefaults, SearchTabs};
 use crate::settings::AppSettings;
 use crate::settings_tab::{Page, SettingsAction, SettingsTab};
 use crate::sql_files::{self, Destination, OpenFileAction, OpenFileDialog, Placement, SqlFiles};
-use crate::state::{AppState, DataSources, EngineStatus};
+use crate::state::{AppState, DataSourceEntry, DataSources, EngineStatus};
 use crate::system_look::SystemLook;
 use crate::theme::{self, Palette};
 use crate::title_bar;
@@ -109,6 +109,10 @@ type PickFolder = dyn Fn(&Path) -> Option<PathBuf>;
 /// for again with it. Chosen to sit between keystrokes of steady typing, and short enough that
 /// the tree follows without seeming to wait.
 const SERVER_FILTER_PAUSE: Duration = Duration::from_millis(300);
+
+fn is_connected(entry: &DataSourceEntry) -> bool {
+    matches!(entry.session, SessionState::Connected(_))
+}
 
 /// The explorer's filter text, and when it last changed, until the pause after that passes.
 #[derive(Default)]
@@ -603,6 +607,9 @@ impl DbRoverApp {
             Event::ProjectsLoaded(projects) => self.mcp_defaults.follow(&projects.mcp_defaults),
             Event::McpDefaultsSaved(defaults) => self.mcp_defaults.follow(defaults),
             Event::McpDefaultsSaveFailed { error } => self.mcp_defaults.failed(error),
+            Event::CatalogSearched { id, search, result } => {
+                self.quick_open.searched(*id, search, result);
+            }
             Event::TileFetched { url, result } => {
                 self.fetched_tiles.push((url.clone(), result.clone()));
             }
@@ -1996,7 +2003,7 @@ impl DbRoverApp {
                     .map(|(path, query)| Command::LoadChildren { id, path, query }),
             );
             // Only on an open connection: typing in the filter never connects anything.
-            let connected = matches!(entry.session, dbrover_engine::SessionState::Connected(_));
+            let connected = is_connected(entry);
             let search = entry.catalog.search_for(filter.filter(|_| connected));
             requests.extend(search.map(|search| Command::SearchCatalog { id, search }));
         }
@@ -2746,20 +2753,71 @@ impl DbRoverApp {
 
     /// Draws Quick open, if it is open, and opens what was picked in it.
     fn show_quick_open(&mut self, ctx: &egui::Context) {
+        self.search_servers_for_quick_open(ctx);
         let Some(search) = self.quick_open.search() else {
             return;
         };
-        let entries = match search {
-            quick_open::Search::Everything => self.quick_open_entries(),
+        let (entries, note) = match search {
+            quick_open::Search::Everything => (self.quick_open_entries(), self.quick_open_note()),
             quick_open::Search::Commands => {
                 let state = self.command_state(ctx);
                 let menus = commands::egui_menu_bar([], self.custom_files.actions());
-                quick_open::commands(&menus, &state, &self.keymap)
+                let entries = quick_open::commands(&menus, &state, &self.keymap);
+                (entries, String::new())
             }
         };
-        if let Some(picked) = self.quick_open.show(ctx, entries) {
+        if let Some(picked) = self.quick_open.show(ctx, entries, &note) {
             self.open_picked(picked, ctx);
         }
+    }
+
+    /// Asks the connected servers for the objects named as typed in Quick open, once typing
+    /// pauses, as the explorer's filter does. Typing never connects anything.
+    fn search_servers_for_quick_open(&mut self, ctx: &egui::Context) {
+        let connected: Vec<DataSourceId> = self
+            .state
+            .data_sources
+            .entries()
+            .iter()
+            .filter(|entry| is_connected(entry))
+            .map(|entry| entry.data_source.id)
+            .collect();
+        let next = self
+            .quick_open
+            .follow_servers(&connected, Instant::now(), SERVER_FILTER_PAUSE);
+        match next {
+            quick_open::Next::Wait(left) => repaint::request_repaint_after_pause(ctx, left),
+            quick_open::Next::Send(searches) => {
+                for (id, search) in searches {
+                    self.send(Command::SearchCatalog { id, search });
+                }
+            }
+        }
+    }
+
+    /// Under Quick open's list while something is typed: which data sources' servers were
+    /// searched, and which aren't connected, so their unloaded objects can't be found.
+    fn quick_open_note(&self) -> String {
+        if !self.quick_open.has_text() {
+            return String::new();
+        }
+        let notes: Vec<String> = self
+            .state
+            .data_sources
+            .entries()
+            .iter()
+            .filter_map(|entry| {
+                let name = &entry.data_source.name;
+                if self.quick_open.searched_on_server(entry.data_source.id) {
+                    Some(format!("{name}: searched on the server"))
+                } else if is_connected(entry) {
+                    None
+                } else {
+                    Some(format!("{name}: not connected"))
+                }
+            })
+            .collect();
+        notes.join("  \u{b7}  ")
     }
 
     /// Quick open's rows besides commands. The explorer isn't one: Quick open is a way into it.
@@ -2785,6 +2843,7 @@ impl DbRoverApp {
             reports: self.reports.listed(),
             data_sources: self.state.data_sources.entries(),
             projects: self.state.projects.projects(),
+            found_on_server: self.quick_open.found_on_server(),
             home: self.query_folders.home(),
         })
     }
@@ -2798,13 +2857,28 @@ impl DbRoverApp {
             (Target::File(path), Opening::Primary) => self.open_sql_file(path, Placement::Focused),
             (Target::File(path), Opening::Alternate) => self.open_sql_file(path, Placement::Beside),
             (Target::Report(name), _) => self.open_report_tab(name),
+            (Target::Object(object), Opening::Primary) => {
+                self.select_in_explorer(object.data_source, object.path, ctx);
+            }
+            (Target::Object(object), Opening::Alternate) => self.handle_explorer_action(
+                ExplorerAction::OpenData(object.data_source, object.path),
+                ctx,
+            ),
+            (Target::Object(object), Opening::Shifted) => {
+                let title = object
+                    .path
+                    .last()
+                    .map(|segment| segment.name.clone())
+                    .unwrap_or_default();
+                let action = ExplorerAction::ShowDefinition {
+                    id: object.data_source,
+                    path: object.path,
+                    title,
+                };
+                self.handle_explorer_action(action, ctx);
+            }
             (Target::DataSource(id), Opening::Primary) => {
-                let project = self
-                    .state
-                    .data_source(id)
-                    .and_then(|entry| entry.data_source.project);
-                self.explorer_options.selected = Some((id, CatalogPath::root()));
-                self.show_in_explorer(Reveal::Selected, project);
+                self.select_in_explorer(id, CatalogPath::root(), ctx);
             }
             (Target::DataSource(id), Opening::Alternate) => {
                 if let Some(entry) = self.state.data_source(id) {
@@ -2812,11 +2886,33 @@ impl DbRoverApp {
                     workspace::open_console_tab(&mut self.dock, console);
                 }
             }
+            (Target::File(_) | Target::DataSource(_), Opening::Shifted) => {}
             (Target::Project(id), _) => {
                 self.show_in_explorer(Reveal::Group(explorer::Group::Project(id)), Some(id));
             }
             (Target::Command(command), _) => self.run_command(command, ctx),
         }
+    }
+
+    /// Selects the node at `path` in the explorer, expanding the nodes above it (which loads
+    /// those not loaded yet, on a data source Quick open found the node on, so connected), and
+    /// shows it.
+    fn select_in_explorer(&mut self, id: DataSourceId, path: CatalogPath, ctx: &egui::Context) {
+        let mut above = Vec::new();
+        let mut parent = path.parent();
+        while let Some(level) = parent {
+            parent = level.parent();
+            above.push(level);
+        }
+        for level in above.into_iter().rev() {
+            self.handle_explorer_action(ExplorerAction::Expand(id, level), ctx);
+        }
+        let project = self
+            .state
+            .data_source(id)
+            .and_then(|entry| entry.data_source.project);
+        self.explorer_options.selected = Some((id, path));
+        self.show_in_explorer(Reveal::Selected, project);
     }
 
     /// Brings the explorer to the front and scrolls `reveal` into view, unfolding the group it

@@ -116,6 +116,14 @@ impl CatalogTree {
         }
     }
 
+    /// Every node of every level loaded so far, in no particular order.
+    pub fn loaded_nodes(&self) -> impl Iterator<Item = &CatalogNode> {
+        self.children.values().flat_map(|children| match children {
+            Children::Loaded(nodes) => nodes.as_slice(),
+            Children::Loading | Children::Failed(_) => &[],
+        })
+    }
+
     pub fn collapse(&mut self, path: &CatalogPath) {
         self.expanded.remove(path);
     }

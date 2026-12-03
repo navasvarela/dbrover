@@ -73,3 +73,66 @@ fn quick_open_runs_commands_and_goes_to_data_sources_and_tabs() {
     harness.run_steps(2);
     assert!(!harness.state().quick_open.is_open());
 }
+
+#[test]
+fn quick_open_finds_tables_and_views_and_opens_them_three_ways() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE order_items (id INTEGER PRIMARY KEY);
+         CREATE TABLE orders (id INTEGER PRIMARY KEY);
+         CREATE VIEW orders_with_items AS SELECT o.id FROM orders o JOIN order_items i;",
+    );
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    for expand in ["Expand shop", "Expand main", "Expand tables"] {
+        step_until_visible(&mut harness, expand);
+        harness.get_by_label(expand).click();
+    }
+    step_until_visible(&mut harness, "order_items");
+    harness.get_by_label("Collapse tables").click();
+    harness.run_steps(2);
+
+    // ↵ selects the table in the explorer, opening the folder it is in.
+    quick_open(&mut harness, egui::Modifiers::COMMAND, "ordit");
+    pick(&mut harness);
+    let (_, selected) = harness
+        .state()
+        .explorer_options
+        .selected
+        .clone()
+        .expect("a node is selected");
+    assert_eq!(
+        selected.last().map(|segment| segment.name.as_str()),
+        Some("order_items")
+    );
+    step_until_visible(&mut harness, "order_items");
+
+    // ⌥↵ opens its data in a console.
+    quick_open(&mut harness, egui::Modifiers::COMMAND, "ordit");
+    harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::Enter);
+    step_until(&mut harness, "a console reading the table", |harness| {
+        harness
+            .state()
+            .consoles
+            .open_consoles()
+            .any(|console| console.text().contains("order_items"))
+    });
+
+    // The view's folder was never loaded: the server search finds it, and ⇧↵ shows its
+    // definition.
+    quick_open(&mut harness, egui::Modifiers::COMMAND, "orders_with");
+    step_until(
+        &mut harness,
+        "the server search finding the view",
+        |harness| !harness.state().quick_open.found_on_server().is_empty(),
+    );
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+    step_until(&mut harness, "the view's definition", |harness| {
+        harness
+            .state()
+            .dock
+            .iter_all_tabs()
+            .any(|(_, tab)| matches!(tab, Tab::Definition(_)))
+    });
+}
