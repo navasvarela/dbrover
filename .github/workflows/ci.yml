@@ -176,6 +176,9 @@ jobs:
       # nothing to install, and each program the version of its server.
       - if: env.CODE != 'false' && runner.os == 'Linux'
         run: echo "DBROVER_TEST_CLIENTS=$PWD/docker/clients" >> "$GITHUB_ENV"
+      # The Vim mode's cases also run through Vim itself (W21h), which the Linux image has.
+      - if: env.CODE != 'false' && runner.os == 'Linux'
+        run: echo "DBROVER_TEST_VIM=vim" >> "$GITHUB_ENV"
       # Clippy on macOS found nothing Linux didn't, so it's skipped there to save a build.
       # Windows keeps it: some lints depend on type sizes, and `result_large_err` once failed
       # only there.

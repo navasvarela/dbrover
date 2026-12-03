@@ -9,6 +9,14 @@ pub mod find_bar;
 pub mod fuzzy;
 pub mod highlight;
 mod view;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the editor hands its keys to the Vim mode from W21i on"
+    )
+)]
+pub mod vim;
 
 use std::ops::Range;
 
