@@ -179,6 +179,12 @@ pub fn show(
         run_panel(ui, reports, name, &seen, actions);
     });
     if let Some(file) = reports.state_mut(name).file.as_mut() {
+        actions.extend(
+            file.editor
+                .take_owner_requests()
+                .into_iter()
+                .map(|request| ReportAction::Editor(name.clone(), request)),
+        );
         if let Some(offset) = after.go_to {
             file.editor.put_cursor(offset);
         }
@@ -829,6 +835,7 @@ fn editor(
         return;
     };
     let find = find_bar::show(ui, &mut file.editor, view.keymap, editor_id);
+    code_editor::command_line(ui, &file.editor);
     let marks = Marks {
         code_blocks: embedded_code(&file.editor.text)
             .into_iter()

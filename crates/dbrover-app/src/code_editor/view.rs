@@ -2,6 +2,7 @@
 //! under each problem with its message on hover, and the cursor moves and undo points asked
 //! for from outside the editor.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use dbrover_store::EditorSettings;
@@ -72,7 +73,8 @@ pub fn edit<P: EditorProblem>(
         )
     });
     let vim_mode = editor.vim_mode();
-    let mut layouter = highlight::layouter(view.highlighter, view.marks);
+    let marks = with_search_matches(view.marks, editor);
+    let mut layouter = highlight::layouter(view.highlighter, &marks);
     let gutter_width = gutter_width(ui, &editor.text);
     let mut output = ui
         .scope(|ui| {
@@ -126,6 +128,21 @@ pub fn edit<P: EditorProblem>(
     };
     line_numbers(ui, &output, numbering);
     output
+}
+
+/// The owner's marks, and Vim's search matches among the find bar's.
+fn with_search_matches<'m>(marks: &'m Marks, editor: &CodeEditor) -> Cow<'m, Marks> {
+    let searched = editor
+        .vim
+        .as_ref()
+        .map(|vim| vim.search_matches(&editor.text))
+        .unwrap_or_default();
+    if searched.is_empty() {
+        return Cow::Borrowed(marks);
+    }
+    let mut marks = marks.clone();
+    marks.matches.extend(searched);
+    Cow::Owned(marks)
 }
 
 /// The keys a code editor keeps rather than moving the focus with: Tab indents, and the

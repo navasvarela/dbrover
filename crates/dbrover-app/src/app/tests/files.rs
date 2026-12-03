@@ -9,7 +9,7 @@ use super::*;
 const UNSAVED: &str = " \u{2022}";
 
 /// Starts the app with one `shop` data source, File › Open… answering `file`.
-fn start_with_file(dir: &Path, file: &Path) -> Harness<'static, DbRoverApp> {
+pub(super) fn start_with_file(dir: &Path, file: &Path) -> Harness<'static, DbRoverApp> {
     save_shop(dir, "CREATE TABLE orders (id INTEGER PRIMARY KEY)");
     let (_layer, feed) = log_console::pipeline();
     let mut harness = start_app(dir, feed);
@@ -19,7 +19,7 @@ fn start_with_file(dir: &Path, file: &Path) -> Harness<'static, DbRoverApp> {
     harness
 }
 
-fn open_from_the_menu(harness: &mut Harness<'_, DbRoverApp>) {
+pub(super) fn open_from_the_menu(harness: &mut Harness<'_, DbRoverApp>) {
     harness.get_by_label("File").click();
     harness.run();
     // A menu item's label ends with its shortcut.

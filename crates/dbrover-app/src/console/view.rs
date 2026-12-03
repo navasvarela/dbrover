@@ -11,7 +11,7 @@ use super::{
     cell_viewer, completion_popup, problems, results,
 };
 use crate::code_editor::highlight::Marks;
-use crate::code_editor::{self, EditorView, Found, VimLanguage, find_bar};
+use crate::code_editor::{self, EditorView, Found, OwnerRequest, VimLanguage, find_bar};
 use crate::icons::{self, Role};
 use crate::keymap::{Action, Keymap};
 use crate::picture::PictureFormat;
@@ -128,6 +128,8 @@ pub enum ConsoleAction {
     MapColumn(CellAt),
     /// Selects the cell at this place: its shape was clicked on the column's map.
     SelectCell(CellAt),
+    /// Vim's `:w`, `:q`, `:wq` or `Ctrl-W` in the editor (W21j).
+    Editor(OwnerRequest),
 }
 
 impl From<cell_viewer::PanelAction> for ConsoleAction {
@@ -182,6 +184,7 @@ pub fn show(
     if find.edited {
         console.edited(Instant::now());
     }
+    code_editor::command_line(ui, &console.editor);
     let found = find.found;
     ui.separator();
     let split = split(console);
@@ -844,6 +847,13 @@ fn editor(
             }
             completion_popup::show(ui, console, &output);
         });
+    actions.extend(
+        console
+            .editor
+            .take_owner_requests()
+            .into_iter()
+            .map(ConsoleAction::Editor),
+    );
 }
 
 #[cfg(test)]

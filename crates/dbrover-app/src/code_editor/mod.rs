@@ -17,7 +17,8 @@ use std::ops::Range;
 
 pub use find::{FindBar, Found};
 pub use view::{EditorProblem, EditorView, Severity, edit};
-pub use vim_view::{VimLanguage, mode_line};
+pub use vim::{OwnerRequest, PaneMove};
+pub use vim_view::{VimLanguage, command_line, mode_line};
 
 /// An editor's text, and what the editor needs between frames besides egui's own state.
 #[derive(Debug, Default)]
@@ -115,6 +116,14 @@ impl CodeEditor {
     /// Vim mode's mode line: the mode, and the keys of a command not finished yet.
     pub fn vim_status(&self) -> Option<(vim::Mode, String)> {
         self.vim.as_ref().map(|vim| (vim.mode(), vim.pending()))
+    }
+
+    /// What Vim's `:w`, `:q` and `Ctrl-W` asked of the editor's owner since it last took them.
+    pub fn take_owner_requests(&mut self) -> Vec<OwnerRequest> {
+        self.vim
+            .as_mut()
+            .map(vim_view::VimEditor::take_owner_requests)
+            .unwrap_or_default()
     }
 
     /// Whether keys typed go into the text: always, unless Vim mode is on and not in insert

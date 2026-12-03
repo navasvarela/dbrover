@@ -1,10 +1,12 @@
 //! The main area's panes (W21e, `docs/editor-ergonomics.md`): splitting the focused one, moving
-//! a tab to the next, and focusing one by its number. The explorer and the log console are not
+//! a tab to the next, and focusing one by its number or, for Vim's `Ctrl-W`, by its direction. The explorer and the log console are not
 //! panes of the main area, so none of this ever moves them or the focus to them.
 
+use egui::Rect;
 use egui_dock::{DockState, Node, NodeIndex, NodePath, Split, SurfaceIndex};
 
 use super::{Tab, focus_tab, is_main_area_tab};
+use crate::code_editor::PaneMove;
 
 /// Which side of the focused pane a split puts the new one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,11 +175,92 @@ pub fn focus_pane(layout: &mut DockState<Tab>, number: PaneNumber) -> bool {
     let Some(node) = panes(layout).get(number.index()).copied() else {
         return false;
     };
+    focus_node(layout, node);
+    true
+}
+
+fn focus_node(layout: &mut DockState<Tab>, node: NodeIndex) {
     layout.set_focused_node_and_surface(NodePath {
         surface: SurfaceIndex::main(),
         node,
     });
+}
+
+/// Vim's `Ctrl-W`: focuses the pane beside the focused one in `toward`'s direction, the
+/// nearest where several are, or the next or previous in reading order, round from the last to
+/// the first. Returns whether the focus moved.
+pub fn focus_pane_toward(layout: &mut DockState<Tab>, toward: PaneMove) -> bool {
+    let Some(focused) = focused_pane(layout) else {
+        return false;
+    };
+    let panes = panes(layout);
+    let Some(at) = panes.iter().position(|pane| *pane == focused) else {
+        return false;
+    };
+    let count = panes.len();
+    let target = match toward {
+        PaneMove::Next => panes.get((at + 1) % count).copied(),
+        PaneMove::Previous => panes.get((at + count - 1) % count).copied(),
+        _ => beside(layout, &panes, focused, toward),
+    };
+    let Some(target) = target.filter(|target| *target != focused) else {
+        return false;
+    };
+    focus_node(layout, target);
     true
+}
+
+/// The pane among `panes` nearest `from` in `toward`'s direction, among those it overlaps
+/// across that direction, as drawn last frame.
+fn beside(
+    layout: &DockState<Tab>,
+    panes: &[NodeIndex],
+    from: NodeIndex,
+    toward: PaneMove,
+) -> Option<NodeIndex> {
+    let tree = layout.main_surface();
+    let from_rect = tree[from].rect()?;
+    panes
+        .iter()
+        .filter_map(|pane| Some((*pane, tree[*pane].rect()?)))
+        .filter_map(|(pane, rect)| Some((pane, distance(from_rect, rect, toward)?)))
+        .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|(pane, _)| pane)
+}
+
+/// How far `to` is from `from` in `toward`'s direction, then how far off centre across it;
+/// `None` when it isn't that way, or doesn't overlap `from` across it.
+fn distance(from: Rect, to: Rect, toward: PaneMove) -> Option<(f32, f32)> {
+    let across_x = || to.min.x < from.max.x && to.max.x > from.min.x;
+    let across_y = || to.min.y < from.max.y && to.max.y > from.min.y;
+    let (ahead, gap, overlaps, off_centre) = match toward {
+        PaneMove::Left => (
+            to.center().x < from.min.x,
+            from.min.x - to.max.x,
+            across_y(),
+            to.center().y - from.center().y,
+        ),
+        PaneMove::Right => (
+            to.center().x > from.max.x,
+            to.min.x - from.max.x,
+            across_y(),
+            to.center().y - from.center().y,
+        ),
+        PaneMove::Up => (
+            to.center().y < from.min.y,
+            from.min.y - to.max.y,
+            across_x(),
+            to.center().x - from.center().x,
+        ),
+        PaneMove::Down => (
+            to.center().y > from.max.y,
+            to.min.y - from.max.y,
+            across_x(),
+            to.center().x - from.center().x,
+        ),
+        PaneMove::Next | PaneMove::Previous => return None,
+    };
+    (ahead && overlaps).then_some((gap, off_centre.abs()))
 }
 
 #[cfg(test)]
@@ -286,6 +369,59 @@ mod tests {
         // A split goes beside the first pane instead.
         assert!(split(&mut layout, SplitDirection::Right, one.clone()));
         assert_eq!(pane_tabs(&layout), [vec![Tab::Welcome], vec![one.clone()]]);
+    }
+
+    /// Lays the panes out as egui_dock would draw them: each split halves its rectangle.
+    fn lay_out(layout: &mut DockState<Tab>) {
+        let tree = layout.main_surface_mut();
+        let mut to_visit = vec![(
+            NodeIndex::root(),
+            Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0)),
+        )];
+        while let Some((index, rect)) = to_visit.pop() {
+            let Some(node) = tree.iter_mut().nth(index.0) else {
+                continue;
+            };
+            node.set_rect(rect);
+            let (first, second) = match node {
+                Node::Horizontal(_) => rect.split_left_right_at_fraction(0.5),
+                Node::Vertical(_) => rect.split_top_bottom_at_fraction(0.5),
+                Node::Leaf(_) | Node::Empty => continue,
+            };
+            to_visit.push((index.left(), first));
+            to_visit.push((index.right(), second));
+        }
+    }
+
+    #[test]
+    fn ctrl_w_focuses_the_pane_that_way_or_the_next_one() {
+        let [one, two] = tabs();
+        let mut layout = default_layout();
+        // Welcome on the left; `one` above `two` on the right.
+        assert!(split(&mut layout, SplitDirection::Right, one.clone()));
+        assert!(split(&mut layout, SplitDirection::Down, two.clone()));
+        lay_out(&mut layout);
+
+        let cases = [
+            (PaneMove::Up, Some(one.clone())),
+            (PaneMove::Up, None),
+            (PaneMove::Left, Some(Tab::Welcome)),
+            (PaneMove::Left, None),
+            (PaneMove::Right, Some(one.clone())),
+            (PaneMove::Down, Some(two.clone())),
+            (PaneMove::Next, Some(Tab::Welcome)),
+            (PaneMove::Previous, Some(two.clone())),
+            (PaneMove::Previous, Some(one.clone())),
+        ];
+        for (toward, expected) in cases {
+            let before = focused_tab(&mut layout);
+            assert_eq!(
+                focus_pane_toward(&mut layout, toward),
+                expected.is_some(),
+                "{toward:?}"
+            );
+            assert_eq!(focused_tab(&mut layout), expected.or(before), "{toward:?}");
+        }
     }
 
     fn workspace_open(layout: &mut DockState<Tab>, tab: Tab) {

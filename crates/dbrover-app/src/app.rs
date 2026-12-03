@@ -92,6 +92,8 @@ use crate::updates::Updates;
 use crate::workspace::{self, Panels, Tab};
 use crate::{feedback, fonts, relaunch, repaint, version, welcome, widgets};
 
+mod vim_requests;
+
 /// Where the dock layout is saved. Versioned so a change to the default layout reaches people
 /// who already have one saved: layouts under an older key are ignored once, and the default
 /// takes their place. Version 2: the explorer became a full-height column, and layouts saved
@@ -997,30 +999,37 @@ impl DbRoverApp {
         }
     }
 
-    /// Writes the console to its `.sql` file, or asks where if it has none.
-    fn save_console(&mut self, key: &ConsoleKey) {
+    /// Writes the console to its `.sql` file, or asks where if it has none. Returns whether
+    /// a write went out.
+    fn save_console(&mut self, key: &ConsoleKey) -> bool {
         match self.consoles.save_file(key) {
-            Some(save) => self.send(save),
+            Some(save) => {
+                self.send(save);
+                true
+            }
             None => self.save_console_as(key),
         }
     }
 
-    /// Asks where to write the console, which then shows that file.
-    fn save_console_as(&mut self, key: &ConsoleKey) {
+    /// Asks where to write the console, which then shows that file. Returns whether a write
+    /// went out: not when the question was cancelled.
+    fn save_console_as(&mut self, key: &ConsoleKey) -> bool {
         let Some(console) = self.consoles.get_mut(key) else {
-            return;
+            return false;
         };
         let suggested = match console.file_path() {
             Some(_) => console.title().to_owned(),
             None => format!("{}.sql", console.title()),
         };
         let Some(path) = (self.pick_sql_save_path)(&suggested) else {
-            return;
+            return false;
         };
-        if let Some(save) = self.consoles.save_file_as(key, path.clone()) {
-            self.send(save);
-            self.sql_files.remember(path, key.data_source);
-        }
+        let Some(save) = self.consoles.save_file_as(key, path.clone()) else {
+            return false;
+        };
+        self.send(save);
+        self.sql_files.remember(path, key.data_source);
+        true
     }
 
     /// Looks at the open files for changes other programs made, when it is time to.
@@ -1485,6 +1494,9 @@ impl DbRoverApp {
                 self.send_if(save);
             }
             ReportAction::Format(name) => self.format_report(&name),
+            ReportAction::Editor(name, request) => {
+                self.editor_request(UnsavedFile::Report(name), request, ctx);
+            }
             ReportAction::Cancel => self.reports.cancel(),
             ReportAction::Pause => self.reports.pause(),
             ReportAction::Resume(name) => self.resume_report(&name, ctx),
@@ -4080,6 +4092,9 @@ impl eframe::App for DbRoverApp {
                     self.save_value(&console, &file_name, bytes);
                 }
                 ConsoleAction::LoadValue(at) => self.load_value(&console, at),
+                ConsoleAction::Editor(request) => {
+                    self.editor_request(UnsavedFile::Console(console), request, &ctx);
+                }
                 ConsoleAction::RunAction(action, cells) => {
                     self.run_action(&action, console.data_source, &Subject::Cells(cells));
                 }

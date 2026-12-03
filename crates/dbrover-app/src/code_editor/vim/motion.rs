@@ -9,6 +9,7 @@
 
 use std::ops::Range;
 
+use super::search::Search;
 use super::text::{Class, Text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +56,21 @@ pub enum Motion {
     ScreenTop,
     ScreenMiddle,
     ScreenBottom,
+    /// `n`, or `N` with `reverse`: the last search's next match, the way it searched.
+    SearchNext {
+        reverse: bool,
+    },
+    /// `*`, `#`, `g*` and `g#`: a search for the word at the cursor, which the machine makes
+    /// the last search.
+    SearchWord(WordSearch),
+}
+
+/// `*` and `#`, or `g*` and `g#` without `whole`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WordSearch {
+    pub backward: bool,
+    /// Only the whole word, not inside longer ones.
+    pub whole: bool,
 }
 
 /// `f`, `F`, `t` or `T` and the character looked for.
@@ -98,6 +114,8 @@ pub struct Context<'a> {
     /// The first line shown, and how many are, for `H`, `M` and `L`.
     pub first_visible_line: usize,
     pub visible_lines: usize,
+    /// What `n` and `N` search for.
+    pub last_search: Option<&'a Search>,
 }
 
 /// Where `motion` moves from `from`, `count` times (or to line `count`, for `gg` and `G`);
@@ -245,6 +263,13 @@ pub fn apply(
             let line = last_shown.saturating_sub(n - 1);
             Some(linewise(to_line(text, line)))
         }
+        Motion::SearchNext { reverse } => {
+            let search = context.last_search?;
+            let forward = search.backward == reverse;
+            search.find(text, from, forward, n).map(exclusive)
+        }
+        // The machine runs it, since it changes the last search.
+        Motion::SearchWord(_) => None,
     }
 }
 

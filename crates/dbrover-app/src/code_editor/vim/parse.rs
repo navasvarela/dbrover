@@ -3,7 +3,7 @@
 //! The keys stay pending until they make a command, or can't.
 
 use super::keys::VimKey;
-use super::motion::{Find, Motion};
+use super::motion::{Find, Motion, WordSearch};
 use super::registers::is_register;
 use super::text_object::Object;
 
@@ -55,8 +55,47 @@ pub enum Command {
     Redo,
     Repeat,
     Scroll(Scroll),
+    /// `:`, `/` and `?`: the command line opens.
+    Line(LineKind),
+    /// `Ctrl-W` and a direction: another pane gets the focus.
+    Pane(PaneMove),
     /// Esc in normal or visual mode.
     Cancel,
+}
+
+/// What the command line is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    /// `:`, a command such as `:w` or `:s`.
+    Command,
+    /// `/`, a search forward.
+    SearchForward,
+    /// `?`, a search back.
+    SearchBackward,
+}
+
+impl LineKind {
+    /// The character the command line starts with.
+    pub fn prompt(self) -> char {
+        match self {
+            Self::Command => ':',
+            Self::SearchForward => '/',
+            Self::SearchBackward => '?',
+        }
+    }
+}
+
+/// `Ctrl-W` and the key after it: which pane of the main area gets the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneMove {
+    Left,
+    Down,
+    Up,
+    Right,
+    /// `Ctrl-W w`: the next pane, the first after the last.
+    Next,
+    /// `Ctrl-W W`: the one before.
+    Previous,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,6 +287,9 @@ impl Reader<'_> {
         if let Some(motion) = self.motion(key)? {
             return Ok((Command::Move(motion), None));
         }
+        if key == VimKey::Ctrl('w') {
+            return self.pane().map(|command| (command, None));
+        }
         let key = if key == VimKey::Delete {
             VimKey::Char('x')
         } else {
@@ -429,6 +471,12 @@ impl Reader<'_> {
                 '{' => Motion::ParagraphBackward,
                 ')' => Motion::StatementForward,
                 '(' => Motion::StatementBackward,
+                'n' => Motion::SearchNext { reverse: false },
+                'N' => Motion::SearchNext { reverse: true },
+                '*' | '#' => Motion::SearchWord(WordSearch {
+                    backward: c == '#',
+                    whole: true,
+                }),
                 'H' => Motion::ScreenTop,
                 'M' => Motion::ScreenMiddle,
                 'L' => Motion::ScreenBottom,
@@ -448,6 +496,10 @@ impl Reader<'_> {
             Some(VimKey::Char('e')) => Motion::WordEndBackward { big: false },
             Some(VimKey::Char('E')) => Motion::WordEndBackward { big: true },
             Some(VimKey::Char('_')) => Motion::LastNonBlank,
+            Some(VimKey::Char(c @ ('*' | '#'))) => Motion::SearchWord(WordSearch {
+                backward: c == '#',
+                whole: false,
+            }),
             Some(_) => return Ok(None),
         };
         self.at += 1;
@@ -455,10 +507,29 @@ impl Reader<'_> {
     }
 }
 
+impl Reader<'_> {
+    /// The key after `Ctrl-W`.
+    fn pane(&mut self) -> Read<Command> {
+        let pane = match self.next()? {
+            VimKey::Char('h') | VimKey::Left | VimKey::Ctrl('h') => PaneMove::Left,
+            VimKey::Char('j') | VimKey::Down | VimKey::Ctrl('j') => PaneMove::Down,
+            VimKey::Char('k') | VimKey::Up | VimKey::Ctrl('k') => PaneMove::Up,
+            VimKey::Char('l') | VimKey::Right | VimKey::Ctrl('l') => PaneMove::Right,
+            VimKey::Char('w') | VimKey::Ctrl('w') => PaneMove::Next,
+            VimKey::Char('W') => PaneMove::Previous,
+            _ => return Err(Parse::Invalid),
+        };
+        Ok(Command::Pane(pane))
+    }
+}
+
 /// Commands of one key that need nothing after them.
 fn simple(key: VimKey, visual: bool) -> Option<Command> {
     let command = match key {
         VimKey::Esc => Command::Cancel,
+        VimKey::Char(':') => Command::Line(LineKind::Command),
+        VimKey::Char('/') => Command::Line(LineKind::SearchForward),
+        VimKey::Char('?') => Command::Line(LineKind::SearchBackward),
         VimKey::Ctrl('r') => Command::Redo,
         VimKey::Ctrl('a') if !visual => Command::Edit(Edit::Add { subtract: false }),
         VimKey::Ctrl('x') if !visual => Command::Edit(Edit::Add { subtract: true }),

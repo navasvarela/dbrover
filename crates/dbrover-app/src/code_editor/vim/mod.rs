@@ -1,19 +1,23 @@
 //! An optional Vim mode for the code editor (W21h, `docs/editor-ergonomics.md`): the keys of
-//! normal, insert, replace and visual mode turned into edits of the text and moves of the
-//! cursor. Pure: the editor hands each key over with its text and cursor, and gets back the
-//! text, the cursor, and what only it can do (scroll, set the system clipboard).
+//! normal, insert, replace and visual mode, and of the command line (W21j), turned into edits
+//! of the text and moves of the cursor. Pure: the editor hands each key over with its text and
+//! cursor, and gets back the text, the cursor, and what only it or its owner can do (scroll,
+//! set the system clipboard, save, close, go to another pane).
 //!
 //! What each key does follows Vim, checked against Vim itself by the tests when
 //! `DBROVER_TEST_VIM` names a Vim to run. `is`, `as`, `(` and `)` work on statements as
 //! DbRover splits them, rather than Vim's sentences.
 
+mod command_line;
 mod edit;
 mod history;
 mod keys;
+mod line_mode;
 mod motion;
 mod parse;
 mod range;
 mod registers;
+mod search;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -23,14 +27,17 @@ mod typing;
 use std::ops::Range;
 
 pub use keys::VimKey;
+pub use parse::PaneMove;
 pub use registers::Registers;
 
+use self::command_line::CommandLine;
 use self::edit::Case;
 use self::history::{History, Snapshot};
 use self::motion::{Context, Find, Motion, Moved, Reach};
 use self::parse::{Command, Edit, Entry, Operator, Parse, Parsed, Scroll, Side, Target, parse};
 use self::range::{delete_size, lines_from, lines_of, operator_range, yanked};
 use self::registers::{DeleteSize, Yanked};
+use self::search::Search;
 use self::text::Text;
 use self::text_object::Selected;
 use self::typing::{Typing, type_key};
@@ -46,6 +53,8 @@ pub enum Mode {
     VisualLine,
     /// After `Ctrl-O` in insert mode: one normal mode command, then insert mode again.
     InsertCommand,
+    /// The command line `:`, `/` and `?` open is taking the keys.
+    CommandLine,
 }
 
 impl Mode {
@@ -58,6 +67,7 @@ impl Mode {
             Self::Visual => "VISUAL",
             Self::VisualLine => "VISUAL LINE",
             Self::InsertCommand => "(insert)",
+            Self::CommandLine => "COMMAND",
         }
     }
 
@@ -115,6 +125,22 @@ pub enum Request {
     ScrollLines(isize),
     /// Scrolls the view to put the cursor's line there.
     ScrollCursor(ScrollTo),
+    /// What the editor's owner does: save, close, go to another pane.
+    Owner(OwnerRequest),
+}
+
+/// What `:w`, `:q` and `Ctrl-W` ask of the tab the editor is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerRequest {
+    /// `:w`, as ⌘S.
+    Save,
+    /// `:q`, as closing the tab, which asks about unsaved changes; `:q!` closes it without
+    /// asking.
+    Close { discard: bool },
+    /// `:wq` and `:x`.
+    SaveAndClose,
+    /// `Ctrl-W` and a direction.
+    FocusPane(PaneMove),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +173,12 @@ pub struct Vim {
     change_start: Option<Snapshot>,
     /// `Ctrl-R` in insert mode waits for a register's name.
     awaiting_register: bool,
+    command_line: Option<CommandLine>,
+    /// What `n` and `N` look for, and whether its matches are highlighted (until `:noh`).
+    last_search: Option<Search>,
+    highlight: bool,
+    /// What the last command line said went wrong, shown until the next key.
+    message: Option<String>,
 }
 
 /// Insert or replace mode under way.
@@ -221,6 +253,9 @@ impl Editing<'_> {
 
 impl Vim {
     pub fn mode(&self) -> Mode {
+        if self.command_line.is_some() {
+            return Mode::CommandLine;
+        }
         self.mode
     }
 
@@ -258,6 +293,7 @@ impl Vim {
         self.pending.clear();
         self.insertion = None;
         self.awaiting_register = false;
+        self.command_line = None;
     }
 
     /// The text was replaced from outside the machine (formatted, a comment toggled,
@@ -278,11 +314,13 @@ impl Vim {
 
     /// The pointer moved the cursor to `selection.end`, selecting from `selection.start` when
     /// it dragged. In normal and visual mode a drag selects in visual mode and a click leaves
-    /// it; while typing, the cursor only moves, a drag ending where it ended.
+    /// it; while typing, the cursor only moves, a drag ending where it ended. An open command
+    /// line closes, as in Vim.
     pub fn pointer_moved(&mut self, selection: Range<usize>, buffer: &mut Buffer) {
         let text = Text::new(&buffer.text);
         let mut cursor = text.index_of_byte(selection.end);
         self.pending.clear();
+        self.command_line = None;
         self.left_cursor = None;
         if self.mode.is_typing() || self.mode == Mode::InsertCommand {
             buffer.cursor = text.byte(cursor);
@@ -316,6 +354,7 @@ impl Vim {
         host: &Host<'_>,
         registers: &mut Registers,
     ) -> Vec<Request> {
+        self.message = None;
         let text = Text::new(&buffer.text);
         let cursor = text.index_of_byte(buffer.cursor);
         if self.left_cursor != Some(buffer.cursor) {
@@ -334,7 +373,9 @@ impl Vim {
             registers,
             requests: Vec::new(),
         };
-        if self.mode.is_typing() {
+        if self.command_line.is_some() {
+            self.command_line_key(key, &mut editing);
+        } else if self.mode.is_typing() {
             self.insert_key(key, &mut editing);
         } else {
             self.normal_key(key, &mut editing);
@@ -357,7 +398,8 @@ impl Vim {
                 self.pending.clear();
                 let one_command = self.mode == Mode::InsertCommand;
                 self.execute(parsed, editing);
-                if one_command && self.mode == Mode::InsertCommand {
+                // A command line opened waits for its Enter or Esc.
+                if one_command && self.mode == Mode::InsertCommand && self.command_line.is_none() {
                     self.resume_typing(editing);
                 }
             }
@@ -393,6 +435,10 @@ impl Vim {
             Command::Redo => self.walk_history(parsed.count1(), editing, History::redo),
             Command::Repeat => self.repeat(parsed.count, editing),
             Command::Scroll(scroll) => self.scroll(scroll, parsed.count1(), editing),
+            Command::Line(kind) => self.open_command_line(kind, editing),
+            Command::Pane(pane) => editing
+                .requests
+                .push(Request::Owner(OwnerRequest::FocusPane(pane))),
             Command::Cancel => {
                 if self.mode.is_visual() {
                     self.mode = Mode::Normal;
@@ -408,7 +454,7 @@ impl Vim {
         }
     }
 
-    fn context<'e>(&self, editing: &'e Editing<'_>, operator: bool) -> Context<'e> {
+    fn context<'e>(&'e self, editing: &'e Editing<'_>, operator: bool) -> Context<'e> {
         Context {
             want_column: self.want_column,
             last_find: self.last_find,
@@ -416,27 +462,42 @@ impl Vim {
             statements: &editing.statements,
             first_visible_line: editing.host.first_visible_line,
             visible_lines: editing.host.visible_lines,
+            last_search: self.last_search.as_ref(),
         }
     }
 
     fn move_cursor(&mut self, motion: Motion, count: Option<usize>, editing: &mut Editing<'_>) {
-        let moved = motion::apply(
-            motion,
-            &editing.text,
-            editing.cursor,
-            count,
-            &self.context(editing, false),
-        );
-        if let Some(moved) = moved {
+        if let Some(moved) = self.motion_target(motion, count, editing, None) {
             editing.cursor = moved.to;
-            self.remember_find(motion);
         }
     }
 
-    fn remember_find(&mut self, motion: Motion) {
-        if let Motion::Find(find) = motion {
-            self.last_find = Some(find);
+    /// Where `motion` goes, for a move or for `operator`. The searches and `f`, `t`, `F` and
+    /// `T` are remembered for `n` and `;`.
+    fn motion_target(
+        &mut self,
+        motion: Motion,
+        count: Option<usize>,
+        editing: &Editing<'_>,
+        operator: Option<Operator>,
+    ) -> Option<Moved> {
+        let moved = match (motion, operator) {
+            (Motion::SearchWord(word), _) => return self.search_word(word, count, editing),
+            (_, Some(operator)) => self.operator_motion(operator, motion, count, editing),
+            (_, None) => motion::apply(
+                motion,
+                &editing.text,
+                editing.cursor,
+                count,
+                &self.context(editing, false),
+            ),
+        };
+        match motion {
+            Motion::Find(find) if moved.is_some() => self.last_find = Some(find),
+            Motion::SearchNext { .. } => self.searched_again(moved.is_some()),
+            _ => {}
         }
+        moved
     }
 
     /// A command that changes the text: one step for `u`, and the change `.` repeats.
@@ -593,8 +654,7 @@ impl Vim {
         let (text, cursor) = (&editing.text, editing.cursor);
         match target {
             Target::Motion(motion) => {
-                let moved = self.operator_motion(operator, motion, parsed.count, editing)?;
-                self.remember_find(motion);
+                let moved = self.motion_target(motion, parsed.count, editing, Some(operator))?;
                 Some(operator_range(text, cursor, moved))
             }
             Target::Object { object, around } => text_object::select(
@@ -1194,6 +1254,8 @@ fn keeps_wanted_column(command: Command) -> bool {
                     | Scroll::CursorBottom
             )
             | Command::Visual { .. }
+            | Command::Line(_)
+            | Command::Pane(_)
             | Command::Cancel
     )
 }

@@ -600,7 +600,8 @@ impl Consoles {
             | ConsoleAction::ExportChart(_)
             | ConsoleAction::ReadValue(_)
             | ConsoleAction::SaveValue { .. }
-            | ConsoleAction::LoadValue(_) => None,
+            | ConsoleAction::LoadValue(_)
+            | ConsoleAction::Editor(_) => None,
         }
     }
 

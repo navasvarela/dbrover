@@ -11,7 +11,7 @@ use egui::{Align, Id, Rect, Ui, vec2};
 
 use super::CodeEditor;
 use super::view::char_index;
-use super::vim::{Buffer, Host, Mode, Registers, Request, ScrollTo, Vim, VimKey};
+use super::vim::{Buffer, Host, Mode, OwnerRequest, Registers, Request, ScrollTo, Vim, VimKey};
 use super::vim_input::keys_for;
 
 /// What Vim mode needs of the editor's language.
@@ -33,6 +33,8 @@ pub(super) struct VimEditor {
     /// The lines shown last frame, for `H`, `M`, `L` and the scrolling keys.
     first_visible_line: usize,
     visible_lines: usize,
+    /// What `:w`, `:q` and `Ctrl-W` asked of the editor's owner, until it takes them.
+    owner_requests: Vec<OwnerRequest>,
 }
 
 impl VimEditor {
@@ -42,7 +44,17 @@ impl VimEditor {
             cursor,
             first_visible_line: 0,
             visible_lines: 0,
+            owner_requests: Vec::new(),
         }
+    }
+
+    pub(super) fn take_owner_requests(&mut self) -> Vec<OwnerRequest> {
+        std::mem::take(&mut self.owner_requests)
+    }
+
+    /// The last search's matches, while Vim highlights them.
+    pub(super) fn search_matches(&self, text: &str) -> Vec<Range<usize>> {
+        self.machine.search_matches(text)
     }
 
     pub(super) fn mode(&self) -> Mode {
@@ -247,6 +259,15 @@ pub(super) fn after_show(
     };
     let cursor = cursor_rect(&editor.text, vim.cursor, output);
     apply_requests(ui, &frame, output, cursor);
+    vim.owner_requests
+        .extend(frame.requests.iter().filter_map(|request| match request {
+            Request::Owner(owner) => Some(*owner),
+            _ => None,
+        }));
+    if frame.pressed {
+        // The command line and the mode line are drawn before the editor takes the keys.
+        ui.ctx().request_repaint();
+    }
     paint_cursor(ui, vim.mode(), cursor, output.response.has_focus());
     let (first, count) = visible_lines(ui, output);
     vim.first_visible_line = first;
@@ -295,6 +316,7 @@ fn apply_requests(ui: &Ui, frame: &Frame, output: &TextEditOutput, cursor: Rect)
                 ui.scroll_to_rect(cursor, Some(align));
                 scrolled = true;
             }
+            Request::Owner(_) => {}
         }
     }
     if frame.pressed && !scrolled {
@@ -362,6 +384,20 @@ fn visible_lines(ui: &Ui, output: &TextEditOutput) -> (usize, usize) {
         .take_while(|row| top + row.max_y() <= clip.bottom())
         .count();
     (first, count.max(1))
+}
+
+/// Vim mode's command line while it is open, or what the last command said went wrong, in a
+/// row where the find bar opens. Nothing otherwise.
+pub fn command_line(ui: &mut Ui, editor: &CodeEditor) {
+    let Some(vim) = &editor.vim else {
+        return;
+    };
+    if let Some(line) = vim.machine.command_line() {
+        ui.horizontal(|ui| ui.label(egui::RichText::new(line).monospace()));
+    } else if let Some(message) = vim.machine.message() {
+        let color = ui.visuals().error_fg_color;
+        ui.horizontal(|ui| ui.colored_label(color, egui::RichText::new(message).monospace()));
+    }
 }
 
 /// Vim mode's mode line: the mode, and the keys of a command not finished yet, as Vim's

@@ -87,7 +87,9 @@ pub fn delete_size(target: Target) -> DeleteSize {
             | Motion::ParagraphForward
             | Motion::ParagraphBackward
             | Motion::StatementForward
-            | Motion::StatementBackward,
+            | Motion::StatementBackward
+            | Motion::SearchNext { .. }
+            | Motion::SearchWord(_),
         ) => DeleteSize::Big,
         _ => DeleteSize::Small,
     }

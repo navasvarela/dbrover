@@ -270,6 +270,57 @@ const REGISTERS: &[Case] = &[
 ];
 
 /// The cases' text and cursor: the text without the `|`, and the `|`'s byte offset.
+const SEARCHES: &[Case] = &[
+    vim("|one two one", "/one<CR>", "one two |one"),
+    vim("|a b a b a", "/b<CR>n", "a b a |b a"),
+    vim("a b a b |a", "/b<CR>", "a |b a b a"),
+    vim("|a b a b a", "?b<CR>", "a b a |b a"),
+    vim("a b |a b a", "?b<CR>n", "a b a |b a"),
+    vim("|a b a b a", "/b<CR>N", "a b a |b a"),
+    vim("|x Order", "/order<CR>", "x |Order"),
+    vim("|x order Order", "/Order<CR>", "x order |Order"),
+    vim("|x ab", "/a.<CR>", "x |ab"),
+    vim("|a b a", "/b<CR>0/<CR>", "a |b a"),
+    vim("|one two one", "*", "one two |one"),
+    vim("|one oneself one", "*", "one oneself |one"),
+    vim("|one oneself one", "g*", "one |oneself one"),
+    vim("o|ne two one", "#", "one two |one"),
+    vim("one two |one", "#", "|one two one"),
+    vim("| one x one", "*", " one x |one"),
+    vim("|a b a b a", "*n", "a b a b |a"),
+    vim("a b a b |a", "#n", "|a b a b a"),
+    vim("|One one", "*", "One |one"),
+    vim("|one two one", "/two<CR>0dn", "|two one"),
+    vim("|a b c", "v/c<CR>d", "|"),
+    vim("|a b\nc b", "/b<CR>jN", "a |b\nc b"),
+];
+
+const COMMAND_LINES: &[Case] = &[
+    vim("|a\nb\nc", ":3<CR>", "a\nb\n|c"),
+    vim("|a\n  b\nc", ":2<CR>", "a\n  |b\nc"),
+    vim("a\nb\n|c", ":0<CR>", "|a\nb\nc"),
+    vim("|a\nb\nc", ":$<CR>", "a\nb\n|c"),
+    vim("|a\nb\nc", ":9<CR>", "|a\nb\nc"),
+    vim("|a\nb\nc", ":3<BS>2<CR>", "a\n|b\nc"),
+    vim("|a\nb\nc", ":xyz<C-u>3<CR>", "a\nb\n|c"),
+    vim("|a\nb\nc", ":3<C-w>2<CR>", "a\n|b\nc"),
+    vim("|a a\na a", ":s/a/b/<CR>", "|b a\na a"),
+    vim("|a a\na a", ":s/a/b/g<CR>", "|b b\na a"),
+    vim("|a a\na a", ":%s/a/b/<CR>", "b a\n|b a"),
+    vim("|a\n  a\na", ":1,2s/a/b<CR>", "b\n  |b\na"),
+    vim("|a\n a a\na", ":2s/a/b/g<CR>", "a\n |b b\na"),
+    vim("  |x a\nx a\nx a", "Vj:s/x/y/<CR>", "  y a\n|y a\nx a"),
+    vim("|a A", ":s/A/b/<CR>", "|a b"),
+    vim("|a A", ":s/a/b/g<CR>", "|b b"),
+    vim("|a A", ":s/A/b/i<CR>", "|b A"),
+    vim("|x a a", "/a<CR>:s//b/<CR>", "|x b a"),
+    vim("|x a a", ":s#a#b/c#<CR>", "|x b/c a"),
+    vim("|a a\na a", ":%s/a/b/g<CR>u", "|a a\na a"),
+    ours("|a\nb", ":2<Esc>", "|a\nb"),
+    ours("|a b", "/z<CR>", "|a b"),
+    ours("|a b", ":s/z/y/<CR>", "|a b"),
+];
+
 fn split_cursor(marked: &str) -> (String, usize) {
     let cursor = marked.find(CURSOR).unwrap_or(0);
     (marked.replacen(CURSOR, "", 1), cursor)
@@ -359,9 +410,12 @@ fn run_in_vim(vim: &str, before: &str, keys: &str) -> String {
     let column = cursor - text[..cursor].rfind('\n').map_or(0, |newline| newline + 1) + 1;
     let script = directory.path().join("script.vim");
     let commands = [
-        "set shiftwidth=4 expandtab backspace=indent,eol,start nojoinspaces nrformats=".to_owned(),
+        "set shiftwidth=4 expandtab backspace=indent,eol,start nojoinspaces nrformats= \
+         ignorecase smartcase"
+            .to_owned(),
         format!("call cursor({line}, {column})"),
-        format!("exe \"normal! {}\"", vim_string(keys)),
+        // `silent` keeps `:{n}` from printing its line.
+        format!("exe \"silent normal! {}\"", vim_string(keys)),
         format!(
             "call writefile([line('.'), col('.')], '{}')",
             position.display()
@@ -587,4 +641,68 @@ fn the_pointer_selects_in_visual_mode_and_clicks_leave_it() {
         buffer.cursor, 6,
         "a click past the line's end lands on its last character"
     );
+}
+
+#[test]
+fn searches() {
+    check(SEARCHES);
+}
+
+#[test]
+fn command_lines() {
+    check(COMMAND_LINES);
+}
+
+#[test]
+fn the_command_line_shows_what_is_typed_and_what_went_wrong() {
+    let (_, machine) = run("|a b", ":s/a");
+    assert_eq!(machine.mode(), Mode::CommandLine);
+    assert_eq!(machine.command_line().as_deref(), Some(":s/a"));
+    let (_, machine) = run("|a b", "vj:");
+    assert_eq!(machine.command_line().as_deref(), Some(":'<,'>"));
+    let (_, machine) = run("|a b", "/z<CR>");
+    assert_eq!(machine.message(), Some("Pattern not found: z"));
+    let (_, machine) = run("|a b", ":nope<CR>");
+    assert_eq!(machine.message(), Some("Not an editor command: nope"));
+    let (_, machine) = run("|a b", "n");
+    assert_eq!(machine.message(), Some("No previous regular expression"));
+    let (mut buffer, mut machine) = run("|a b", ":s");
+    machine.pointer_moved(2..2, &mut buffer);
+    assert_eq!(machine.mode(), Mode::Normal, "a click closes the line");
+}
+
+#[test]
+fn searches_are_highlighted_until_noh() {
+    let (buffer, machine) = run("|a b a", "/a<CR>");
+    assert_eq!(machine.search_matches(&buffer.text), vec![0..1, 4..5]);
+    let (buffer, machine) = run("|a b a", "/a<CR>:noh<CR>");
+    assert!(machine.search_matches(&buffer.text).is_empty());
+    let (buffer, machine) = run("|a b a", "/a<CR>:noh<CR>n");
+    assert_eq!(machine.search_matches(&buffer.text).len(), 2);
+}
+
+#[test]
+fn write_quit_and_ctrl_w_ask_the_editors_owner() {
+    let cases = [
+        (":w<CR>", OwnerRequest::Save),
+        (":q<CR>", OwnerRequest::Close { discard: false }),
+        (":q!<CR>", OwnerRequest::Close { discard: true }),
+        (":wq<CR>", OwnerRequest::SaveAndClose),
+        (":x<CR>", OwnerRequest::SaveAndClose),
+        ("<C-w>l", OwnerRequest::FocusPane(PaneMove::Right)),
+        ("<C-w><C-w>", OwnerRequest::FocusPane(PaneMove::Next)),
+        ("<C-w>W", OwnerRequest::FocusPane(PaneMove::Previous)),
+    ];
+    for (keys, expected) in cases {
+        let (text, cursor) = split_cursor("|a");
+        let mut buffer = Buffer { text, cursor };
+        let mut machine = Vim::default();
+        let mut registers = Registers::default();
+        let requests: Vec<Request> = parse_keys(keys)
+            .into_iter()
+            .flat_map(|key| machine.handle(key, &mut buffer, &Host::default(), &mut registers))
+            .collect();
+        assert_eq!(requests, [Request::Owner(expected)], "{keys}");
+        assert_eq!(machine.mode(), Mode::Normal, "{keys}");
+    }
 }

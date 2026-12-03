@@ -51,7 +51,8 @@ use crate::theme::{self, Palette};
 use crate::welcome;
 
 pub use panes::{
-    PaneNumber, SplitDirection, focus_pane, has_focused_pane, move_to_next_pane, pane_count, split,
+    PaneNumber, SplitDirection, focus_pane, focus_pane_toward, has_focused_pane, move_to_next_pane,
+    pane_count, split,
 };
 use panes::{focused_pane, panes};
 

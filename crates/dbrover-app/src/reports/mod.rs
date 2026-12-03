@@ -44,6 +44,8 @@ use dbrover_store::{
 };
 use jiff::Timestamp;
 
+use crate::code_editor::OwnerRequest;
+
 pub use file::{CheckInputs, OnDisk, ReportFile, SaveError, Saved};
 pub use launcher::{PARENT_ENV, ProcessLauncher, ReportLauncher, RunningReport};
 pub use rename_dialog::{RenameAction, RenameReportDialog};
@@ -200,6 +202,8 @@ pub enum ReportAction {
     Rename(ReportName),
     /// Opens Settings › Reports, where the limits' defaults are.
     OpenSettings,
+    /// Vim's `:w`, `:q`, `:wq` or `Ctrl-W` in the report's editor (W21j).
+    Editor(ReportName, OwnerRequest),
 }
 
 /// Where reports are kept and how they run: given by `main`, and by tests that use them.

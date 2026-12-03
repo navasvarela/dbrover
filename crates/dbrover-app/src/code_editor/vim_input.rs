@@ -27,8 +27,9 @@ pub fn keys_for(event: &Event, mode: Mode) -> Option<Vec<VimKey>> {
     }
 }
 
+/// Insert and replace mode type into the text, and the command line into itself.
 fn is_typing(mode: Mode) -> bool {
-    matches!(mode, Mode::Insert | Mode::Replace)
+    matches!(mode, Mode::Insert | Mode::Replace | Mode::CommandLine)
 }
 
 fn is_visual(mode: Mode) -> bool {
@@ -200,6 +201,16 @@ mod tests {
                 Event::Paste("x".to_owned()),
                 Mode::Normal,
                 Some(keys("\"+P")),
+            ),
+            (
+                Event::Paste("a b".to_owned()),
+                Mode::CommandLine,
+                Some(keys("a b")),
+            ),
+            (
+                press(Key::Tab, Modifiers::NONE),
+                Mode::CommandLine,
+                Some(keys("\t")),
             ),
             (Event::Copy, Mode::Visual, Some(keys("\"+y"))),
             (Event::Cut, Mode::VisualLine, Some(keys("\"+d"))),
