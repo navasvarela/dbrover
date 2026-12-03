@@ -2555,7 +2555,8 @@ three to five, **L** a track of its own).
   what it did before.
 
 - **W21 — Editor ergonomics (L):** planned on 2026-12-03 in
-  [Editor ergonomics](editor-ergonomics.md), its eighteen questions waiting for answers. Gap 5
+  [Editor ergonomics](editor-ergonomics.md), its eighteen questions answered the same day as
+  proposed. Gap 5
   of [the comparison](comparison.md#gaps-worth-closing-soon) (quick open, split editors, a vim
   mode) with the three issues that belong with it: #227, #229 and #231.
   - **Toggle comment:** ⌘/ comments the lines the selection touches with the console's

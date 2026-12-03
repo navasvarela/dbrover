@@ -1,6 +1,7 @@
 # Editor ergonomics
 
-Status: **planned on 2026-12-03** (W21a); its open questions wait for answers. The
+Status: **planned on 2026-12-03** (W21a), its eighteen open questions answered the same day,
+all as proposed. The
 [roadmap](roadmap.md#well-rounded-track) tracks it as W21 in the well-rounded track. It closes
 gap 5 of [the comparison](comparison.md#gaps-worth-closing-soon) (quick open, split editors and
 a vim mode) and three issues that belong with it: #227 (toggle line comments), #229 (move the
@@ -458,7 +459,8 @@ still runs. With vim mode off, the editor's keys and undo are what they were bef
 
 ## Decisions
 
-Proposed; each is confirmed by the answers to the open questions below.
+The eighteen open questions below were answered on 2026-12-03, all as proposed; the rest are
+confirmed as their layers are built.
 
 | Question | Proposed | Consequence |
 | --- | --- | --- |
@@ -494,7 +496,8 @@ Proposed; each is confirmed by the answers to the open questions below.
 - **⌘\\ and ⌘/ on other keyboard layouts.** On layouts where `\` or `/` need ⌥ or ⇧ (Spanish,
   German, French), egui may read a different key (*to check* in W21b and W21e). Both are
   rebindable, and the manual says so. 1Password's autofill uses ⌘\\ system-wide by default on
-  macOS (*to check*), which would take it before DbRover sees it: question 9.
+  macOS (*to check*), which would take it before DbRover sees it; question 9 kept ⌘\\, with
+  the manual saying how to rebind it.
 - **Server searches from Quick open.** Each pause in typing asks each connected server that
   searches its catalog. They reuse the explorer's pause and limit, and only one search per data
   source is in flight; a new one replaces the last.
@@ -515,6 +518,8 @@ Proposed; each is confirmed by the answers to the open questions below.
 - **Panes outside the main area**, or a console floating in a window of its own.
 
 ## Open questions
+
+Answered 2026-12-03: all eighteen as proposed. Kept as they were asked.
 
 1. **Toggle comment's behaviour on mixed lines.** Comment every line when any isn't a comment
    (VS Code; toggling twice gives back the text), or uncomment those that are and comment the
