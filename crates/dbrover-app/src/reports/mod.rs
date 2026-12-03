@@ -1388,6 +1388,14 @@ impl Reports {
         }
     }
 
+    /// Toggles the line comments of the lines the report file's selection touches, if its tab
+    /// is open.
+    pub fn toggle_comment(&mut self, name: &ReportName) {
+        if let Some(file) = self.file_mut(name) {
+            file.editor.toggle_line_comment(tab::REPORT_LINE_COMMENT);
+        }
+    }
+
     /// The open tabs' files, to look at for changes other programs made.
     pub fn watched_files(&self) -> Vec<WatchedFile> {
         self.states

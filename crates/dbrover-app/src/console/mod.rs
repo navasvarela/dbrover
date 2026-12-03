@@ -1461,6 +1461,17 @@ impl QueryConsole {
         self.edited(now);
     }
 
+    /// Comments out the lines the selection touches with the language's line marker, or
+    /// uncomments them (W21b).
+    pub fn toggle_comment(&mut self, now: Instant) {
+        if self
+            .editor
+            .toggle_line_comment(self.language.line_comment())
+        {
+            self.edited(now);
+        }
+    }
+
     /// Formats what `scope` covers, keeping the cursor on the token it was on. Leaves the
     /// text alone (and says why) if formatting would change what it does.
     pub fn format(&mut self, scope: FormatScope, options: &FormatOptions, now: Instant) {

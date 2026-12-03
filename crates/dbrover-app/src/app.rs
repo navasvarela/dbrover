@@ -2812,6 +2812,7 @@ impl DbRoverApp {
                 }
             }
             AppCommand::Format => self.format_focused_console(FormatScope::Current),
+            AppCommand::ToggleComment => self.toggle_comment_in_focused_tab(),
             AppCommand::RunToFile => {
                 if let Some(console) = self.focused_console() {
                     self.open_run_to_file(console);
@@ -2859,6 +2860,15 @@ impl DbRoverApp {
             .collect();
         let options = self.settings.format_options();
         self.reports.format(name, &data_sources, &options);
+    }
+
+    /// Toggle comment from the Code menu, in the focused console or report file.
+    fn toggle_comment_in_focused_tab(&mut self) {
+        if let Some(name) = self.focused_report() {
+            self.reports.toggle_comment(&name);
+        } else if let Some(console) = self.focused_console() {
+            self.consoles.toggle_comment(&console);
+        }
     }
 
     fn format_focused_console(&mut self, scope: FormatScope) {
@@ -3924,6 +3934,7 @@ mod tests {
     mod activity;
     mod charts;
     mod commands;
+    mod comments;
     mod customisation;
     mod definitions;
     mod diagrams;

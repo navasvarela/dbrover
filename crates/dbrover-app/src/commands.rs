@@ -35,6 +35,7 @@ pub enum AppCommand {
     ResetLayout,
     Format,
     FormatAll,
+    ToggleComment,
     RunToFile,
     CheckForUpdates,
     About,
@@ -89,6 +90,7 @@ impl AppCommand {
             Self::SaveAs => keymap::Action::SaveAs.id(),
             Self::Format => keymap::Action::Format.id(),
             Self::FormatAll => keymap::Action::FormatAll.id(),
+            Self::ToggleComment => keymap::Action::ToggleComment.id(),
             Self::RunToFile => keymap::Action::RunToFile.id(),
             Self::ShowSettings => keymap::Action::Settings.id(),
             Self::OpenRecent(_) => "file.open-recent",
@@ -142,6 +144,7 @@ impl AppCommand {
             Self::ResetLayout => "Reset layout",
             Self::Format => "Format",
             Self::FormatAll => "Format all",
+            Self::ToggleComment => "Toggle comment",
             Self::RunToFile => "Run to file…",
             Self::CheckForUpdates => "Check for updates…",
             Self::About => "About DbRover",
@@ -161,6 +164,7 @@ impl AppCommand {
             Self::SaveAs => Some(keymap::Action::SaveAs),
             Self::Format => Some(keymap::Action::Format),
             Self::FormatAll => Some(keymap::Action::FormatAll),
+            Self::ToggleComment => Some(keymap::Action::ToggleComment),
             Self::RunToFile => Some(keymap::Action::RunToFile),
             Self::ShowSettings => Some(keymap::Action::Settings),
             Self::Copy(copy) => copy_action(copy),
@@ -200,6 +204,7 @@ impl AppCommand {
             keymap::Action::SaveAs => Some(Self::SaveAs),
             keymap::Action::Format => Some(Self::Format),
             keymap::Action::FormatAll => Some(Self::FormatAll),
+            keymap::Action::ToggleComment => Some(Self::ToggleComment),
             keymap::Action::RunToFile => Some(Self::RunToFile),
             keymap::Action::Settings => Some(Self::ShowSettings),
             keymap::Action::CopyWithHeaders => Some(Self::Copy(ClipboardCopy::WithHeaders)),
@@ -247,9 +252,12 @@ impl AppCommand {
     pub fn disabled_reason(&self) -> Option<&'static str> {
         match self {
             Self::ExportDataSources => Some("There are no data sources to export yet"),
-            Self::Save | Self::SaveAs | Self::Format | Self::FormatAll | Self::RunToFile => {
-                Some("Select a query console first")
-            }
+            Self::Save
+            | Self::SaveAs
+            | Self::Format
+            | Self::FormatAll
+            | Self::ToggleComment
+            | Self::RunToFile => Some("Select a query console first"),
             Self::RunAction(_) => Some("Select something the action applies to first"),
             Self::Copy(_) => Some("Select cells in a query console's results first"),
             _ => None,
@@ -262,6 +270,7 @@ impl AppCommand {
             | Self::SaveAs
             | Self::Format
             | Self::FormatAll
+            | Self::ToggleComment
             | Self::RunToFile
             | Self::Copy(_) => state.console_focused,
             Self::ExportDataSources => state.has_data_sources,
@@ -626,13 +635,14 @@ fn theme() -> Menu {
     }
 }
 
-/// Formatting, for the console whose tab has focus.
+/// Formatting and comments, for the console whose tab has focus.
 fn code() -> Menu {
     Menu {
         title: "Code",
         entries: vec![
             Entry::Command(AppCommand::Format),
             Entry::Command(AppCommand::FormatAll),
+            Entry::Command(AppCommand::ToggleComment),
             Entry::Separator,
             Entry::Command(AppCommand::RunToFile),
         ],
@@ -809,6 +819,7 @@ mod tests {
             AppCommand::SaveAs,
             AppCommand::Format,
             AppCommand::FormatAll,
+            AppCommand::ToggleComment,
         ] {
             assert!(!command.enabled(&NOTHING_OPEN), "{command:?}");
             assert!(command.enabled(&console), "{command:?}");

@@ -33,7 +33,7 @@ use super::CellMenuItems;
 use crate::custom_actions::GridCells;
 
 /// What the console's keys can do while its editor has focus.
-const EDITOR_ACTIONS: [Action; 19] = [
+const EDITOR_ACTIONS: [Action; 20] = [
     Action::Complete,
     Action::RunCurrent,
     Action::RunToFile,
@@ -47,6 +47,7 @@ const EDITOR_ACTIONS: [Action; 19] = [
     Action::Rollback,
     Action::Format,
     Action::FormatAll,
+    Action::ToggleComment,
     Action::NextProblem,
     Action::PreviousProblem,
     Action::Find,
@@ -238,6 +239,7 @@ fn shortcuts(
     for action in ui.input_mut(|input| keymap.consume(input, &EDITOR_ACTIONS)) {
         match action {
             Action::Complete => console.open_completion(true),
+            Action::ToggleComment => console.toggle_comment(Instant::now()),
             Action::NextProblem => console.jump_to_problem(true),
             Action::PreviousProblem => console.jump_to_problem(false),
             Action::Find => console.editor.open_find(false),
@@ -313,6 +315,7 @@ fn perform(console: &QueryConsole, action: Action, actions: &mut Vec<ConsoleActi
         | Action::CopyWithHeaders
         | Action::CopyAs(_)
         | Action::Complete
+        | Action::ToggleComment
         | Action::NextProblem
         | Action::PreviousProblem
         | Action::OpenFile
@@ -383,6 +386,7 @@ fn is_enabled(console: &QueryConsole, action: Action) -> bool {
         | Action::Complete
         | Action::Format
         | Action::FormatAll
+        | Action::ToggleComment
         | Action::NextProblem
         | Action::PreviousProblem
         | Action::OpenFile
@@ -440,6 +444,7 @@ fn toolbar_icon(action: Action) -> Option<(&'static str, Role)> {
         | Action::ExplainAnalyse
         | Action::RunToFile
         | Action::FormatAll
+        | Action::ToggleComment
         | Action::NextProblem
         | Action::PreviousProblem
         | Action::ViewCell

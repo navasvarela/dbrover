@@ -51,9 +51,10 @@ pub struct ReportView<'a> {
 }
 
 /// What the keys do while the report's editor has focus.
-const EDITOR_ACTIONS: [Action; 9] = [
+const EDITOR_ACTIONS: [Action; 10] = [
     Action::Save,
     Action::Format,
+    Action::ToggleComment,
     Action::RunCurrent,
     Action::NextProblem,
     Action::PreviousProblem,
@@ -62,6 +63,9 @@ const EDITOR_ACTIONS: [Action; 9] = [
     Action::FindNext,
     Action::FindPrevious,
 ];
+
+/// A report file is TOML, whose comments run from `#` to the end of the line.
+pub const REPORT_LINE_COMMENT: &str = "#";
 
 /// What the tab does to the text once it has drawn: where to put the cursor, a hint to quiet.
 #[derive(Default)]
@@ -312,6 +316,9 @@ fn shortcuts(
             Action::Save => actions.push(ReportAction::Save(name.clone())),
             Action::Format => actions.push(ReportAction::Format(name.clone())),
             Action::RunCurrent => actions.push(ReportAction::Run(name.clone())),
+            Action::ToggleComment => {
+                file.editor.toggle_line_comment(REPORT_LINE_COMMENT);
+            }
             Action::NextProblem => jump(file, problems, true),
             Action::PreviousProblem => jump(file, problems, false),
             Action::Find => file.editor.open_find(false),

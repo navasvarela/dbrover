@@ -94,6 +94,14 @@ before using it: if it would read differently to the database, the text stays as
 toolbar says **Not formatted**. The cursor stays where it was in the SQL, and ⌘Z undoes the
 whole format at once.
 
+**Comments.** ⌘/ (**Code → Toggle comment**) comments out the line the cursor is on, or every
+line the selection touches, and uncomments them when they are all comments already. The marker
+is the console's language's: `-- ` in SQL and PartiQL (with the space, which MySQL needs), `#`
+for Redis and Elasticsearch, `//` for MongoDB. It goes at the smallest indentation of the lines,
+so an indented block stays aligned, and blank lines are left alone. When some lines are comments
+and some aren't, all of them get a marker, so pressing ⌘/ again gives back what was there. Each
+press is one undo step. A [report](reports.md)'s file takes the same key, with `#`.
+
 ![An underlined comparison with NULL, and its explanation](images/problems.png)
 
 **Problems while typing.** A moment after you stop typing, DbRover underlines mistakes: a red

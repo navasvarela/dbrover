@@ -3,6 +3,7 @@
 //! the editor, replacing the text as one undo step, the find bar, the line numbers and the
 //! squiggles under problems. What the text means, and which problems it has, is the owner's.
 
+mod comment;
 mod find;
 pub mod find_bar;
 pub mod highlight;
@@ -83,6 +84,20 @@ impl CodeEditor {
             cursor -= 1;
         }
         self.replace_text(text, cursor);
+    }
+
+    /// Comments out the lines the selection touches with `marker`, or uncomments them when they
+    /// are all comments already, as one undo step, keeping the selection on its lines. Returns
+    /// whether the text changed: it doesn't when every line touched is blank.
+    pub fn toggle_line_comment(&mut self, marker: &str) -> bool {
+        let Some((text, selection)) =
+            comment::toggle_line_comment(&self.text, self.selection.clone(), marker)
+        else {
+            return false;
+        };
+        self.replaced_text = Some(std::mem::replace(&mut self.text, text));
+        self.select(selection);
+        true
     }
 
     /// Where each problem's squiggle was drawn last frame, for tests to hover over.

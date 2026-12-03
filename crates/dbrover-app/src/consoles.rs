@@ -433,6 +433,14 @@ impl Consoles {
         }
     }
 
+    /// Toggles the line comments of the lines the console's selection touches, if the console
+    /// is still open.
+    pub fn toggle_comment(&mut self, key: &ConsoleKey) {
+        if let Some(console) = self.open.get_mut(key) {
+            console.toggle_comment(Instant::now());
+        }
+    }
+
     /// Puts a statement at the console's cursor, if the console is still open.
     pub fn insert_statement(&mut self, key: &ConsoleKey, sql: &str) {
         if let Some(console) = self.open.get_mut(key) {

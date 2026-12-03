@@ -28,6 +28,8 @@ pub enum Action {
     Rollback,
     Format,
     FormatAll,
+    /// Comment out the lines the selection touches, or uncomment them (W21b).
+    ToggleComment,
     NextProblem,
     PreviousProblem,
     ViewCell,
@@ -49,7 +51,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Complete,
         Self::RunCurrent,
         Self::RunAll,
@@ -62,6 +64,7 @@ impl Action {
         Self::Rollback,
         Self::Format,
         Self::FormatAll,
+        Self::ToggleComment,
         Self::NextProblem,
         Self::PreviousProblem,
         Self::ViewCell,
@@ -100,6 +103,7 @@ impl Action {
             Self::Rollback => "console.rollback",
             Self::Format => "console.format",
             Self::FormatAll => "console.format-all",
+            Self::ToggleComment => "console.toggle-comment",
             Self::NextProblem => "console.next-problem",
             Self::PreviousProblem => "console.previous-problem",
             Self::ViewCell => "grid.view-cell",
@@ -134,6 +138,7 @@ impl Action {
             Self::Rollback => "Roll back the console's transaction",
             Self::Format => "Format the selection, or the statement at the cursor",
             Self::FormatAll => "Format every statement in the console",
+            Self::ToggleComment => "Comment out the selected lines, or uncomment them",
             Self::NextProblem => "Go to the next syntax error or warning",
             Self::PreviousProblem => "Go to the previous syntax error or warning",
             Self::ViewCell => "Show the selected cell in the cell viewer",
@@ -176,6 +181,8 @@ impl Action {
                 Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT,
                 Key::L,
             ),
+            // The key VS Code, JetBrains IDEs and most editors use.
+            Self::ToggleComment => shortcut(Modifiers::COMMAND, Key::Slash),
             // VS Code's keys. F2, which some IDEs use for this, edits a grid cell here.
             Self::NextProblem => shortcut(Modifiers::NONE, Key::F8),
             Self::PreviousProblem => shortcut(Modifiers::SHIFT, Key::F8),
