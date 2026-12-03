@@ -1,7 +1,8 @@
 # Editor ergonomics
 
-Status: **planned on 2026-12-03** (W21a), its eighteen open questions answered the same day,
-all as proposed. The
+Status: **built on 2026-12-03** in #780 and the nine layers stacked on it (W21b to W21k);
+planned the same day (W21a), its eighteen open questions answered as proposed. What changed on
+the way is under [As built](#as-built). The
 [roadmap](roadmap.md#well-rounded-track) tracks it as W21 in the well-rounded track. It closes
 gap 5 of [the comparison](comparison.md#gaps-worth-closing-soon) (quick open, split editors and
 a vim mode) and three issues that belong with it: #227 (toggle line comments), #229 (move the
@@ -255,8 +256,10 @@ Measured against what users of IdeaVim (in DataGrip and the other JetBrains IDEs
 comparison) and VS Code's Vim extension reach for daily. Both cover most of Vim's editing
 model, read a `~/.ideavimrc` or settings for mappings, and emulate a few Vim plugins (surround,
 commentary, easymotion). W21 covers the editing model people use every day and leaves out what a
-single SQL buffer has little use for. The two extensions' exact lists are *to check* against
-their manuals when the manual's section is written (W21k).
+single SQL buffer has little use for. The manual's
+[Vim mode](../book/src/consoles.md#vim-mode) section lists what W21 covers and where it differs
+from Vim; it was written from this table and the Vim cases, not checked line by line against
+the two extensions' manuals.
 
 | Area | W21 | Notes |
 | --- | --- | --- |
@@ -516,6 +519,54 @@ confirmed as their layers are built.
   rows are data; [Search data](../book/src/data-search.md) is for data.
 - **Opening connections from Quick open.**
 - **Panes outside the main area**, or a console floating in a window of its own.
+
+## As built
+
+Where W21 differs from the page above, layer by layer. The manual describes what was built.
+
+- **Split panes (W21e).** Panes are numbered in egui_dock's tree order, a split's left or upper
+  side first, not strictly left to right and then top to bottom.
+- **Quick open (W21f, W21g).**
+  - `>` lists the menus' commands and the custom actions, not the keymap's console actions (run,
+    explain and the rest), which act on a focused editor.
+  - Kinds rank tab, file, report, object, data source, project. A console named after its data
+    source (`shop`) therefore comes before the data source `shop` until that is picked once.
+  - **Show in explorer** clears the explorer's filter and unfolds the project.
+- **The Vim machine (W21h).**
+  - `is`, `as`, `(` and `)` use DbRover's statements; `gc` uses the language's line comment.
+  - `J` puts one space between the lines (no `'joinspaces'`); `Ctrl-A` and `Ctrl-X` count in
+    decimal only.
+  - No autoindent on `o`, `cc` or Enter; `>` and `<` shift by four spaces.
+  - A visual change repeated with `.` covers as many lines or characters from the cursor.
+- **Vim in the editor (W21i).**
+  - The machine does all the typing in insert mode; egui's text edit gets only ⌘ shortcuts with
+    no Vim meaning, such as ⌘A. Tab types a tab. Text from an input method is typed, and `.`
+    may not repeat it exactly as Vim would.
+  - ⌘Z, ⇧⌘Z and ⌘Y are Esc then `u` or `Ctrl-R`, so undoing while typing leaves insert mode.
+  - ⌘C and ⌘X in visual mode are `"+y` and `"+d`; ⌘V is typed while typing, `"+P` in normal
+    mode and `"+p` over a visual selection.
+  - A drag selects in visual mode, a click leaves it, and a click while typing only moves.
+  - The mode shows at the right end of the console's toolbar; a report shows it above its
+    editor, since a report's toolbar has no status area.
+  - `H`, `M`, `L` and the scroll keys count rows on screen, so a wrapped line counts per row.
+  - On Linux and Windows the windowing layer turns Ctrl-C, Ctrl-X and Ctrl-V into copy, cut and
+    paste, so Vim's meanings for them don't reach the editor there; the keymap's Ctrl shortcuts
+    come first too. The manual says so.
+- **Search and the command line (W21j).**
+  - The command line opens above the editor, where the find bar opens; this page said at the
+    bottom, but the find bar is at the top.
+  - Patterns and replacements are Rust's regular expressions (`\b`, `(…)`, `$1`), not Vim's.
+  - A search isn't an operator's motion (`d/foo↵`); `dn` is. No count before `/`.
+  - `:x` always writes, as `:wq` does; Vim writes only when the text changed.
+  - `:q!` skips the unsaved-changes question but still asks about rolling back an open
+    transaction.
+  - `:s` uses smart case unless given `i`; `*` and `#` ignore case, as Vim's do.
+  - `:{n}` past the last line says *Invalid range* and stays, as Vim does.
+  - No `:e`, `:sp`, `:vs`, `:set`, marks or `:g`.
+  - A click in the editor closes an open command line, as in Vim.
+- **The exit (W21k)** is a kittest test through the whole app, `w21_exit`. It checks that ↓
+  moves only the grid clicked last as far as the clipboard shows it: the cell copied after ↓ is
+  the second console's.
 
 ## Open questions
 

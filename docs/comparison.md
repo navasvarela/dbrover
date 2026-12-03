@@ -121,8 +121,8 @@ Beekeeper's is Community unless it names a paid tier (Indie, Professional, Busin
 | Explain plan | ✅ a tree with each step's cost and rows, and Explain analyse, on PostgreSQL, MySQL, MariaDB and SQL Server; text elsewhere [R24] | ✅ graph view; some engines PRO [D17] | ✅ diagram and flame graph [J15] | ❔ | ⚠️ a plugin [B19] | ✅ plan tree with costs [X8] |
 | `:name` parameters | ✅ [R6] | ❔ | ❔ | ❔ | ✅ [B9] | ❔ |
 | `.sql` files, find and replace | ✅ [R6] | ✅ scripts [D2] | ✅ [J1] | ❔ | ❔ | ❔ |
-| Vim keys | ❌ planned (W21) | ❔ | ✅ IdeaVim [J32] | ❔ | ✅ [B18] | ✅ [X1] |
-| Quick open, split editors | ⚠️ panes by dragging a tab; quick open and split commands planned (W21) [R12] | ❔ | ✅ Search Everywhere; split ❔ [J33] | ✅ Open Anything, split panes [T21] | ❔ | ✅ both [X1][X3] |
+| Vim keys | ✅ normal, insert, visual and replace modes, search, `:w :q :s`, in consoles and report files; off by default [R5] | ❔ | ✅ IdeaVim [J32] | ❔ | ✅ [B18] | ✅ [X1] |
+| Quick open, split editors | ✅ ⌘P for tabs, files, data sources, tables and commands; ⌘\\ splits, ⌘1 to ⌘4 focus a pane [R34][R12] | ❔ | ✅ Search Everywhere; split ❔ [J33] | ✅ Open Anything, split panes [T21] | ❔ | ✅ both [X1][X3] |
 
 ### Data grid, import and export
 
@@ -237,7 +237,7 @@ track of its own. Ranked again on 2026-11-25, after all six gaps of October were
 | 2 | **Dump and restore:** a database or chosen tables written to a dump file and read back, PostgreSQL and MySQL first. | DBeaver Community [D35], DataGrip [J37], TablePlus [T17], DBX [X21], DbGate [L18], Tabularis [L14]; Beekeeper Indie and up [B1] | Weekly: a copy of production for local work, a backup before a migration | **M** | Every other tool has it, most of them free, so its absence is noticed at once. Most wrap `pg_dump` and `mysqldump`, which DbRover would have to find on the machine or do without. TablePlus and DBX also run it on a schedule. **Built as W17** ([Dump and restore](dump-restore.md)). |
 | 3 | **Users and roles beyond PostgreSQL:** MySQL's and MariaDB's accounts, SQL Server's logins and users. | DataGrip [J30], TablePlus [T20], DBX [X14] | Monthly, but on every engine people run | **M** | PostgreSQL's dialogs show the way [R28]; MySQL's `'name'@'host'` accounts and SQL Server's logins are already planned on their own. **Built as W18** ([Users beyond PostgreSQL](users-beyond-postgres.md)). |
 | 4 | **Image, hex and geometry viewers** in the value panel. | DataGrip [J31], DBeaver [D38], DBX [X9] | Weekly, for tables with blobs or PostGIS columns | **M** | The value panel beside the grid is there to hold them [R5]. Maps need tiles or a basemap, which makes geometry the largest of the three. **Built as W19** ([Images, bytes and shapes in the value panel](value-viewers.md)). |
-| 5 | **Vim mode, quick open, split editors.** | DataGrip [J32][J33], TablePlus [T21], Beekeeper [B18], DBX [X1], Tabularis [L13] | Daily for the people who use them, never for the rest | **M** for the three | Small each, and a vim mode is often the first thing a terminal user asks for. Quick open fits the command list the menus already use. Ranked below the data gaps because nobody is blocked without them. **Planned as W21** ([Editor ergonomics](editor-ergonomics.md)), with toggling comments and keys in the grid. |
+| 5 | **Vim mode, quick open, split editors.** | DataGrip [J32][J33], TablePlus [T21], Beekeeper [B18], DBX [X1], Tabularis [L13] | Daily for the people who use them, never for the rest | **M** for the three | Small each, and a vim mode is often the first thing a terminal user asks for. Quick open fits the command list the menus already use. Ranked below the data gaps because nobody is blocked without them. **Built as W21** ([Editor ergonomics](editor-ergonomics.md)), with toggling comments and keys in the grid. |
 | 6 | **Row data compare:** two tables' rows side by side by key, and the script that makes one match the other. | DataGrip [J29], DBX [X11]; DBeaver Enterprise and Ultimate [D36]; DbGate Premium [L19] | Monthly | **M–L** | Schema compare (W13) gives the tab and the script to build on [R31]. Large tables need the comparison done in the database, by key ranges or hashes. |
 | 7 | **Query builder, mock data, notebooks, debugger.** | Query builder: DBeaver Lite and up [D39], Tabularis [L16], DbGate Premium [L19]. Mock data: DBeaver Enterprise and up [D1], DBX [X14]. Notebooks: Tabularis [L16]. A debugger: DBeaver Enterprise for PostgreSQL [D1], DBX for Oracle [X22] | Rarely, each | **L** each | Each serves fewer people than the gaps above and costs a track of its own. Reports [R32] and charts in a query's text [R25] cover part of what notebooks do. |
 | — | **AI chat inside the app** | DBeaver, DataGrip, TablePlus, DBX; Beekeeper in paid tiers | — | — | Not proposed. DbRover serves the agents people already use over MCP rather than brokering a model. The trend below is worth watching. |
@@ -328,10 +328,9 @@ Shared with one or two of the others, and done well:
   [R33][R34][R31]. DataGrip and Tabularis commit from inside the app [J34][L13]; DbRover leaves
   Git to Git.
 
-What DbRover doesn't do yet, said as plainly on the site: a vim mode, quick open and split
-commands (planned as W21), row data compare, a query builder, mock data,
-notebooks, a debugger, schema compare beyond PostgreSQL, editing from an ER diagram, Oracle,
-import beyond CSV, AI chat inside the app, and plugins beyond actions and commands.
+What DbRover doesn't do yet, said as plainly on the site: row data compare, a query builder,
+mock data, notebooks, a debugger, schema compare beyond PostgreSQL, editing from an ER diagram,
+Oracle, import beyond CSV, AI chat inside the app, and plugins beyond actions and commands.
 
 ## Sources
 

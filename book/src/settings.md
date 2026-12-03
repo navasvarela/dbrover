@@ -10,7 +10,8 @@ The sidebar lists its pages:
 
 - **Appearance**: the theme, matching the system or always light or dark, as **View → Theme**
   chooses it.
-- **Editor**: how [Format SQL](consoles.md) writes keywords and indents, and which
+- **Editor**: [Vim mode](consoles.md#vim-mode) and its use of the system clipboard, relative
+  line numbers, how [Format SQL](consoles.md) writes keywords and indents, and which
   [problems](consoles.md) the console points out while you type.
 - **Grid**: how much of each binary value, such as an image or a blob, a result's cell keeps,
   and how much of a longer one the value panel reads again by its row's key. A longer value's

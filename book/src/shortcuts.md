@@ -39,7 +39,9 @@ A click on a cell gives the grid the keys, until a click in the editor or a text
 them; with two consoles side by side, the grid's keys act on the one clicked last.
 
 Console shortcuts are taken before the editor sees them, so ⌘↵ runs a statement instead of
-inserting a new line. **History**, **Commit**, **Rollback**, **Split down** and **Move tab to next pane** have no shortcut by default, nor do the grid's
+inserting a new line, also in [Vim mode](consoles.md#vim-mode). **History**, **Commit**,
+**Rollback**, **Split down**, **Move tab to next pane** and **Vim mode** have no shortcut by
+default, nor do the grid's
 **Copy as** formats (`grid.copy-as.csv`, `.tsv`, `.markdown`, `.json`, `.jsonl`, `.html`,
 `.sql-insert` and `.sql-update`); give any of them one in `keymap.toml`.
 
@@ -89,7 +91,8 @@ default and shows why.
 
 ## Editing text
 
-The SQL editor and the other text fields use the usual editing keys:
+The SQL editor and the other text fields use the usual editing keys; with
+[Vim mode](consoles.md#vim-mode) on, the editor takes Vim's instead:
 
 | Shortcut | Action |
 | --- | --- |
@@ -121,7 +124,7 @@ These keys can't be changed in `keymap.toml`:
 | Key | Where | What it does |
 | --- | --- | --- |
 | Tab, ⇧Tab | The editor of a console or a report file | Indents, or removes a level of indentation |
-| Esc | The editor | Leaves it, so the keys go back to the app |
+| Esc | The editor | Leaves it, so the keys go back to the app; in [Vim mode](consoles.md#vim-mode), leaves insert or visual mode instead |
 | ↑, ↓ | The completion list | Moves through the suggestions |
 | ↵, Tab | The completion list | Accepts the suggestion |
 | Esc | The completion list | Closes it |

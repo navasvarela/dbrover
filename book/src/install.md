@@ -194,6 +194,8 @@ started.
 **Side by side.** The consoles' area can hold several panes of tabs, each beside or below
 another:
 
+![Two consoles on the shop side by side](images/split-panes.png)
+
 - **View → Split right** (⌘\\) opens a new console on the focused console's data source in a pane
   to the right of the focused one; **View → Split down** does the same below it.
 - **View → Move tab to next pane** moves the focused tab into the next pane, or into a new one

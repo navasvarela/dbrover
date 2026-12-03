@@ -416,6 +416,8 @@ you picked lately comes first, then open tabs, files, reports, catalog objects, 
 projects. An empty box lists the open tabs, then what you picked lately, which is
 remembered with the window's layout.
 
+![Quick open finding order_items from ordit](images/quick-open.png)
+
 ↑ and ↓ move through the list, ↵ opens the row, and Esc or a click outside closes the box. The
 footer says what ↵, ⌥↵ and ⇧↵ do on the row:
 

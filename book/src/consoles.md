@@ -132,6 +132,74 @@ kind of warning off, and asking the database too.
 how many spaces each level is indented. They're saved in `settings.toml` (see
 [Where DbRover keeps its files](files.md)).
 
+## Vim mode
+
+**Code → Vim mode**, or **Use Vim's keys in the editors** in **Settings › Editor**, gives the consoles' editors and
+[report](reports.md) files Vim's keys. It is off until you turn it on, and the choice is saved
+in `settings.toml` as `vim = true` under `[editor]`. Give it a key in `keymap.toml` with
+`"editor.toggle-vim"`; it has none by default.
+
+![A console in Vim mode: a search's matches highlighted, and a :s command being typed](images/vim-mode.png)
+
+The mode shows at the right of the console's toolbar (above a report's editor): `NORMAL`,
+`INSERT`, `VISUAL`, `VISUAL LINE` or `REPLACE`, followed by a command typed so far, such as
+`2d`. Normal and visual mode draw a block cursor over a character; insert mode draws the usual
+line. Esc leaves insert mode and keeps the keyboard in the editor; when the completion list is
+open, the first Esc closes it and the second leaves insert mode.
+
+**What it covers.** The editing people reach for every day:
+
+| Area | Keys |
+| --- | --- |
+| Modes | Normal, insert, visual (`v`), visual line (`V`), replace (`R`) |
+| Entering insert | `i a I A o O s S C`, `c{motion}`, `gi` |
+| Motions | `h j k l`, `w b e ge W B E gE`, `0 ^ $ g_`, `gg G {n}G`, `f F t T ; ,`, `%`, `{ }`, `( )`, `H M L`, the arrows, Home and End |
+| Scrolling | `Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y`, `zz zt zb`, Page Up and Page Down |
+| Operators | `d c y`, `< >`, `gu gU g~`, `gc` and `gcc` (toggle comment), `J gJ` |
+| Text objects | `iw aw iW aW`, `i" a" i' a'`, `` i` a` ``, `i( a( ib ab i[ a[ i{ a{ iB aB`, `ip ap`, `is as` |
+| Small edits | `x X r ~ D Y p P gp gP`, Delete, `Ctrl-A Ctrl-X` on numbers |
+| Counts | Before a motion, an operator, an edit or `.`: `3w`, `d2w`, `2dd`, `5x`, `3.` |
+| Registers | `"` (unnamed), `0` (last yank), `1` to `9` (deletes), `-` (small delete), `a` to `z` (`A` to `Z` append), `+` and `*` (the system clipboard), `_` |
+| Undo and repeat | `u`, `Ctrl-R`, `.` |
+| Search | `/ ? n N * #`, `g* g#` |
+| `:` commands | `:w`, `:q`, `:q!`, `:wq`, `:x`, `:{n}`, `:$`, `:s`, `:%s`, `:'<,'>s` with the `g` and `i` flags, `:noh` |
+| Insert mode | `Ctrl-W`, `Ctrl-U`, `Ctrl-R {register}`, `Ctrl-O {command}` |
+| Panes | `Ctrl-W h j k l`, `Ctrl-W w`, `Ctrl-W W` |
+
+Where DbRover differs from Vim:
+
+- **`(`, `)`, `is` and `as` work on statements**, as **Run** splits them, rather than on
+  sentences, so `das` deletes the statement at the cursor and `yis` copies it.
+- **`gc` comments with the console's language's marker**, as ⌘/ does.
+- **Search uses Rust's regular expressions**, not Vim's: `\b` rather than `\<`, `(…)` for
+  groups, and `$1` for a group in `:s`'s replacement. A pattern all in lower case ignores
+  case; `*` and `#` always do. Matches are highlighted as the find bar's are until `:noh`.
+- **The command line** opens above the editor, where the find bar does; ↵ runs it and Esc
+  leaves it. What went wrong ("Pattern not found: …") shows there until the next key.
+- **`:w` saves as ⌘S does**, asking where for a console that has no file. `:q` closes the tab
+  as closing it does, asking about unsaved changes; `:q!` doesn't ask. `:wq` and `:x` close it
+  once the file is written.
+- **Undo** has one step per change, and a whole insert session is one change. ⌘Z and ⇧⌘Z are
+  `u` and `Ctrl-R`, after leaving insert mode. A format, a comment toggle or a reload of the
+  file is one step too.
+- **The mouse** moves the cursor; a drag selects in visual mode, and a click leaves it.
+- **The clipboard** is the `+` register. ⌘C and ⌘X copy and cut a visual selection, and ⌘V
+  types the clipboard's text in insert mode and puts it after the cursor in normal mode.
+  **Yank to and put from the system clipboard** in **Settings › Editor** makes `y`, `d` and `p`
+  use it too, as Vim's `clipboard=unnamedplus` does.
+- **Left out:** visual block (`Ctrl-V`), marks, macros, mappings and a `.vimrc`, folds, `:e`,
+  `:set`, and a search as an operator's motion (`d/foo`; `dn` works). `o` and Enter don't
+  indent the new line.
+
+**DbRover's keys come first.** Every key in `keymap.toml` is taken before Vim sees it, in every
+mode, so ⌘↵ runs and ⌥⌘L formats. On a Mac this costs Vim nothing, since its keys use Ctrl
+and DbRover's use ⌘. On Linux and Windows, where DbRover's keys use Ctrl, Ctrl+F, Ctrl+O,
+Ctrl+S and the others bound there stay DbRover's, and Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
+paste; unbind a key in `keymap.toml` to give it to Vim.
+
+**Relative line numbers.** **Number lines from the cursor's line** in **Settings › Editor**
+numbers the other lines by how far they are from the cursor's, with or without Vim mode.
+
 ## Running SQL
 
 ![A console with the results of a query](images/workspace.png)

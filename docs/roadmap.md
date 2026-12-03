@@ -2554,7 +2554,7 @@ three to five, **L** a track of its own).
   generates without its hidden period columns as a plain table. With no rules, Copy DDL copies
   what it did before.
 
-- **W21 — Editor ergonomics (L):** planned on 2026-12-03 in
+- **W21 — Editor ergonomics (L):** built; planned on 2026-12-03 in
   [Editor ergonomics](editor-ergonomics.md), its eighteen questions answered the same day as
   proposed. Gap 5
   of [the comparison](comparison.md#gaps-worth-closing-soon) (quick open, split editors, a vim
@@ -2595,6 +2595,28 @@ three to five, **L** a track of its own).
     between panes.
   - **W21k — Manual and demo note:** the Vim mode section and its coverage, Quick open and panes
     in the manual, pictures, the comparison's rows marked built, and the exit as `w21_exit`.
+
+  **W21 demo note:** built in #780 and the nine layers stacked on it, described in
+  [Query consoles](../book/src/consoles.md#vim-mode), the
+  [explorer](../book/src/explorer.md#quick-open) and [Keyboard shortcuts](../book/src/shortcuts.md). On
+  the shop, select two lines and press ⌘/: both get `-- `, and ⌘/ or ⌘Z gives them back. Run
+  `SELECT * FROM orders`, click a cell and walk the grid with the arrows, ⇧ to extend and ⌘C
+  to copy. ⌘P and `ordit` ↵ selects `order_items` in the explorer, ⇧↵ opens its definition,
+  and `>format` formats the statement. ⌘\\ opens a second console beside the first; ⌘1 and ⌘2
+  move between them. Tick **Code → Vim mode**: the toolbar shows NORMAL, `dap` deletes a
+  statement and `u` brings it back, `ciwfoo` Esc `w.` changes two words, `/order` ↵ `n` finds
+  the second match and highlights them all until `:noh`, `:%s/order/order_count/g` changes
+  every line in one undo step, `:w` saves the console and `Ctrl-W l` moves to the right-hand
+  pane. Departures from the design, listed under
+  [As built](editor-ergonomics.md#as-built): panes numbered in the dock's tree order; Quick
+  open's commands are the menus'; the Vim machine does all the typing, its patterns are Rust's
+  regular expressions, and its command line opens above the editor, where the find bar does;
+  ⌘Z leaves insert mode; on Linux and Windows Ctrl-C, X and V stay copy, cut and paste.
+  Covered by the Vim machine's case tables, each also run through Vim itself when
+  `DBROVER_TEST_VIM` is set (CI's Linux job sets it), the editor's and the app's kittest tests
+  for each layer, and the exit as a kittest test through the whole app, `w21_exit`. Still to
+  come, if asked: visual block, marks, macros and mappings; `:e`, `:sp` and `:vs`; Vim's own
+  pattern syntax.
 
   **Exit:** on the SQLite shop, ⌘/ comments two selected lines and ⌘/ gives them back, one undo
   step each; a click on a cell and ↓ ↓ ⇧→ selects two cells of the third row; ⌘P `ordit` ↵

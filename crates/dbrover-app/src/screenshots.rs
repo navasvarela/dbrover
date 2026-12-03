@@ -745,6 +745,30 @@ const SCENES: &[Scene] = &[
         needs: &[],
     },
     Scene {
+        name: "quick-open",
+        data_sources: FixtureSources::Shop,
+        play: quick_open,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
+        name: "split-panes",
+        data_sources: FixtureSources::Shop,
+        play: split_panes,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
+        name: "vim-mode",
+        data_sources: FixtureSources::Shop,
+        play: vim_mode,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
         name: "results-paging",
         data_sources: FixtureSources::Shop,
         play: results_paging,
@@ -2917,6 +2941,69 @@ fn workspace(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
     }
     open_console(harness, "shop", BEST_CUSTOMERS);
     run_all(harness, "8 rows");
+}
+
+/// Quick open over a console, finding `order_items` from a few of its letters (W21f).
+fn quick_open(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    workspace(harness, fixture);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::P);
+    harness.run_ok();
+    harness.event(egui::Event::Text("ordit".to_owned()));
+    harness.run_ok();
+}
+
+/// Two consoles on the shop side by side, each with its results (W21e).
+fn split_panes(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    workspace(harness, fixture);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Backslash);
+    step_until(harness, "a second console", |harness| {
+        harness.state().open_consoles().count() == 2
+    });
+    let second = harness
+        .get_all_by_role(Role::MultilineTextInput)
+        .nth(1)
+        .expect("the second pane's editor");
+    second.focus();
+    harness.run_ok();
+    harness
+        .get_all_by_role(Role::MultilineTextInput)
+        .nth(1)
+        .expect("the second pane's editor")
+        .type_text(SCRIPT_BY_STATUS);
+    harness.run_ok();
+    harness
+        .get_all_by_label("Run all")
+        .nth(1)
+        .expect("the second console's Run all")
+        .click();
+    step_until_visible(harness, "3 rows");
+}
+
+/// Orders by status, for the second pane of `split-panes`.
+const SCRIPT_BY_STATUS: &str = "SELECT status, count(*) AS orders
+FROM orders
+GROUP BY status;
+";
+
+/// A console in Vim mode, turned on from the Code menu: a search's matches highlighted, and a
+/// `:s` typed on the command line (W21i, W21j).
+fn vim_mode(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    workspace(harness, fixture);
+    harness.get_by_label("Code").click();
+    harness.run_ok();
+    harness.get_by_label("Vim mode").click();
+    step_until_visible(harness, "NORMAL");
+    harness.get_by_role(Role::MultilineTextInput).focus();
+    harness.run_ok();
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("gg/orders");
+    harness.key_press(egui::Key::Enter);
+    harness.run_ok();
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text(":%s//order_count/g");
+    step_until_visible(harness, ":%s//order_count/g");
 }
 
 /// The label showing `value` in the grid's `column`, among other labels with the same text

@@ -4227,6 +4227,7 @@ mod tests {
     mod definitions;
     mod diagrams;
     mod dumps;
+    mod editor_ergonomics;
     mod exports;
     mod files;
     mod find;
