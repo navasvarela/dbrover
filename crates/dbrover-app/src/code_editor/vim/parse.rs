@@ -248,6 +248,11 @@ impl Reader<'_> {
         if let Some(motion) = self.motion(key)? {
             return Ok((Command::Move(motion), None));
         }
+        let key = if key == VimKey::Delete {
+            VimKey::Char('x')
+        } else {
+            key
+        };
         let VimKey::Char(c) = key else {
             return Err(Parse::Invalid);
         };

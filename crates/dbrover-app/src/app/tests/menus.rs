@@ -70,7 +70,12 @@ fn check_command(harness: &Harness<'_, DbRoverApp>, command: &AppCommand, state:
         "{label} is enabled when it shouldn't be, or the other way round"
     );
     if command.checked(state).is_some() {
-        assert_eq!(node.role(), Role::RadioButton, "{label}");
+        let role = if command.is_toggle() {
+            Role::CheckBox
+        } else {
+            Role::RadioButton
+        };
+        assert_eq!(node.role(), role, "{label}");
     }
 }
 
@@ -86,6 +91,7 @@ fn lists_every_command_with_its_shortcut_and_state() {
         // The Welcome tab's pane, with the log console focused at start-up.
         panes: 1,
         pane_focused: false,
+        vim: false,
     };
 
     for menu in commands::egui_menu_bar([], &[]) {

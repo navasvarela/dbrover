@@ -15,10 +15,10 @@ pub struct Yanked {
 impl Yanked {
     /// Text from the clipboard: whole lines when it ends with a line break, as Vim takes text
     /// other programs put there.
-    fn from_clipboard(text: &str) -> Self {
+    fn from_clipboard(text: String) -> Self {
         Self {
-            text: text.to_owned(),
             linewise: text.ends_with('\n'),
+            text,
         }
     }
 }
@@ -37,7 +37,9 @@ fn is_clipboard(name: char) -> bool {
     matches!(name, '+' | '*')
 }
 
-#[derive(Debug, Default)]
+/// Every editor's registers: Vim shares them between its buffers, so a yank in one console
+/// puts in another.
+#[derive(Debug, Clone, Default)]
 pub struct Registers {
     held: HashMap<char, Yanked>,
     /// The unnamed register is the clipboard, as with Vim's `clipboard=unnamedplus`.
@@ -53,23 +55,20 @@ pub enum DeleteSize {
 }
 
 impl Registers {
-    pub fn new(system_clipboard: bool) -> Self {
-        Self {
-            held: HashMap::new(),
-            system_clipboard,
-        }
-    }
-
     pub fn set_system_clipboard(&mut self, system_clipboard: bool) {
         self.system_clipboard = system_clipboard;
     }
 
-    /// What `name` (or the unnamed register) holds; `clipboard` is the system clipboard's text,
-    /// when the host could read it.
-    pub fn get(&self, name: Option<char>, clipboard: Option<&str>) -> Option<Yanked> {
+    /// What `name` (or the unnamed register) holds; `read_clipboard` reads the system
+    /// clipboard, for `+` and `*`.
+    pub fn get(
+        &self,
+        name: Option<char>,
+        read_clipboard: impl FnOnce() -> Option<String>,
+    ) -> Option<Yanked> {
         let name = self.resolve(name);
         if is_clipboard(name) {
-            return clipboard.map(Yanked::from_clipboard);
+            return read_clipboard().map(Yanked::from_clipboard);
         }
         self.held.get(&name.to_ascii_lowercase()).cloned()
     }
@@ -193,13 +192,13 @@ mod tests {
 
     #[test]
     fn yanks_and_deletes_go_where_vim_puts_them() {
-        let mut registers = Registers::new(false);
+        let mut registers = Registers::default();
         registers.yank(None, chars("word"));
         registers.delete(None, lines("one\n"), DeleteSize::Small);
         registers.delete(None, lines("two\n"), DeleteSize::Small);
         registers.delete(None, chars("x"), DeleteSize::Small);
         registers.delete(None, chars("("), DeleteSize::Big);
-        let get = |name| registers.get(Some(name), None).map(|yanked| yanked.text);
+        let get = |name| registers.get(Some(name), || None).map(|yanked| yanked.text);
         assert_eq!(get('0').as_deref(), Some("word"));
         assert_eq!(get('1').as_deref(), Some("("));
         assert_eq!(get('2').as_deref(), Some("two\n"));
@@ -210,28 +209,35 @@ mod tests {
 
     #[test]
     fn named_registers_append_and_the_black_hole_keeps_nothing() {
-        let mut registers = Registers::new(false);
+        let mut registers = Registers::default();
         registers.yank(Some('a'), chars("ab"));
         registers.yank(Some('A'), chars("cd"));
-        assert_eq!(registers.get(Some('a'), None), Some(chars("abcd")));
+        assert_eq!(registers.get(Some('a'), || None), Some(chars("abcd")));
         registers.yank(Some('A'), lines("ef\n"));
-        assert_eq!(registers.get(Some('a'), None), Some(lines("abcd\nef\n")));
+        assert_eq!(registers.get(Some('a'), || None), Some(lines("abcd\nef\n")));
         registers.delete(Some('_'), chars("gone"), DeleteSize::Small);
-        assert_eq!(registers.get(None, None), Some(lines("abcd\nef\n")));
+        assert_eq!(registers.get(None, || None), Some(lines("abcd\nef\n")));
     }
 
     #[test]
     fn the_clipboard_registers_are_the_hosts() {
-        let mut registers = Registers::new(false);
+        let mut registers = Registers::default();
         assert_eq!(
             registers.yank(Some('+'), chars("out")),
             Some("out".to_owned())
         );
-        assert_eq!(registers.get(Some('*'), Some("in\n")), Some(lines("in\n")));
+        assert_eq!(
+            registers.get(Some('*'), || Some("in\n".to_owned())),
+            Some(lines("in\n"))
+        );
         assert_eq!(registers.yank(None, chars("kept")), None);
 
-        let mut shared = Registers::new(true);
+        let mut shared = Registers::default();
+        shared.set_system_clipboard(true);
         assert_eq!(shared.yank(None, chars("out")), Some("out".to_owned()));
-        assert_eq!(shared.get(None, Some("in")), Some(chars("in")));
+        assert_eq!(
+            shared.get(None, || Some("in".to_owned())),
+            Some(chars("in"))
+        );
     }
 }

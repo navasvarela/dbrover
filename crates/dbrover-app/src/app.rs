@@ -923,6 +923,15 @@ impl DbRoverApp {
         self.send(Command::SaveSettings(settings));
     }
 
+    /// Turns the editors' Vim mode on or off, and writes it to `settings.toml`.
+    fn toggle_vim(&mut self) {
+        let mut settings = self.settings.settings().clone();
+        settings.editor.vim = !settings.editor.vim;
+        tracing::info!(on = settings.editor.vim, "vim mode toggled");
+        self.settings.set(settings.clone());
+        self.send(Command::SaveSettings(settings));
+    }
+
     /// Asks for a SQL file, and opens it.
     fn choose_sql_file(&mut self) {
         if let Some(path) = (self.pick_sql_file)() {
@@ -1064,6 +1073,7 @@ impl DbRoverApp {
                     keymap::Action::Settings,
                     keymap::Action::QuickOpen,
                     keymap::Action::Commands,
+                    keymap::Action::ToggleVim,
                     keymap::Action::SplitRight,
                     keymap::Action::SplitDown,
                     keymap::Action::MoveToNextPane,
@@ -2980,6 +2990,7 @@ impl DbRoverApp {
             subject: self.action_subject_kind(),
             panes: workspace::pane_count(&self.dock),
             pane_focused: workspace::has_focused_pane(&self.dock),
+            vim: self.settings.settings().editor.vim,
         }
     }
 
@@ -3019,6 +3030,7 @@ impl DbRoverApp {
             }
             AppCommand::QuickOpen => self.quick_open.open(quick_open::Search::Everything),
             AppCommand::ShowCommands => self.quick_open.open(quick_open::Search::Commands),
+            AppCommand::ToggleVim => self.toggle_vim(),
             AppCommand::SplitRight => self.split_focused_console(workspace::SplitDirection::Right),
             AppCommand::SplitDown => self.split_focused_console(workspace::SplitDirection::Down),
             AppCommand::MoveToNextPane => {
@@ -4221,6 +4233,7 @@ mod tests {
     mod search;
     mod settings;
     mod title_bar;
+    mod vim;
 
     use std::path::Path;
     use std::sync::Arc;

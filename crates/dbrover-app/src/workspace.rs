@@ -616,6 +616,7 @@ impl TabViewer for Panels<'_> {
                     defaults: &reports::limit_defaults(&self.settings.settings().reports),
                     keymap: self.keymap,
                     lint: self.lint,
+                    editor: self.settings.settings().editor,
                 },
                 self.report_actions,
             ),
@@ -689,6 +690,7 @@ impl TabViewer for Panels<'_> {
                         },
                         snippets: &snippets,
                         basemap: basemap.as_ref(),
+                        editor: self.settings.settings().editor,
                     };
                     let mut actions = Vec::new();
                     console::show(ui, query_console, &context, &mut actions);

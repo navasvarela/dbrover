@@ -50,6 +50,9 @@ dbrover-store = { path = "crates/dbrover-store" }
 dbrover-tls = { path = "crates/dbrover-tls" }
 
 anyhow = "1.0.104"
+# The system clipboard, read for Vim's `"+` and `"*` registers (W21i): egui only hands the
+# clipboard over on a paste. eframe already builds it; no image support is needed here.
+arboard = { version = "3.7.0", default-features = false }
 # Arrow's arrays and schemas, for the batches of a report's columnar sources (ADR 0007). The
 # version the `duckdb` crate builds, so a batch reaches DuckDB's appender as it is: bump them only
 # together with `duckdb`.

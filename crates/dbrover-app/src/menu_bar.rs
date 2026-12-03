@@ -66,8 +66,10 @@ fn entries(
 
 /// Draws one command and says whether it was clicked.
 fn item(ui: &mut Ui, command: &AppCommand, state: &CommandState, keymap: &Keymap) -> bool {
-    if let Some(checked) = command.checked(state) {
-        return choice(ui, command, checked);
+    match command.checked(state) {
+        Some(checked) if command.is_toggle() => return toggle(ui, command, checked),
+        Some(checked) => return choice(ui, command, checked),
+        None => {}
     }
     let mut button = Button::new(command.label());
     if let Some(shortcut) = command.shortcuts(keymap).first() {
@@ -81,6 +83,15 @@ fn item(ui: &mut Ui, command: &AppCommand, state: &CommandState, keymap: &Keymap
         response = response.on_disabled_hover_text(reason);
     }
     response.clicked()
+}
+
+/// A setting turned on or off from the menu, such as Vim mode.
+fn toggle(ui: &mut Ui, command: &AppCommand, mut checked: bool) -> bool {
+    let clicked = ui.checkbox(&mut checked, command.label()).clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
 }
 
 /// One of a set of choices, such as a theme: marked when picked, and announced as a radio

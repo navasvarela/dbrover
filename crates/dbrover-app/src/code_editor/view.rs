@@ -4,12 +4,15 @@
 
 use std::ops::Range;
 
+use dbrover_store::EditorSettings;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::{TextEditOutput, TextEditState};
-use egui::{Id, Margin, TextEdit, Ui, vec2};
+use egui::{Color32, EventFilter, Id, Margin, TextEdit, Ui, vec2};
 
 use super::CodeEditor;
 use super::highlight::{self, Highlighter, Marks};
+use super::vim::Mode;
+use super::vim_view::{self, VimLanguage};
 use crate::theme::Palette;
 
 /// How bad a problem is, which decides its squiggle's colour.
@@ -41,6 +44,10 @@ pub struct EditorView<'a, P> {
     pub highlighter: &'a dyn Highlighter,
     pub marks: &'a Marks,
     pub problems: &'a [P],
+    /// Vim mode and the line numbers, as set in Settings › Editor.
+    pub settings: EditorSettings,
+    /// What Vim mode needs of the text's language.
+    pub language: VimLanguage<'a>,
 }
 
 /// Draws the editor, filling the height `ui` has left, and keeps the editor's selection up to
@@ -51,37 +58,84 @@ pub fn edit<P: EditorProblem>(
     editor: &mut CodeEditor,
     view: &EditorView<'_, P>,
 ) -> TextEditOutput {
+    if !view.settings.vim {
+        editor.vim = None;
+    }
     let reveal = move_cursor(ui, editor, view.id);
+    let vim_frame = view.settings.vim.then(|| {
+        vim_view::before_show(
+            ui,
+            editor,
+            view.id,
+            view.language,
+            view.settings.vim_system_clipboard,
+        )
+    });
+    let vim_mode = editor.vim_mode();
     let mut layouter = highlight::layouter(view.highlighter, view.marks);
     let gutter_width = gutter_width(ui, &editor.text);
-    let output = TextEdit::multiline(&mut editor.text)
-        .id(view.id)
-        .code_editor()
-        .hint_text(view.hint_text)
-        // Fills the height given by `min_size`; one row keeps it from overflowing that height
-        // when the editor is short.
-        .desired_rows(1)
-        .desired_width(f32::INFINITY)
-        .min_size(vec2(0.0, ui.available_height()))
-        .margin(Margin {
-            left: gutter_width,
-            ..TEXT_MARGIN
+    let mut output = ui
+        .scope(|ui| {
+            // Vim's own cursor is drawn after, except while typing.
+            if vim_mode.is_some_and(|mode| mode != Mode::Insert) {
+                ui.visuals_mut().text_cursor.stroke.color = Color32::TRANSPARENT;
+            }
+            TextEdit::multiline(&mut editor.text)
+                .id(view.id)
+                .code_editor()
+                .event_filter(EventFilter {
+                    // Esc leaves insert mode in Vim, rather than the editor.
+                    escape: vim_mode.is_some(),
+                    ..CODE_EDITOR_KEYS
+                })
+                .hint_text(view.hint_text)
+                // Fills the height given by `min_size`; one row keeps it from overflowing that
+                // height when the editor is short.
+                .desired_rows(1)
+                .desired_width(f32::INFINITY)
+                .min_size(vec2(0.0, ui.available_height()))
+                .margin(Margin {
+                    left: gutter_width,
+                    ..TEXT_MARGIN
+                })
+                .layouter(&mut layouter)
+                .show(ui)
         })
-        .layouter(&mut layouter)
-        .show(ui);
+        .inner;
     if let Some(cursor) = reveal {
         let rect = output.galley.pos_from_cursor(cursor.primary);
         let rect = rect.translate(output.galley_pos.to_vec2());
         ui.scroll_to_rect(rect, Some(egui::Align::Center));
     }
-    line_numbers(ui, &output);
     editor.problem_rects = squiggles(ui, &editor.text, view.problems, &output);
     problem_tooltip(ui, &editor.problem_rects, view.problems, &output);
-    if let Some(cursor) = output.cursor_range {
-        editor.selection = byte_range(&editor.text, &cursor);
+    match vim_frame {
+        Some(frame) => vim_view::after_show(ui, editor, &mut output, frame),
+        None => {
+            if let Some(cursor) = output.cursor_range {
+                editor.selection = byte_range(&editor.text, &cursor);
+            }
+        }
     }
+    let numbering = if view.settings.relative_line_numbers {
+        Numbering::Relative {
+            cursor_line: line_of(&editor.text, editor.selection.end),
+        }
+    } else {
+        Numbering::Absolute
+    };
+    line_numbers(ui, &output, numbering);
     output
 }
+
+/// The keys a code editor keeps rather than moving the focus with: Tab indents, and the
+/// arrows move the cursor.
+const CODE_EDITOR_KEYS: EventFilter = EventFilter {
+    tab: true,
+    horizontal_arrows: true,
+    vertical_arrows: true,
+    escape: false,
+};
 
 /// Applies a cursor move or selection requested from outside the editor, and returns it so
 /// the editor scrolls to it. A cursor move also focuses the editor; a selection (a match the
@@ -101,6 +155,12 @@ fn move_cursor(ui: &Ui, editor: &mut CodeEditor, editor_id: Id) -> Option<CCurso
     };
     let char_at = |offset: usize| CCursor::new(char_index(&editor.text, offset));
     let cursor = CCursorRange::two(char_at(range.start), char_at(range.end));
+    if let Some(vim) = &mut editor.vim {
+        match editor.replaced_text.take() {
+            Some(before) => vim.record(before, &editor.text, range.start),
+            None => vim.put_cursor(range.start),
+        }
+    }
     let mut state = TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
     if let Some(before) = editor.replaced_text.take() {
         let mut undoer = state.undoer();
@@ -234,7 +294,7 @@ fn problem_tooltip<P: EditorProblem>(
 }
 
 /// The character index of byte `offset`, as the editor's galley counts.
-fn char_index(text: &str, offset: usize) -> usize {
+pub(super) fn char_index(text: &str, offset: usize) -> usize {
     text.get(..offset).unwrap_or(text).chars().count()
 }
 
@@ -255,9 +315,39 @@ fn gutter_width(ui: &Ui, text: &str) -> i8 {
     width.ceil().min(f32::from(i8::MAX)) as i8
 }
 
+/// How the gutter numbers lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Numbering {
+    Absolute,
+    /// Each line by how far it is from the cursor's, which shows its own number, as with
+    /// Vim's `number` and `relativenumber` together.
+    Relative {
+        cursor_line: usize,
+    },
+}
+
+impl Numbering {
+    fn label(self, line: usize) -> String {
+        match self {
+            Self::Relative { cursor_line } if line != cursor_line => {
+                line.abs_diff(cursor_line).to_string()
+            }
+            _ => (line + 1).to_string(),
+        }
+    }
+}
+
+/// The line, from 0, byte `offset` is on.
+fn line_of(text: &str, offset: usize) -> usize {
+    text.as_bytes()[..offset.min(text.len())]
+        .iter()
+        .filter(|&&byte| byte == b'\n')
+        .count()
+}
+
 /// Numbers each line of the editor's text in the gutter. A line that wraps is numbered on
 /// its first row only.
-fn line_numbers(ui: &Ui, output: &TextEditOutput) {
+fn line_numbers(ui: &Ui, output: &TextEditOutput, numbering: Numbering) {
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let color = ui.visuals().weak_text_color();
     let right_edge = output.galley_pos.x - GUTTER_GAP;
@@ -268,7 +358,7 @@ fn line_numbers(ui: &Ui, output: &TextEditOutput) {
         ui.painter().text(
             egui::pos2(right_edge, y),
             egui::Align2::RIGHT_CENTER,
-            (line + 1).to_string(),
+            numbering.label(line),
             font.clone(),
             color,
         );
@@ -303,5 +393,14 @@ mod tests {
         assert_eq!(line_starts(&[false, true, true, false]), [0, 2, 3]);
         assert_eq!(line_starts(&[false]), [0]);
         assert!(line_starts(&[]).is_empty());
+    }
+
+    #[test]
+    fn relative_numbers_count_from_the_cursors_line() {
+        let relative = Numbering::Relative { cursor_line: 2 };
+        let labels: Vec<String> = (0..5).map(|line| relative.label(line)).collect();
+        assert_eq!(labels, ["2", "1", "3", "1", "2"]);
+        assert_eq!(Numbering::Absolute.label(4), "5");
+        assert_eq!(line_of("a\nb\nc", 4), 2);
     }
 }

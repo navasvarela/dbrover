@@ -83,7 +83,10 @@ impl Category {
     pub fn summary(self) -> &'static str {
         match self {
             Self::Appearance => "How DbRover looks.",
-            Self::Editor => "How SQL is formatted, and what the console checks while you type.",
+            Self::Editor => {
+                "The keys the editors take, how SQL is formatted, and what the console checks \
+                 while you type."
+            }
             Self::Grid => "What a result's grid keeps of each value.",
             Self::ValuePanel => "What the value panel's map draws behind shapes.",
             Self::History => "How long the query history keeps what ran.",
@@ -107,6 +110,12 @@ impl Category {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
     Theme,
+    /// The editors take Vim's keys (W21i).
+    Vim,
+    /// Vim's unnamed register is the system clipboard.
+    VimSystemClipboard,
+    /// The line numbers count from the cursor's line.
+    RelativeLineNumbers,
     KeywordCase,
     IndentWidth,
     AskDatabase,
@@ -136,6 +145,9 @@ impl Setting {
     pub fn all() -> Vec<Self> {
         let mut settings = vec![
             Self::Theme,
+            Self::Vim,
+            Self::VimSystemClipboard,
+            Self::RelativeLineNumbers,
             Self::KeywordCase,
             Self::IndentWidth,
             Self::AskDatabase,
@@ -165,9 +177,13 @@ impl Setting {
     pub fn category(self) -> Category {
         match self {
             Self::Theme => Category::Appearance,
-            Self::KeywordCase | Self::IndentWidth | Self::AskDatabase | Self::Lint(_) => {
-                Category::Editor
-            }
+            Self::Vim
+            | Self::VimSystemClipboard
+            | Self::RelativeLineNumbers
+            | Self::KeywordCase
+            | Self::IndentWidth
+            | Self::AskDatabase
+            | Self::Lint(_) => Category::Editor,
             Self::KeptInGrid | Self::ReadForPanel => Category::Grid,
             Self::MapBackground => Category::ValuePanel,
             Self::HistoryAge | Self::HistoryCount => Category::History,
@@ -185,6 +201,8 @@ impl Setting {
     pub fn section(self) -> &'static str {
         match self {
             Self::Theme => "Theme",
+            Self::Vim | Self::VimSystemClipboard => "Vim mode",
+            Self::RelativeLineNumbers => "Line numbers",
             Self::KeywordCase | Self::IndentWidth => "SQL formatting",
             Self::AskDatabase | Self::Lint(_) => "Problems while typing",
             Self::KeptInGrid | Self::ReadForPanel => "Binary values",
@@ -203,6 +221,9 @@ impl Setting {
     pub fn title(self) -> Cow<'static, str> {
         match self {
             Self::Theme => "Theme".into(),
+            Self::Vim => "Use Vim's keys in the editors".into(),
+            Self::VimSystemClipboard => "Yank to and put from the system clipboard".into(),
+            Self::RelativeLineNumbers => "Number lines from the cursor's line".into(),
             Self::KeywordCase => "Keywords".into(),
             Self::IndentWidth => "Indent".into(),
             Self::AskDatabase => "Ask the database to prepare statements".into(),
@@ -227,6 +248,18 @@ impl Setting {
     pub fn description(self) -> Option<Cow<'static, str>> {
         let text: Cow<'static, str> = match self {
             Self::Theme => "The View menu switches it too.".into(),
+            Self::Vim => {
+                "Normal, insert and visual mode, in consoles and reports. Code › Vim mode \
+                 switches it too. On Linux and Windows the keymap's Ctrl keys come first: \
+                 unbind one in keymap.toml to give it to Vim."
+                    .into()
+            }
+            Self::VimSystemClipboard => {
+                "As Vim's clipboard=unnamedplus. \"+ and \"* reach the clipboard either way.".into()
+            }
+            Self::RelativeLineNumbers => {
+                "The cursor's line shows its own number, as with Vim's relativenumber.".into()
+            }
             Self::KeywordCase => "How Format SQL writes keywords.".into(),
             Self::IndentWidth => return None,
             Self::AskDatabase => "In connected consoles. Nothing runs.".into(),
@@ -285,6 +318,9 @@ impl Setting {
     fn keywords(self) -> &'static [&'static str] {
         match self {
             Self::Theme => &["dark", "light", "system", "colour", "color"],
+            Self::Vim => &["vim", "modal", "keys", "keybindings", "normal", "insert"],
+            Self::VimSystemClipboard => &["vim", "clipboard", "register", "copy", "paste"],
+            Self::RelativeLineNumbers => &["relative", "gutter", "vim", "relativenumber"],
             Self::KeywordCase => &["format", "upper", "lower", "case"],
             Self::IndentWidth => &["format", "spaces", "width"],
             Self::AskDatabase | Self::Lint(_) => &["lint", "check", "warning"],
@@ -374,6 +410,15 @@ mod tests {
         };
 
         assert_eq!(found("DARK"), [Setting::Theme]);
+        assert_eq!(
+            found("vim"),
+            [
+                Setting::Vim,
+                Setting::VimSystemClipboard,
+                Setting::RelativeLineNumbers
+            ]
+        );
+        assert_eq!(found("clipboard"), [Setting::VimSystemClipboard]);
         assert_eq!(found("indent"), [Setting::IndentWidth]);
         assert_eq!(
             found("history delete"),

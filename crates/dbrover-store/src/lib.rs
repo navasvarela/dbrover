@@ -79,9 +79,9 @@ pub use saved_dumps::{
 };
 pub use secrets::{Secret, SecretError, SecretStore, os_keychain};
 pub use settings::{
-    ActivitySettings, DataSearchSettings, DumpSettings, ExplorerSettings, FormatSettings,
-    GridSettings, HistorySettings, KeywordCase, LintSettings, MapBackground, ReportSettings,
-    Settings, SettingsError, SettingsFile, UpdateSettings, ValuePanelSettings,
+    ActivitySettings, DataSearchSettings, DumpSettings, EditorSettings, ExplorerSettings,
+    FormatSettings, GridSettings, HistorySettings, KeywordCase, LintSettings, MapBackground,
+    ReportSettings, Settings, SettingsError, SettingsFile, UpdateSettings, ValuePanelSettings,
 };
 pub use settings_folder::{
     CONFIG_DIR_FLAG, CONFIG_DIR_VARIABLE, ChosenFolder, ChosenFolderError, ChosenFolderFile,

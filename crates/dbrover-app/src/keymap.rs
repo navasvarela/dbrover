@@ -47,6 +47,8 @@ pub enum Action {
     QuickOpen,
     /// Open Quick open on the menus' commands.
     Commands,
+    /// Turn the editors' Vim mode on or off (W21i).
+    ToggleVim,
     /// Run the statement at the cursor straight into a file.
     RunToFile,
     /// Copy the selected cells as TSV with a header line.
@@ -64,7 +66,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::Complete,
         Self::RunCurrent,
         Self::RunAll,
@@ -91,6 +93,7 @@ impl Action {
         Self::FindPrevious,
         Self::Settings,
         Self::QuickOpen,
+        Self::ToggleVim,
         Self::Commands,
         Self::RunToFile,
         Self::CopyWithHeaders,
@@ -139,6 +142,7 @@ impl Action {
             Self::FindPrevious => "editor.find-previous",
             Self::Settings => "app.settings",
             Self::QuickOpen => "app.quick-open",
+            Self::ToggleVim => "editor.toggle-vim",
             Self::Commands => "app.commands",
             Self::RunToFile => "console.run-to-file",
             Self::CopyWithHeaders => "grid.copy-with-headers",
@@ -183,6 +187,7 @@ impl Action {
             Self::FindPrevious => "Go to the previous match",
             Self::Settings => "Open the settings",
             Self::QuickOpen => "Go to a tab, file, report or data source by its name",
+            Self::ToggleVim => "Turn the editors' Vim mode on or off",
             Self::Commands => "Run a menu command by its name",
             Self::RunToFile => "Run the statement at the cursor straight into a file",
             Self::CopyWithHeaders => "Copy the selected cells with their column names",
@@ -267,7 +272,8 @@ impl Action {
             | Self::Rollback
             | Self::CopyAs(_)
             | Self::SplitDown
-            | Self::MoveToNextPane => Vec::new(),
+            | Self::MoveToNextPane
+            | Self::ToggleVim => Vec::new(),
         }
     }
 }

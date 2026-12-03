@@ -9,6 +9,8 @@ pub enum VimKey {
     Esc,
     Enter,
     Backspace,
+    /// The Delete key, which deletes forward: `x` outside insert mode.
+    Delete,
     Left,
     Right,
     Up,
@@ -19,8 +21,9 @@ pub enum VimKey {
     Ctrl(char),
 }
 
-/// Reads keys written as Vim's manual writes them: `d2w`, `ciwfoo<Esc>`, `<C-r>`. Used by the
-/// tests, and by `.` to keep a change's keys.
+/// Reads keys written as Vim's manual writes them: `d2w`, `ciwfoo<Esc>`, `<C-r>`, for the
+/// tests' cases.
+#[cfg(test)]
 pub fn parse_keys(written: &str) -> Vec<VimKey> {
     let mut keys = Vec::new();
     let mut rest = written;
@@ -39,12 +42,14 @@ pub fn parse_keys(written: &str) -> Vec<VimKey> {
     keys
 }
 
+#[cfg(test)]
 fn named(name: &str) -> Option<VimKey> {
     let lower = name.to_ascii_lowercase();
     let key = match lower.as_str() {
         "esc" => VimKey::Esc,
         "cr" | "enter" => VimKey::Enter,
         "bs" => VimKey::Backspace,
+        "del" => VimKey::Delete,
         "left" => VimKey::Left,
         "right" => VimKey::Right,
         "up" => VimKey::Up,
@@ -74,6 +79,7 @@ impl fmt::Display for VimKey {
             Self::Esc => f.write_str("<Esc>"),
             Self::Enter => f.write_str("<CR>"),
             Self::Backspace => f.write_str("<BS>"),
+            Self::Delete => f.write_str("<Del>"),
             Self::Left => f.write_str("<Left>"),
             Self::Right => f.write_str("<Right>"),
             Self::Up => f.write_str("<Up>"),

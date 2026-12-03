@@ -57,6 +57,15 @@ fn control(ui: &mut Ui, setting: Setting, title: &str, draft: &mut Draft<'_>) {
     let settings = &mut draft.settings;
     match setting {
         Setting::Theme => theme(ui, &mut draft.theme),
+        Setting::Vim => {
+            form::toggle(ui, &mut settings.editor.vim, title);
+        }
+        Setting::VimSystemClipboard => {
+            form::toggle(ui, &mut settings.editor.vim_system_clipboard, title);
+        }
+        Setting::RelativeLineNumbers => {
+            form::toggle(ui, &mut settings.editor.relative_line_numbers, title);
+        }
         Setting::KeywordCase => keyword_case(ui, &mut settings.format.keyword_case),
         Setting::IndentWidth => indent_width(ui, &mut settings.format.indent_width),
         Setting::AskDatabase => {

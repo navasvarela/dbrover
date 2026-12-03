@@ -9,19 +9,15 @@ pub mod find_bar;
 pub mod fuzzy;
 pub mod highlight;
 mod view;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the editor hands its keys to the Vim mode from W21i on"
-    )
-)]
 pub mod vim;
+mod vim_input;
+mod vim_view;
 
 use std::ops::Range;
 
 pub use find::{FindBar, Found};
 pub use view::{EditorProblem, EditorView, Severity, edit};
+pub use vim_view::{VimLanguage, mode_line};
 
 /// An editor's text, and what the editor needs between frames besides egui's own state.
 #[derive(Debug, Default)]
@@ -43,6 +39,8 @@ pub struct CodeEditor {
     /// Where each problem's squiggle was drawn last frame, with the problem's index, for
     /// hovering.
     problem_rects: Vec<(egui::Rect, usize)>,
+    /// Vim mode's state, while it is on.
+    vim: Option<vim_view::VimEditor>,
 }
 
 impl CodeEditor {
@@ -107,6 +105,22 @@ impl CodeEditor {
         self.replaced_text = Some(std::mem::replace(&mut self.text, text));
         self.select(selection);
         true
+    }
+
+    /// Vim mode's mode, while it is on.
+    pub fn vim_mode(&self) -> Option<vim::Mode> {
+        self.vim.as_ref().map(vim_view::VimEditor::mode)
+    }
+
+    /// Vim mode's mode line: the mode, and the keys of a command not finished yet.
+    pub fn vim_status(&self) -> Option<(vim::Mode, String)> {
+        self.vim.as_ref().map(|vim| (vim.mode(), vim.pending()))
+    }
+
+    /// Whether keys typed go into the text: always, unless Vim mode is on and not in insert
+    /// or replace mode. A completion list opens only then.
+    pub fn is_typing(&self) -> bool {
+        self.vim_mode().is_none_or(vim::Mode::is_typing)
     }
 
     /// Where each problem's squiggle was drawn last frame, for tests to hover over.

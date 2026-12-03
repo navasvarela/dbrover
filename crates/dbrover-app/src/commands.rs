@@ -47,6 +47,8 @@ pub enum AppCommand {
     Format,
     FormatAll,
     ToggleComment,
+    /// Turns the editors' Vim mode on or off (W21i).
+    ToggleVim,
     RunToFile,
     CheckForUpdates,
     About,
@@ -86,6 +88,8 @@ pub struct CommandState {
     /// How many panes the main area has, and whether one of them has the focus.
     pub panes: usize,
     pub pane_focused: bool,
+    /// The editors take Vim's keys.
+    pub vim: bool,
 }
 
 impl AppCommand {
@@ -105,6 +109,7 @@ impl AppCommand {
             Self::Format => keymap::Action::Format.id(),
             Self::FormatAll => keymap::Action::FormatAll.id(),
             Self::ToggleComment => keymap::Action::ToggleComment.id(),
+            Self::ToggleVim => keymap::Action::ToggleVim.id(),
             Self::RunToFile => keymap::Action::RunToFile.id(),
             Self::ShowSettings => keymap::Action::Settings.id(),
             Self::QuickOpen => keymap::Action::QuickOpen.id(),
@@ -174,6 +179,7 @@ impl AppCommand {
             Self::Format => "Format",
             Self::FormatAll => "Format all",
             Self::ToggleComment => "Toggle comment",
+            Self::ToggleVim => "Vim mode",
             Self::RunToFile => "Run to file…",
             Self::CheckForUpdates => "Check for updates…",
             Self::About => "About DbRover",
@@ -194,6 +200,7 @@ impl AppCommand {
             Self::Format => Some(keymap::Action::Format),
             Self::FormatAll => Some(keymap::Action::FormatAll),
             Self::ToggleComment => Some(keymap::Action::ToggleComment),
+            Self::ToggleVim => Some(keymap::Action::ToggleVim),
             Self::RunToFile => Some(keymap::Action::RunToFile),
             Self::ShowSettings => Some(keymap::Action::Settings),
             Self::QuickOpen => Some(keymap::Action::QuickOpen),
@@ -240,6 +247,7 @@ impl AppCommand {
             keymap::Action::Format => Some(Self::Format),
             keymap::Action::FormatAll => Some(Self::FormatAll),
             keymap::Action::ToggleComment => Some(Self::ToggleComment),
+            keymap::Action::ToggleVim => Some(Self::ToggleVim),
             keymap::Action::RunToFile => Some(Self::RunToFile),
             keymap::Action::Settings => Some(Self::ShowSettings),
             keymap::Action::QuickOpen => Some(Self::QuickOpen),
@@ -329,9 +337,16 @@ impl AppCommand {
     }
 
     /// Whether the item shows as picked, for commands that are one of a set of choices.
+    /// Whether the command turns one thing on or off, a checkbox, rather than picking one of
+    /// a set, a radio button.
+    pub fn is_toggle(&self) -> bool {
+        matches!(self, Self::ToggleVim)
+    }
+
     pub fn checked(&self, state: &CommandState) -> Option<bool> {
         match self {
             Self::Theme(preference) => Some(*preference == state.theme),
+            Self::ToggleVim => Some(state.vim),
             _ => None,
         }
     }
@@ -724,6 +739,8 @@ fn code() -> Menu {
             Entry::Command(AppCommand::ToggleComment),
             Entry::Separator,
             Entry::Command(AppCommand::RunToFile),
+            Entry::Separator,
+            Entry::Command(AppCommand::ToggleVim),
         ],
     }
 }
@@ -775,6 +792,7 @@ mod tests {
         subject: None,
         panes: 0,
         pane_focused: false,
+        vim: false,
     };
 
     fn menu<'a>(menus: &'a [Menu], title: &str) -> &'a Menu {
@@ -942,6 +960,12 @@ mod tests {
         .collect();
         assert_eq!(checked, [Some(false), Some(false), Some(true)]);
         assert_eq!(AppCommand::About.checked(&dark), None);
+        let vim = CommandState {
+            vim: true,
+            ..NOTHING_OPEN
+        };
+        assert_eq!(AppCommand::ToggleVim.checked(&vim), Some(true));
+        assert_eq!(AppCommand::ToggleVim.checked(&NOTHING_OPEN), Some(false));
     }
 
     #[test]

@@ -23,26 +23,22 @@ mod typing;
 use std::ops::Range;
 
 pub use keys::VimKey;
+pub use registers::Registers;
 
 use self::edit::Case;
 use self::history::{History, Snapshot};
 use self::motion::{Context, Find, Motion, Moved, Reach};
 use self::parse::{Command, Edit, Entry, Operator, Parse, Parsed, Scroll, Side, Target, parse};
 use self::range::{delete_size, lines_from, lines_of, operator_range, yanked};
-use self::registers::{DeleteSize, Registers, Yanked};
+use self::registers::{DeleteSize, Yanked};
 use self::text::Text;
 use self::text_object::Selected;
 use self::typing::{Typing, type_key};
 use super::comment::toggle_line_comment;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct VimOptions {
-    /// The unnamed register is the system clipboard, as with Vim's `clipboard=unnamedplus`.
-    pub system_clipboard: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    #[default]
     Normal,
     Insert,
     Replace,
@@ -53,11 +49,23 @@ pub enum Mode {
 }
 
 impl Mode {
-    fn is_visual(self) -> bool {
+    /// The mode as Vim's mode line shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "NORMAL",
+            Self::Insert => "INSERT",
+            Self::Replace => "REPLACE",
+            Self::Visual => "VISUAL",
+            Self::VisualLine => "VISUAL LINE",
+            Self::InsertCommand => "(insert)",
+        }
+    }
+
+    pub fn is_visual(self) -> bool {
         matches!(self, Self::Visual | Self::VisualLine)
     }
 
-    fn is_typing(self) -> bool {
+    pub fn is_typing(self) -> bool {
         matches!(self, Self::Insert | Self::Replace)
     }
 }
@@ -67,6 +75,15 @@ impl Mode {
 pub struct Buffer {
     pub text: String,
     pub cursor: usize,
+}
+
+impl From<&Buffer> for Snapshot {
+    fn from(buffer: &Buffer) -> Self {
+        Self {
+            text: buffer.text.clone(),
+            cursor: buffer.cursor,
+        }
+    }
 }
 
 /// What the machine needs from the editor besides the text.
@@ -79,8 +96,15 @@ pub struct Host<'a> {
     /// The first line shown, and how many are shown, for `H`, `M`, `L` and the scrolling keys.
     pub first_visible_line: usize,
     pub visible_lines: usize,
-    /// The system clipboard's text, when the editor could read it, for `"+` and `"*`.
-    pub clipboard: Option<&'a str>,
+    /// Reads the system clipboard's text, for `"+` and `"*`: only when one of them is put,
+    /// since reading it asks the system.
+    pub read_clipboard: Option<fn() -> Option<String>>,
+}
+
+impl Host<'_> {
+    fn clipboard(&self) -> Option<String> {
+        self.read_clipboard.and_then(|read| read())
+    }
 }
 
 /// What the editor does for the machine.
@@ -100,11 +124,12 @@ pub enum ScrollTo {
     Bottom,
 }
 
-#[derive(Debug)]
+/// One editor's Vim state. The registers are not part of it: every editor shares them, as
+/// Vim's buffers do.
+#[derive(Debug, Default)]
 pub struct Vim {
     mode: Mode,
     pending: Vec<VimKey>,
-    registers: Registers,
     history: History,
     /// The column `j` and `k` aim for; `usize::MAX` after `$`.
     want_column: usize,
@@ -170,6 +195,7 @@ struct Editing<'a> {
     cursor: usize,
     statements: Vec<Range<usize>>,
     host: &'a Host<'a>,
+    registers: &'a mut Registers,
     requests: Vec<Request>,
 }
 
@@ -194,29 +220,6 @@ impl Editing<'_> {
 }
 
 impl Vim {
-    pub fn new(options: VimOptions) -> Self {
-        Self {
-            mode: Mode::Normal,
-            pending: Vec::new(),
-            registers: Registers::new(options.system_clipboard),
-            history: History::default(),
-            want_column: 0,
-            left_cursor: None,
-            last_find: None,
-            visual_anchor: 0,
-            insertion: None,
-            last_change: None,
-            last_insert: None,
-            change_start: None,
-            awaiting_register: false,
-        }
-    }
-
-    pub fn set_options(&mut self, options: VimOptions) {
-        self.registers
-            .set_system_clipboard(options.system_clipboard);
-    }
-
     pub fn mode(&self) -> Mode {
         self.mode
     }
@@ -237,17 +240,82 @@ impl Vim {
         Some(text.byte(range.start)..text.byte(range.end))
     }
 
+    /// The visual selection's other end, a byte offset: the cursor's side is the one it is
+    /// at.
+    pub fn visual_anchor(&self) -> usize {
+        self.visual_anchor
+    }
+
     /// Back to normal mode, leaving the text as it is: the editor lost the keyboard, or Vim
     /// mode was turned on.
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self, buffer: &Buffer) {
+        if let Some(start) = self.change_start.take()
+            && start.text != buffer.text
+        {
+            self.history.record(start);
+        }
         self.mode = Mode::Normal;
         self.pending.clear();
         self.insertion = None;
         self.awaiting_register = false;
-        self.change_start = None;
     }
 
-    pub fn handle(&mut self, key: VimKey, buffer: &mut Buffer, host: &Host<'_>) -> Vec<Request> {
+    /// The text was replaced from outside the machine (formatted, a comment toggled,
+    /// reloaded from its file): one `u` takes the replacement back. A change under way is kept
+    /// as a step of its own first, and goes on from the new text.
+    pub fn record(&mut self, before: &Buffer, after: &Buffer) {
+        if let Some(start) = self.change_start.take()
+            && start.text != before.text
+        {
+            self.history.record(start);
+        }
+        self.history.record(Snapshot::from(before));
+        if self.mode.is_typing() {
+            self.change_start = Some(Snapshot::from(after));
+        }
+        self.left_cursor = None;
+    }
+
+    /// The pointer moved the cursor to `selection.end`, selecting from `selection.start` when
+    /// it dragged. In normal and visual mode a drag selects in visual mode and a click leaves
+    /// it; while typing, the cursor only moves, a drag ending where it ended.
+    pub fn pointer_moved(&mut self, selection: Range<usize>, buffer: &mut Buffer) {
+        let text = Text::new(&buffer.text);
+        let mut cursor = text.index_of_byte(selection.end);
+        self.pending.clear();
+        self.left_cursor = None;
+        if self.mode.is_typing() || self.mode == Mode::InsertCommand {
+            buffer.cursor = text.byte(cursor);
+            return;
+        }
+        if selection.start == selection.end {
+            self.mode = Mode::Normal;
+        } else {
+            let mut anchor = text.index_of_byte(selection.start);
+            // The selection's far end is past its last character, where visual mode's cursor
+            // or anchor is on it.
+            if cursor > anchor {
+                cursor -= 1;
+            } else {
+                anchor -= 1;
+            }
+            self.visual_anchor = text.byte(anchor);
+            if !self.mode.is_visual() {
+                self.mode = Mode::Visual;
+            }
+        }
+        buffer.cursor = text.byte(cursor.min(text.last_column(cursor)));
+    }
+
+    /// One key, which may change the text and move the cursor; returns what the editor is to
+    /// do for it.
+    pub fn handle(
+        &mut self,
+        key: VimKey,
+        buffer: &mut Buffer,
+        host: &Host<'_>,
+        registers: &mut Registers,
+    ) -> Vec<Request> {
         let text = Text::new(&buffer.text);
         let cursor = text.index_of_byte(buffer.cursor);
         if self.left_cursor != Some(buffer.cursor) {
@@ -263,6 +331,7 @@ impl Vim {
             cursor,
             statements,
             host,
+            registers,
             requests: Vec::new(),
         };
         if self.mode.is_typing() {
@@ -574,7 +643,7 @@ impl Vim {
         if selected.range.is_empty() {
             return;
         }
-        let clipboard = self
+        let clipboard = editing
             .registers
             .delete(register, yanked(&editing.text, selected), size);
         editing.yank_requests(clipboard);
@@ -604,7 +673,7 @@ impl Vim {
         size: DeleteSize,
         editing: &mut Editing<'_>,
     ) {
-        let clipboard = self
+        let clipboard = editing
             .registers
             .delete(register, yanked(&editing.text, selected), size);
         editing.yank_requests(clipboard);
@@ -623,7 +692,7 @@ impl Vim {
         if selected.range.is_empty() {
             return;
         }
-        let clipboard = self
+        let clipboard = editing
             .registers
             .yank(register, yanked(&editing.text, selected));
         editing.yank_requests(clipboard);
@@ -659,7 +728,8 @@ impl Vim {
             }
             Edit::Join { spaces } => edit::join(text, at, count, spaces),
             Edit::Put(put) => {
-                let Some(yanked) = self.registers.get(parsed.register, editing.host.clipboard)
+                let host = editing.host;
+                let Some(yanked) = editing.registers.get(parsed.register, || host.clipboard())
                 else {
                     return false;
                 };
@@ -700,13 +770,14 @@ impl Vim {
                 }
             }
             Edit::Put(put) => {
-                let register = self.registers.get(parsed.register, editing.host.clipboard);
+                let host = editing.host;
+                let register = editing.registers.get(parsed.register, || host.clipboard());
                 let Some(register) = register else {
                     return false;
                 };
                 // Vim's `P` in visual mode keeps the register; `p` swaps the selection into it.
                 if put.side == Side::After {
-                    let clipboard = self.registers.delete(
+                    let clipboard = editing.registers.delete(
                         None,
                         yanked(&editing.text, &selected),
                         DeleteSize::Small,
@@ -845,7 +916,8 @@ impl Vim {
         let VimKey::Char(name) = name else {
             return;
         };
-        let Some(yanked) = self.registers.get(Some(name), editing.host.clipboard) else {
+        let host = editing.host;
+        let Some(yanked) = editing.registers.get(Some(name), || host.clipboard()) else {
             return;
         };
         for c in yanked.text.chars() {

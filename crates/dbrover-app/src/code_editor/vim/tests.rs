@@ -173,6 +173,8 @@ const INSERTS: &[Case] = &[
     vim("|", "iabc<BS><Esc>", "a|b"),
     vim("a\n|b", "i<BS><Esc>", "|ab"),
     vim("|", "ione two<C-w><Esc>", "one| "),
+    vim("a|bc", "i<Del><Esc>", "|ac"),
+    vim("a|bc", "<Del>", "a|c"),
     vim("|", "ione two  <C-w><Esc>", "one| "),
     vim("ab|", "A cd<C-u><Esc>", "a|b"),
     vim("|abcd", "Rxy<Esc>", "x|ycd"),
@@ -300,7 +302,8 @@ fn statements(text: &str) -> Vec<Range<usize>> {
 fn run(before: &str, keys: &str) -> (Buffer, Vim) {
     let (text, cursor) = split_cursor(before);
     let mut buffer = Buffer { text, cursor };
-    let mut machine = Vim::new(VimOptions::default());
+    let mut machine = Vim::default();
+    let mut registers = Registers::default();
     for key in parse_keys(keys) {
         let statements = statements(&buffer.text);
         let host = Host {
@@ -308,9 +311,9 @@ fn run(before: &str, keys: &str) -> (Buffer, Vim) {
             line_comment: Some("--"),
             first_visible_line: 0,
             visible_lines: 20,
-            clipboard: None,
+            read_clipboard: None,
         };
-        machine.handle(key, &mut buffer, &host);
+        machine.handle(key, &mut buffer, &host, &mut registers);
     }
     (buffer, machine)
 }
@@ -456,14 +459,15 @@ fn the_clipboard_registers_ask_the_host() {
         text: "one two".to_owned(),
         cursor: 0,
     };
-    let mut machine = Vim::new(VimOptions::default());
+    let mut machine = Vim::default();
+    let mut registers = Registers::default();
     let host = Host {
-        clipboard: Some("pasted"),
+        read_clipboard: Some(|| Some("pasted".to_owned())),
         ..Host::default()
     };
     let mut requests = Vec::new();
     for key in parse_keys("\"+yiw$\"+p") {
-        requests.extend(machine.handle(key, &mut buffer, &host));
+        requests.extend(machine.handle(key, &mut buffer, &host, &mut registers));
     }
     assert_eq!(requests, [Request::SetClipboard("one".to_owned())]);
     assert_eq!(mark_cursor(&buffer), "one twopaste|d");
@@ -487,41 +491,100 @@ fn modes_and_pending_keys() {
 fn scrolling_asks_the_host_and_keeps_the_cursor_in_view() {
     let text: String = (0..60).map(|line| format!("line {line}\n")).collect();
     let mut buffer = Buffer { text, cursor: 0 };
-    let mut machine = Vim::new(VimOptions::default());
+    let mut machine = Vim::default();
+    let mut registers = Registers::default();
     let host = Host {
         visible_lines: 20,
         ..Host::default()
     };
-    let requests = machine.handle(VimKey::Ctrl('d'), &mut buffer, &host);
+    let requests = machine.handle(VimKey::Ctrl('d'), &mut buffer, &host, &mut registers);
     assert_eq!(requests, [Request::ScrollLines(10)]);
     assert_eq!(buffer.cursor, "line 0\n".len() * 10);
-    let requests = machine.handle(VimKey::Ctrl('e'), &mut buffer, &host);
+    let requests = machine.handle(VimKey::Ctrl('e'), &mut buffer, &host, &mut registers);
     assert_eq!(requests, [Request::ScrollLines(1)]);
-    let requests = machine.handle(VimKey::Char('z'), &mut buffer, &host);
+    let requests = machine.handle(VimKey::Char('z'), &mut buffer, &host, &mut registers);
     assert!(requests.is_empty());
-    let requests = machine.handle(VimKey::Char('t'), &mut buffer, &host);
+    let requests = machine.handle(VimKey::Char('t'), &mut buffer, &host, &mut registers);
     assert_eq!(requests, [Request::ScrollCursor(ScrollTo::Top)]);
 }
 
 #[test]
-fn reset_leaves_the_text_and_options_switch_the_clipboard() {
+fn reset_leaves_the_text_and_the_registers_can_share_the_clipboard() {
     let mut buffer = Buffer {
         text: "one".to_owned(),
         cursor: 0,
     };
-    let mut machine = Vim::new(VimOptions::default());
+    let mut machine = Vim::default();
+    let mut registers = Registers::default();
     let host = Host::default();
     for key in parse_keys("ix") {
-        machine.handle(key, &mut buffer, &host);
+        machine.handle(key, &mut buffer, &host, &mut registers);
     }
-    machine.reset();
+    machine.reset(&buffer);
     assert_eq!(
         (machine.mode(), buffer.text.as_str()),
         (Mode::Normal, "xone")
     );
-    machine.set_options(VimOptions {
-        system_clipboard: true,
-    });
-    let requests = machine.handle(VimKey::Char('x'), &mut buffer, &host);
+    registers.set_system_clipboard(true);
+    let requests = machine.handle(VimKey::Char('x'), &mut buffer, &host, &mut registers);
     assert_eq!(requests, [Request::SetClipboard("o".to_owned())]);
+    for _ in 0..2 {
+        machine.handle(VimKey::Char('u'), &mut buffer, &host, &mut registers);
+    }
+    assert_eq!(
+        buffer.text, "one",
+        "what was typed before the reset is one step"
+    );
+}
+
+#[test]
+fn a_change_from_outside_is_one_step_for_undo() {
+    let mut buffer = Buffer {
+        text: "one".to_owned(),
+        cursor: 0,
+    };
+    let mut machine = Vim::default();
+    let mut registers = Registers::default();
+    let host = Host::default();
+    let mut press = |keys: &str, buffer: &mut Buffer, machine: &mut Vim| {
+        for key in parse_keys(keys) {
+            machine.handle(key, buffer, &host, &mut registers);
+        }
+    };
+    press("Atwo", &mut buffer, &mut machine);
+    let before = buffer.clone();
+    buffer = Buffer {
+        text: "ONETWO".to_owned(),
+        cursor: 6,
+    };
+    machine.record(&before, &buffer);
+    press("!<Esc>", &mut buffer, &mut machine);
+    assert_eq!(buffer.text, "ONETWO!");
+    press("u", &mut buffer, &mut machine);
+    assert_eq!(buffer.text, "ONETWO");
+    press("u", &mut buffer, &mut machine);
+    assert_eq!(buffer.text, "onetwo");
+    press("u", &mut buffer, &mut machine);
+    assert_eq!(buffer.text, "one");
+}
+
+#[test]
+fn the_pointer_selects_in_visual_mode_and_clicks_leave_it() {
+    let mut buffer = Buffer {
+        text: "one two\n".to_owned(),
+        cursor: 0,
+    };
+    let mut machine = Vim::default();
+    machine.pointer_moved(4..7, &mut buffer);
+    assert_eq!(machine.mode(), Mode::Visual);
+    assert_eq!(machine.selection(&buffer), Some(4..7));
+    let backwards = Range { start: 7, end: 4 };
+    machine.pointer_moved(backwards, &mut buffer);
+    assert_eq!(machine.selection(&buffer), Some(4..7), "dragged backwards");
+    machine.pointer_moved(7..7, &mut buffer);
+    assert_eq!(machine.mode(), Mode::Normal);
+    assert_eq!(
+        buffer.cursor, 6,
+        "a click past the line's end lands on its last character"
+    );
 }

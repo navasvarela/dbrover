@@ -28,6 +28,23 @@ pub struct Settings {
     pub dumps: DumpSettings,
     pub grid: GridSettings,
     pub value_panel: ValuePanelSettings,
+    pub editor: EditorSettings,
+}
+
+/// How the code editors take keys and number lines (W21i, `docs/editor-ergonomics.md`). Each
+/// key is written only when it is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditorSettings {
+    /// The editors take Vim's keys: normal, insert and visual mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub vim: bool,
+    /// Vim's unnamed register is the system clipboard, as with Vim's `clipboard=unnamedplus`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub vim_system_clipboard: bool,
+    /// The line numbers count from the cursor's line, as with Vim's `relativenumber`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub relative_line_numbers: bool,
 }
 
 /// What a result's grid holds (W19, `docs/value-viewers.md`). Each key is written only when it
@@ -632,6 +649,11 @@ mod tests {
                     attribution: "© Example".to_owned(),
                 },
             },
+            editor: EditorSettings {
+                vim: true,
+                vim_system_clipboard: false,
+                relative_line_numbers: true,
+            },
         };
 
         let read = file.read().unwrap();
@@ -644,6 +666,10 @@ mod tests {
         );
         assert!(text.contains("memory_limit = \"4 GiB\"\n"), "{text}");
         assert!(text.contains("[activity]\nrefresh_seconds = 2\n"), "{text}");
+        assert!(
+            text.contains("[editor]\nvim = true\nrelative_line_numbers = true\n"),
+            "{text}"
+        );
         assert!(
             text.contains("[dumps.programs]\npg_dump = \"/opt/pg/17/bin/pg_dump\"\n"),
             "{text}"

@@ -21,7 +21,7 @@ use super::{
 };
 use super::{compare_view, explain_view, live, profile_view};
 use crate::code_editor::highlight::Marks;
-use crate::code_editor::{self, EditorView, Severity, find_bar};
+use crate::code_editor::{self, EditorView, Severity, VimLanguage, find_bar};
 use crate::console::LintOptions;
 use crate::form;
 use crate::icons;
@@ -48,6 +48,8 @@ pub struct ReportView<'a> {
     pub keymap: &'a Keymap,
     /// The lint rules switched off in `settings.toml`, for the SQL steps.
     pub lint: &'a LintOptions,
+    /// Vim mode and the line numbers, from Settings › Editor (W21i).
+    pub editor: dbrover_store::EditorSettings,
 }
 
 /// What the keys do while the report's editor has focus.
@@ -842,6 +844,10 @@ fn editor(
     let highlighter = ReportHighlighter {
         data_sources: view.data_sources,
     };
+    let settings = view.editor;
+    if settings.vim {
+        ui.horizontal(|ui| code_editor::mode_line(ui, &file.editor));
+    }
     ScrollArea::vertical()
         .id_salt(("report_editor_scroll", name.as_str()))
         .auto_shrink(false)
@@ -852,6 +858,11 @@ fn editor(
                 highlighter: &highlighter,
                 marks: &marks,
                 problems: &seen.problems,
+                settings,
+                language: VimLanguage {
+                    statements: &|_| Vec::new(),
+                    line_comment: Some(REPORT_LINE_COMMENT),
+                },
             };
             code_editor::edit(ui, &mut file.editor, &view);
         });

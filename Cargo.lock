@@ -2429,6 +2429,7 @@ name = "dbrover-app"
 version = "0.43.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "async-trait",
  "dbrover-chart",
  "dbrover-core",

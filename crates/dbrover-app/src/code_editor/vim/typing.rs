@@ -79,6 +79,12 @@ pub fn type_key(text: &mut Text, at: usize, key: VimKey, typing: Typing<'_>) -> 
         }
         VimKey::Home => text.line_start(at),
         VimKey::End => text.line_end(at),
+        VimKey::Delete => {
+            if at < text.len() {
+                text.replace(at..at + 1, "");
+            }
+            at
+        }
         _ => at,
     }
 }
