@@ -97,20 +97,34 @@ The SQL editor and the other text fields use the usual editing keys:
 
 ## Dialogs
 
-**Esc** closes any dialog without doing anything: the data source dialog, a delete
-confirmation, the "Run anyway?" check, a password prompt, and the others.
+**Esc** closes every dialog without doing anything, as **Cancel** does. Among them: the data
+source dialog, a delete or roll-back confirmation, the "Run anyway?" check, a password or SSH
+host key prompt, **Run a program?**, **Parameter values**, the export, import, CSV import, dump
+and restore dialogs, **DDL rules**, a project's, a new query's or a report's name, the tables to
+search, a new diagram, the unsaved changes question when quitting, **About** and the update
+notice. Clicking outside a dialog closes it too.
+
+**Tab** and **⇧Tab** move between a dialog's fields and buttons, and **Space** or **↵** presses
+the button that has focus.
+
+Floating windows, such as **Create table** and **Modify table** and a program's output, stay
+open beside your work until you close them with the × in their title bar.
 
 ## Fixed keys
 
-A few keys can't be changed in `keymap.toml`:
+These keys can't be changed in `keymap.toml`:
 
 | Key | Where | What it does |
 | --- | --- | --- |
+| Tab, ⇧Tab | The editor of a console or a report file | Indents, or removes a level of indentation |
+| Esc | The editor | Leaves it, so the keys go back to the app |
 | ↑, ↓ | The completion list | Moves through the suggestions |
 | ↵, Tab | The completion list | Accepts the suggestion |
 | Esc | The completion list | Closes it |
 | Tab, ⇧Tab | A [snippet](customising.md#snippets)'s fields | Moves to the next or the previous field |
 | Esc | A snippet's fields | Leaves them |
+| ↵, ⇧↵ | The [find bar](files-parameters.md#find-and-replace) | Finds the next or the previous match |
+| Esc | The find bar | Closes it |
 | ←, →, ↑, ↓ | The grid | Selects the next cell that way |
 | ⇧ with an arrow | The grid | Extends the selection by a cell that way |
 | ⌘ with an arrow | The grid | Selects the first or last cell of the row, or of the column's loaded rows |
@@ -118,5 +132,11 @@ A few keys can't be changed in `keymap.toml`:
 | Page Up, Page Down | The grid | Selects the cell a screenful of rows up or down |
 | ↵ | Editing a grid cell | Keeps the value |
 | Esc | Editing a grid cell | Cancels the edit |
-| ↵, ⇧↵ | The find bar | Finds the next or the previous match |
-| Esc | The find bar | Closes it |
+| ↵ | The grid's filter, with **In the database** on | Runs the statement again with the filter |
+| ↵ | The hex viewer's offset field | Goes to the offset |
+| ↵ | Search data's value field | Searches |
+| ↵ | **Parameter values** | Runs the statement |
+| ↵ | A password prompt, or the name of a project, a new query or a report | Connects, creates or renames, as the dialog's main button does |
+| Esc | Any dialog | Closes it without doing anything |
+| Tab, ⇧Tab | A dialog | Moves between its fields and buttons |
+| Space, ↵ | A button that has focus | Presses it |
