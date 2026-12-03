@@ -485,7 +485,11 @@ column header shows the column's type when the database reports it (SQLite does;
 doesn't, yet).
 
 - **Selecting and copying.** Click a cell to select it; shift-click or drag to select a block.
-  ⌘C (while no text field has focus) copies the selection, tab-separated, ready to paste into a
+  The click gives the grid the keys: the arrows select the next cell, ⇧ with an arrow extends
+  the selection, ⌘ with an arrow goes to the first or last cell of the row or column, and Page
+  Up and Page Down move a screenful of rows. Reaching the last loaded row loads the next page,
+  as scrolling to it does. A click in the editor or a text field takes the keys back.
+  ⌘C (while the grid has the keys) copies the selection, tab-separated, ready to paste into a
   spreadsheet, and ⇧⌘C copies it with the column names as a first line. Right-click a cell for
   **Copy selection**, **Copy with headers**, **Copy as ›**, **Copy value**, **Copy row** and
   **View value**. **Copy as ›** copies the selected columns of the selected rows as CSV, TSV,

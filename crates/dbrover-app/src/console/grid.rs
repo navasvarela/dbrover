@@ -25,6 +25,71 @@ pub struct CellPos {
     pub column: usize,
 }
 
+/// Which way a key moves the selection (W21c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// How far a key moves the selection: one cell, a number of rows (a page), or to the first or
+/// last cell of the row or column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distance {
+    One,
+    Rows(usize),
+    Edge,
+}
+
+/// A key's move of the selection: where to, and whether the selection grows to there (⇧) or
+/// starts again there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelectionMove {
+    pub direction: Direction,
+    pub distance: Distance,
+    pub extend: bool,
+}
+
+impl SelectionMove {
+    /// The cell `distance` away from `from` in `direction`, kept inside a grid of `rows` by
+    /// `columns`, which has at least one cell.
+    fn target(self, from: CellPos, rows: usize, columns: usize) -> CellPos {
+        let (last_row, last_column) = (rows - 1, columns - 1);
+        let steps = |towards_edge: usize| match self.distance {
+            Distance::One => 1,
+            Distance::Rows(count) => count,
+            Distance::Edge => towards_edge,
+        };
+        let from = CellPos {
+            row: from.row.min(last_row),
+            column: from.column.min(last_column),
+        };
+        match self.direction {
+            Direction::Up => CellPos {
+                row: from.row.saturating_sub(steps(from.row)),
+                ..from
+            },
+            Direction::Down => CellPos {
+                row: from.row.saturating_add(steps(last_row)).min(last_row),
+                ..from
+            },
+            Direction::Left => CellPos {
+                column: from.column.saturating_sub(steps(from.column)),
+                ..from
+            },
+            Direction::Right => CellPos {
+                column: from
+                    .column
+                    .saturating_add(steps(last_column))
+                    .min(last_column),
+                ..from
+            },
+        }
+    }
+}
+
 /// A rectangle of cells, from where the selection started to where it ends now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Selection {
@@ -188,6 +253,32 @@ impl GridView {
             Some(selection) => selection.focus = cell,
             None => self.select(cell),
         }
+    }
+
+    /// Moves the selection as a key asks, from the corner that moves when it is extended, in a
+    /// grid of `rows` by `columns` as shown. Without a selection, selects the first cell.
+    /// Returns the cell moved to, to scroll to it; `None` when the grid has no cells.
+    pub fn move_selection(
+        &mut self,
+        step: SelectionMove,
+        rows: usize,
+        columns: usize,
+    ) -> Option<CellPos> {
+        if rows == 0 || columns == 0 {
+            return None;
+        }
+        let Some(selection) = self.selection else {
+            let first = CellPos { row: 0, column: 0 };
+            self.select(first);
+            return Some(first);
+        };
+        let to = step.target(selection.focus, rows, columns);
+        if step.extend {
+            self.extend_selection(to);
+        } else {
+            self.select(to);
+        }
+        Some(to)
     }
 
     pub fn start_drag(&mut self, cell: CellPos) {
@@ -534,6 +625,68 @@ mod tests {
         assert!(grid.is_selected(cell(1, 1)));
         assert!(!grid.is_selected(cell(2, 1)));
         assert_eq!(grid.selected_cell(), None);
+    }
+
+    #[test]
+    fn keys_move_and_extend_the_selection_inside_the_grid() {
+        let step = |direction, distance, extend| SelectionMove {
+            direction,
+            distance,
+            extend,
+        };
+        // A grid of 10 rows by 4 columns, the selection starting at row 5, column 1.
+        let cases = [
+            (step(Direction::Down, Distance::One, false), (6, 1), (6, 1)),
+            (step(Direction::Up, Distance::One, false), (4, 1), (4, 1)),
+            (step(Direction::Left, Distance::One, false), (5, 0), (5, 0)),
+            (step(Direction::Right, Distance::One, true), (5, 1), (5, 2)),
+            (step(Direction::Up, Distance::Edge, false), (0, 1), (0, 1)),
+            (step(Direction::Right, Distance::Edge, true), (5, 1), (5, 3)),
+            (
+                step(Direction::Down, Distance::Rows(3), false),
+                (8, 1),
+                (8, 1),
+            ),
+            (
+                step(Direction::Down, Distance::Rows(30), true),
+                (5, 1),
+                (9, 1),
+            ),
+            (
+                step(Direction::Up, Distance::Rows(30), false),
+                (0, 1),
+                (0, 1),
+            ),
+        ];
+        for (movement, anchor, focus) in cases {
+            let mut view = GridView::default();
+            view.select(cell(5, 1));
+            let moved = view.move_selection(movement, 10, 4);
+            assert_eq!(moved, Some(cell(focus.0, focus.1)), "{movement:?}");
+            let selection = view.selection.expect("a move keeps a selection");
+            assert_eq!(selection.anchor, cell(anchor.0, anchor.1), "{movement:?}");
+            assert_eq!(selection.focus, cell(focus.0, focus.1), "{movement:?}");
+        }
+    }
+
+    #[test]
+    fn a_move_at_the_edge_stays_and_one_without_a_selection_starts_at_the_first_cell() {
+        let left = SelectionMove {
+            direction: Direction::Left,
+            distance: Distance::One,
+            extend: false,
+        };
+        let mut view = GridView::default();
+        assert_eq!(view.move_selection(left, 0, 3), None);
+        assert_eq!(view.move_selection(left, 2, 3), Some(cell(0, 0)));
+        assert_eq!(view.move_selection(left, 2, 3), Some(cell(0, 0)));
+        // A selection left past the last row, after rows were deleted, moves from inside.
+        view.select(cell(7, 2));
+        let up = SelectionMove {
+            direction: Direction::Up,
+            ..left
+        };
+        assert_eq!(view.move_selection(up, 2, 3), Some(cell(0, 2)));
     }
 
     #[test]

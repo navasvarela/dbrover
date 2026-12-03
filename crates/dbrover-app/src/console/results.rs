@@ -9,7 +9,7 @@ use dbrover_language::ExplainDepth;
 use dbrover_language::redis::KeyView;
 use dbrover_sql::{Dialect, Summary, first_word};
 use dbrover_store::{ActionId, CustomAction};
-use egui::{Align, Label, Layout, Response, RichText, Sense, TextEdit, Ui};
+use egui::{Align, Label, Layout, Rect, Response, RichText, Sense, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use super::cell_content::{ColumnContent, GeometryHint};
@@ -17,7 +17,7 @@ use super::cell_viewer::ValuePanel;
 use super::chart;
 use super::documents::{self, CellLook, ColumnFold, DocumentResult, ShownAs};
 use super::edit::{CellEditor, EditSession, Editability, PendingEdits, RowRef};
-use super::grid::{CellPos, GridView, SortKey, tsv_field};
+use super::grid::{CellPos, Direction, Distance, GridView, SelectionMove, SortKey, tsv_field};
 use super::keys::{KeyLinks, RowsToOpen};
 use super::plan;
 use super::{
@@ -832,6 +832,28 @@ enum CellInput {
     Copy(CellPos, ClipboardCopy),
 }
 
+impl CellInput {
+    /// Whether the input leaves the keys to the grid: a click on a cell, and the end of editing
+    /// one. Starting to edit a cell gives them to its text field instead.
+    fn gives_the_grid_focus(&self) -> bool {
+        match self {
+            Self::Select(_)
+            | Self::Extend(_)
+            | Self::StartDrag(_)
+            | Self::View(_)
+            | Self::CommitEdit
+            | Self::CancelEdit
+            | Self::Action(..)
+            | Self::Copy(..) => true,
+            Self::Edit { .. }
+            | Self::SetNull { .. }
+            | Self::Delete(_)
+            | Self::Restore(_)
+            | Self::Open(_) => false,
+        }
+    }
+}
+
 fn grid(
     ui: &mut Ui,
     run: RunId,
@@ -852,6 +874,16 @@ fn grid(
     } = statement;
     let results = results.as_ref();
     let row_height = ui.spacing().interact_size.y;
+    let focus = GridFocus::new(ui, run, range.start);
+    let moved_to = if focus.has_focus && edits.editing.is_none() {
+        let shown_rows = grid.order().len() + edits.pending.new_rows();
+        take_moves(ui, page_rows(ui, row_height))
+            .into_iter()
+            .filter_map(|step| grid.move_selection(step, shown_rows, columns.len()))
+            .last()
+    } else {
+        None
+    };
     let palette = &Palette::for_visuals(ui.visuals());
     let header_fill = palette.tint(palette.primary, GRID_HEADER_TINT);
     let mut output = GridOutput::default();
@@ -859,6 +891,7 @@ fn grid(
     let mut sort_clicked = None;
     let mut fold = None;
     let mut summarise = None;
+    let top_left = ui.cursor().min;
     let mut table = TableBuilder::new(ui)
         .id_salt(("results_grid", run.0, range.start))
         .striped(true)
@@ -866,6 +899,9 @@ fn grid(
         .auto_shrink(false)
         .cell_layout(Layout::left_to_right(Align::Center))
         .column(Column::initial(ROW_NUMBER_WIDTH).at_least(ROW_NUMBER_WIDTH));
+    if let Some(cell) = moved_to {
+        table = table.scroll_to_row(cell.row, None);
+    }
     for _ in columns.iter() {
         table = table.column(
             Column::initial(COLUMN_WIDTH)
@@ -875,7 +911,7 @@ fn grid(
     }
     let grid_view: &GridView = grid;
     let defaults = new_row_defaults(columns, edits);
-    table
+    let body = table
         .header(row_height, |mut header| {
             header.col(|ui| {
                 fill_header_cell(ui, header_fill);
@@ -942,6 +978,7 @@ fn grid(
                 }
             });
         });
+    focus.register(ui, Rect::from_min_max(top_left, body.inner_rect.max));
 
     output.fold = fold;
     output.summarise = summarise;
@@ -957,6 +994,9 @@ fn grid(
     }
     // The Enter that closes an editor is still in this frame's input; it mustn't reopen it.
     let mut editor_closed = false;
+    if inputs.iter().any(CellInput::gives_the_grid_focus) {
+        focus.take(ui);
+    }
     for input in inputs {
         match input {
             CellInput::Select(cell) => grid.select(cell),
@@ -996,10 +1036,11 @@ fn grid(
             }
         }
     }
+    let has_focus = focus.has_focus;
     if let Some(cell) = grid.selected_cell()
         && !editor_closed
         && edits.editing.is_none()
-        && no_text_field_focused(ui)
+        && has_focus
         && !ui
             .input_mut(|input| keymap.consume(input, &[Action::EditCell]))
             .is_empty()
@@ -1008,12 +1049,14 @@ fn grid(
     {
         start_editing(edits, rows, row, cell.column);
     }
-    copy_selection_on_request(ui, grid, rows);
-    if output.copy.is_none() && grid.selected_rows().is_some() && no_text_field_focused(ui) {
+    if has_focus {
+        copy_selection_on_request(ui, grid, rows);
+    }
+    if output.copy.is_none() && grid.selected_rows().is_some() && has_focus {
         output.copy = copy_on_key(ui, keymap);
     }
     if let Some(cell) = grid.selected_cell()
-        && no_text_field_focused(ui)
+        && has_focus
         && !ui
             .input_mut(|input| keymap.consume(input, &[Action::ViewCell]))
             .is_empty()
@@ -1036,9 +1079,124 @@ fn copy_on_key(ui: &Ui, keymap: &Keymap) -> Option<ClipboardCopy> {
     })
 }
 
-/// Whether keys and ⌘C are free for the grid, rather than typing or copying in a text field.
-fn no_text_field_focused(ui: &Ui) -> bool {
-    ui.memory(|memory| memory.focused().is_none())
+/// The grid's keyboard focus (W21c). A click on a cell gives it, and a click elsewhere, or a
+/// text field taking the keys, takes it away. The keys that act on the selection (the arrows,
+/// Space, F2 and Enter, ⌘C) act only on the grid that has it, so two consoles side by side
+/// don't both answer one key.
+struct GridFocus {
+    id: egui::Id,
+    /// Whether the grid had the focus as the frame started, before this frame's clicks.
+    has_focus: bool,
+}
+
+impl GridFocus {
+    /// The grid's focus, keeping the arrow keys for the grid while it has it: egui would
+    /// otherwise move the focus to the next widget that way.
+    fn new(ui: &Ui, run: RunId, first_statement_byte: usize) -> Self {
+        let id = egui::Id::new(("results_grid_focus", run.0, first_statement_byte));
+        let has_focus = ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..egui::EventFilter::default()
+                },
+            );
+            memory.has_focus(id)
+        });
+        Self { id, has_focus }
+    }
+
+    /// Makes the grid, drawn over `rect`, a widget that can have the focus. egui takes the
+    /// focus from a widget that isn't drawn, or when the pointer is pressed outside it.
+    fn register(&self, ui: &mut Ui, rect: egui::Rect) {
+        ui.interact(rect, self.id, Sense::focusable_noninteractive());
+    }
+
+    /// Gives the grid the focus, after a click on one of its cells or after a cell's editing
+    /// ended, so the arrows go on from there. Called after [`GridFocus::register`], whose
+    /// check for a press outside the grid would otherwise take it back this frame.
+    fn take(&self, ui: &Ui) {
+        ui.memory_mut(|memory| memory.request_focus(self.id));
+    }
+}
+
+/// How many rows Page Up and Page Down move: the rows that fit in the grid, less one so the row
+/// moved from stays in sight.
+fn page_rows(ui: &Ui, row_height: f32) -> usize {
+    let rows_in_sight = (ui.available_height() / row_height).floor();
+    // A grid's height is a few hundred points, so its rows fit a `u16` many times over; a
+    // negative or NaN height becomes 0.
+    let rows_in_sight = f32_to_count(rows_in_sight);
+    rows_in_sight.saturating_sub(2).max(1)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to 0..=u16::MAX first; Rust's float-to-int casts saturate and map NaN to 0"
+)]
+fn f32_to_count(value: f32) -> usize {
+    usize::from(value.clamp(0.0, f32::from(u16::MAX)) as u16)
+}
+
+/// Takes this frame's presses of the keys that move the selection, as moves: the arrows, with ⇧
+/// to extend and ⌘ to go to the edge, and Page Up and Page Down by `page_rows`.
+fn take_moves(ui: &Ui, page_rows: usize) -> Vec<SelectionMove> {
+    ui.input_mut(|input| {
+        let mut moves = Vec::new();
+        input.events.retain(|event| {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            match selection_move(*key, *modifiers, page_rows) {
+                Some(step) => {
+                    moves.push(step);
+                    false
+                }
+                None => true,
+            }
+        });
+        moves
+    })
+}
+
+/// The move a key with `modifiers` makes, if it moves the selection. ⌥, and Control on a Mac,
+/// are left alone, for the system and for the keymap.
+fn selection_move(
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+    page_rows: usize,
+) -> Option<SelectionMove> {
+    if modifiers.alt || (modifiers.ctrl && !modifiers.command) {
+        return None;
+    }
+    let one_or_edge = if modifiers.command {
+        Distance::Edge
+    } else {
+        Distance::One
+    };
+    let (direction, distance) = match key {
+        egui::Key::ArrowUp => (Direction::Up, one_or_edge),
+        egui::Key::ArrowDown => (Direction::Down, one_or_edge),
+        egui::Key::ArrowLeft => (Direction::Left, one_or_edge),
+        egui::Key::ArrowRight => (Direction::Right, one_or_edge),
+        egui::Key::PageUp => (Direction::Up, Distance::Rows(page_rows)),
+        egui::Key::PageDown => (Direction::Down, Distance::Rows(page_rows)),
+        _ => return None,
+    };
+    Some(SelectionMove {
+        direction,
+        distance,
+        extend: modifiers.shift,
+    })
 }
 
 fn column_header(
@@ -1691,10 +1849,7 @@ fn copy_selection_on_request(ui: &Ui, grid: &GridView, rows: &[Row]) {
                 .iter()
                 .any(|event| matches!(event, egui::Event::Copy))
     });
-    if requested
-        && no_text_field_focused(ui)
-        && let Some(tsv) = grid.selection_as_tsv(rows)
-    {
+    if requested && let Some(tsv) = grid.selection_as_tsv(rows) {
         ui.ctx().copy_text(tsv);
     }
 }

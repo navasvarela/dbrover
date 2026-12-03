@@ -26,10 +26,13 @@ On Linux and Windows, read Ctrl wherever this page says ⌘.
 | ⌘O | Open a `.sql` file in a new console | always |
 | ⌘S | Save the console to its `.sql` file | a console's tab is selected |
 | ⇧⌘S | Save the console to a new `.sql` file | a console's tab is selected |
-| Space | Show the selected cell's whole value | no text field has focus |
-| F2, Enter | Edit the selected cell | no text field has focus |
-| ⌘C | Copy the selected cells | no text field has focus |
-| ⇧⌘C | Copy the selected cells with their column names | no text field has focus |
+| Space | Show the selected cell's whole value | the grid has focus |
+| F2, Enter | Edit the selected cell | the grid has focus |
+| ⌘C | Copy the selected cells | the grid has focus |
+| ⇧⌘C | Copy the selected cells with their column names | the grid has focus |
+
+A click on a cell gives the grid the keys, until a click in the editor or a text field takes
+them; with two consoles side by side, the grid's keys act on the one clicked last.
 
 Console shortcuts are taken before the editor sees them, so ⌘↵ runs a statement instead of
 inserting a new line. **History**, **Commit** and **Rollback** have no shortcut by default, nor do the grid's
@@ -108,6 +111,11 @@ A few keys can't be changed in `keymap.toml`:
 | Esc | The completion list | Closes it |
 | Tab, ⇧Tab | A [snippet](customising.md#snippets)'s fields | Moves to the next or the previous field |
 | Esc | A snippet's fields | Leaves them |
+| ←, →, ↑, ↓ | The grid | Selects the next cell that way |
+| ⇧ with an arrow | The grid | Extends the selection by a cell that way |
+| ⌘ with an arrow | The grid | Selects the first or last cell of the row, or of the column's loaded rows |
+| ⇧⌘ with an arrow | The grid | Extends the selection to the edge |
+| Page Up, Page Down | The grid | Selects the cell a screenful of rows up or down |
 | ↵ | Editing a grid cell | Keeps the value |
 | Esc | Editing a grid cell | Cancels the edit |
 | ↵, ⇧↵ | The find bar | Finds the next or the previous match |

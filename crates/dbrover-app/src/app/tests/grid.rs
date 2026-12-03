@@ -453,6 +453,68 @@ fn copies_the_selected_cells_in_other_formats() {
     assert_eq!(copied(&harness).as_deref(), Some("2\t\"tab\tquote\"\"\""));
 }
 
+/// The arrows move the selection from the clicked cell, ⇧ with an arrow extends it, and the
+/// copy keys copy what the keys selected (W21c). A click in the editor takes the keys back.
+#[test]
+fn the_arrows_move_and_extend_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    save_shop(
+        dir.path(),
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT);
+         INSERT INTO orders VALUES (1, 'ada'), (2, 'bob'), (3, 'cy');",
+    );
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    open_orders(&mut harness, "3 rows");
+    step_until_visible(&mut harness, "Add row");
+
+    harness.get_by_label("ada").click();
+    harness.run();
+    for (modifiers, key) in [
+        (egui::Modifiers::NONE, egui::Key::ArrowDown),
+        (egui::Modifiers::NONE, egui::Key::ArrowDown),
+        (egui::Modifiers::SHIFT, egui::Key::ArrowLeft),
+    ] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+    }
+    let copy_with_headers = |harness: &mut Harness<'_, DbRoverApp>| {
+        // The press alone, in a frame of its own: a frame for its release would replace the
+        // output the copy is in.
+        harness.event(egui::Event::Key {
+            key: egui::Key::C,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        });
+        harness.step();
+        let copied = copied(harness);
+        harness.run();
+        copied
+    };
+    assert_eq!(
+        copy_with_headers(&mut harness).as_deref(),
+        Some("id\tcustomer\n3\tcy\n")
+    );
+
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::ArrowUp,
+    );
+    harness.run();
+    assert_eq!(
+        copy_with_headers(&mut harness).as_deref(),
+        Some("id\tcustomer\n1\tada\n2\tbob\n3\tcy\n")
+    );
+
+    harness.get_by_role(Role::MultilineTextInput).click();
+    harness.run();
+    harness.key_press(egui::Key::ArrowDown);
+    harness.run();
+    assert_eq!(copy_with_headers(&mut harness), None);
+}
+
 /// Export data… on a table writes every row on the explorer's connection; the dialog shows the
 /// table's columns once described, and closes once the export starts, which the status bar
 /// follows.
