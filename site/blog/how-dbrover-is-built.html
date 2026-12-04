@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How DbRover is built — DbRover blog</title>
+  <meta name="description" content="The design of DbRover, a native database app in Rust: egui for the window, an engine that talks to it only by messages, native drivers behind one trait, results as text, Arrow where many rows move, customisation through files, and an MCP server that checks every request in layers.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="canonical" href="https://dbrover.org/blog/how-dbrover-is-built.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="DbRover">
+  <meta property="og:title" content="How DbRover is built">
+  <meta property="og:description" content="egui for the window, an engine that talks to it only by messages, native drivers behind one trait, results as text, and an MCP server that checks every request in layers: what each choice is, and why.">
+  <meta property="og:image" content="https://dbrover.org/assets/brand/social-preview.png">
+  <meta property="og:url" content="https://dbrover.org/blog/how-dbrover-is-built.html">
+  <meta property="article:published_time" content="2026-12-04">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" type="application/atom+xml" title="DbRover blog" href="feed.xml">
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/logo.svg">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="topbar">
+    <a class="brand" href="../">
+      <img src="../assets/brand/logo.svg" alt="" width="28" height="28">
+      <span>DbRover</span>
+    </a>
+    <nav aria-label="Site">
+      <a href="../manual/">Manual</a>
+      <a href="./" aria-current="page">Blog</a>
+      <a href="../#download">Download</a>
+      <a href="https://github.com/navasvarela/dbrover">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main" class="blog">
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow">Design</p>
+        <h1>How DbRover is built</h1>
+        <p class="lede">A window that never waits on the network, drivers that each speak their
+          database's own protocol, values that arrive as text, and an AI assistant's every
+          request checked in layers: what each choice is, and why we made it.</p>
+        <!-- TODO(owner): choose how posts are signed, then replace the placeholder below with
+             the name, here, on the blog's index and in feed.xml. -->
+        <p class="post-meta">By <span class="byline-placeholder">[Author name]</span> ·
+          <time datetime="2026-12-04">4 December 2026</time> · 14 minute read</p>
+      </header>
+
+      <div class="prose">
+        <p>DbRover is a desktop app for SQL, NoSQL and cloud databases, written in Rust. A few
+          goals shaped it from the first commit: it should open in well under a second, stay
+          responsive while a query runs for an hour, page through a result of any size without
+          loading it whole, let every query be cancelled, and keep its settings in plain files
+          you can read and keep in Git.</p>
+        <p>Each decision that would be expensive to reverse is written down as an
+          <a href="https://github.com/navasvarela/dbrover/tree/main/docs/adr">architecture
+          decision record</a>, with the alternatives it beat. This post walks through them, and
+          through the code they produced: what each part does, and what it cost us.</p>
+
+        <h2>The shape of it</h2>
+        <p>DbRover is a Cargo workspace of 38 crates. One of them, <code>dbrover-app</code>,
+          draws the window. Another, <code>dbrover-engine</code>, owns every socket, file and
+          password. The two never call each other: the app sends commands, the engine answers
+          with events, and that is all they know of each other.</p>
+
+        <figure class="bleed">
+          <div class="diagram">
+            <svg viewBox="0 0 960 604" role="img" aria-labelledby="arch-title arch-desc">
+              <title id="arch-title">DbRover's architecture</title>
+              <desc id="arch-desc">The UI thread runs dbrover-app, which sends Commands to the engine and drains Events from it every frame. The engine runs on a tokio runtime: a command loop routes commands to session tasks, one per data source and one per console, each holding a boxed Connection from one of 17 driver crates, which reach the databases. The engine also uses dbrover-store for data sources, projects, history and the keychain. Crates with no I/O are shared by both sides. The same executable also runs the MCP server and the report worker as processes of their own.</desc>
+              <defs>
+                <marker id="arch-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="arch-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head primary" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="arch-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head secondary" d="M0,0 L10,5 L0,10 z"/></marker>
+              </defs>
+
+              <!-- The UI thread -->
+              <rect class="d-zone" x="16" y="16" width="290" height="330" rx="12"/>
+              <text class="d-zone-label" x="32" y="40">UI thread</text>
+              <rect class="d-box primary" x="32" y="64" width="258" height="136" rx="10"/>
+              <text class="d-code" x="48" y="92">dbrover-app</text>
+              <text class="d-text" x="48" y="116">eframe, egui and egui_dock</text>
+              <text class="d-text" x="48" y="136">owns AppState, alone</text>
+              <text class="d-text" x="48" y="156">explorer, consoles, grid,</text>
+              <text class="d-text" x="48" y="176">charts, dialogs</text>
+              <text class="d-title" x="32" y="236">Every frame</text>
+              <text class="d-text" x="32" y="260">1. drain events with try_recv</text>
+              <text class="d-text" x="32" y="282">2. apply each to AppState</text>
+              <text class="d-text" x="32" y="304">3. draw only what is visible</text>
+              <text class="d-text" x="32" y="326">Never awaits, never blocks.</text>
+
+              <!-- The channels -->
+              <line class="d-line primary" x1="290" y1="112" x2="458" y2="112" marker-end="url(#arch-p)"/>
+              <text class="d-label" x="374" y="102" text-anchor="middle">Command</text>
+              <line class="d-line secondary" x1="458" y1="190" x2="292" y2="190" marker-end="url(#arch-s)"/>
+              <text class="d-label secondary" x="374" y="180" text-anchor="middle">Event</text>
+              <text class="d-small" x="374" y="210" text-anchor="middle">+ request_repaint()</text>
+              <text class="d-small" x="374" y="246" text-anchor="middle">two unbounded</text>
+              <text class="d-small" x="374" y="262" text-anchor="middle">tokio mpsc channels</text>
+
+              <!-- The engine -->
+              <rect class="d-zone" x="440" y="16" width="504" height="330" rx="12"/>
+              <text class="d-zone-label" x="456" y="40">Engine · tokio runtime</text>
+              <rect class="d-box" x="460" y="84" width="208" height="56" rx="10"/>
+              <text class="d-title" x="476" y="108">command loop</text>
+              <text class="d-small" x="476" y="127">routes each command</text>
+              <rect class="d-box" x="460" y="164" width="208" height="56" rx="10"/>
+              <text class="d-title" x="476" y="188">session tasks</text>
+              <text class="d-small" x="476" y="207">one per data source and console</text>
+              <rect class="d-box" x="460" y="244" width="208" height="76" rx="10"/>
+              <text class="d-code" x="476" y="270">Box&lt;dyn Connection&gt;</text>
+              <text class="d-small" x="476" y="290">ResultCursor, CancelHandle</text>
+              <text class="d-small" x="476" y="307">from dbrover-core</text>
+              <line class="d-line" x1="564" y1="140" x2="564" y2="162" marker-end="url(#arch-a)"/>
+              <line class="d-line" x1="564" y1="220" x2="564" y2="242" marker-end="url(#arch-a)"/>
+
+              <rect class="d-box secondary" x="700" y="64" width="228" height="256" rx="10"/>
+              <text class="d-title" x="716" y="90">17 driver crates</text>
+              <text class="d-mono" x="716" y="116">postgres · mysql · sqlite</text>
+              <text class="d-mono" x="716" y="140">sqlserver · duckdb</text>
+              <text class="d-mono" x="716" y="164">clickhouse · redis</text>
+              <text class="d-mono" x="716" y="188">mongodb · cassandra</text>
+              <text class="d-mono" x="716" y="212">elasticsearch · trino</text>
+              <text class="d-mono" x="716" y="236">dynamodb · athena</text>
+              <text class="d-mono" x="716" y="260">bigquery · redshift</text>
+              <text class="d-mono" x="716" y="284">snowflake · databricks</text>
+              <text class="d-small" x="716" y="306">each on its engine's own client</text>
+              <line class="d-line" x1="668" y1="282" x2="698" y2="282" marker-end="url(#arch-a)"/>
+
+              <!-- Below the engine -->
+              <rect class="d-box" x="460" y="372" width="208" height="88" rx="10"/>
+              <text class="d-code" x="476" y="398">dbrover-store</text>
+              <text class="d-small" x="476" y="420">data sources, projects</text>
+              <text class="d-small" x="476" y="437">consoles, history (SQLite)</text>
+              <text class="d-small" x="476" y="454">passwords: OS keychain</text>
+              <line class="d-line" x1="564" y1="346" x2="564" y2="370" marker-end="url(#arch-a)"/>
+              <rect class="d-box" x="700" y="372" width="228" height="88" rx="10"/>
+              <text class="d-title" x="716" y="398">your databases</text>
+              <text class="d-small" x="716" y="420">over TCP, TLS or an SSH tunnel,</text>
+              <text class="d-small" x="716" y="437">HTTPS for cloud APIs, or a file</text>
+              <text class="d-small" x="716" y="454">on this machine</text>
+              <line class="d-line" x1="814" y1="320" x2="814" y2="370" marker-end="url(#arch-a)"/>
+
+              <rect class="d-zone" x="16" y="372" width="410" height="88" rx="12"/>
+              <text class="d-zone-label" x="32" y="396">No I/O, shared by both sides</text>
+              <text class="d-mono" x="32" y="420">core · sql · language · document</text>
+              <text class="d-mono" x="32" y="442">chart · plan · diagram · schema · picture</text>
+
+              <!-- Other processes -->
+              <rect class="d-zone" x="16" y="484" width="928" height="104" rx="12"/>
+              <text class="d-zone-label" x="32" y="508">The same executable, as processes of their own</text>
+              <rect class="d-box primary" x="32" y="522" width="440" height="52" rx="10"/>
+              <text class="d-code" x="48" y="544">dbrover mcp --project analytics</text>
+              <text class="d-small" x="48" y="563">dbrover-mcp: an assistant's tools, over stdin and stdout</text>
+              <rect class="d-box" x="488" y="522" width="440" height="52" rx="10"/>
+              <text class="d-code" x="504" y="544">dbrover report-worker</text>
+              <text class="d-small" x="504" y="563">dbrover-report: one run, stopped alone at its limits</text>
+            </svg>
+          </div>
+          <figcaption>The window, the engine and what they share. The MCP server and the
+            report worker reuse the store, the core and the drivers, without a window.</figcaption>
+        </figure>
+
+        <p>Around those two sits a ring of crates with no I/O in them at all:
+          <code>dbrover-core</code> holds the domain types and the <code>Connection</code>
+          trait; <code>dbrover-sql</code> and <code>dbrover-language</code> split, highlight,
+          format and classify statements in each database's language;
+          <code>dbrover-document</code> reads JSON; <code>dbrover-chart</code>,
+          <code>dbrover-plan</code>, <code>dbrover-diagram</code> and
+          <code>dbrover-schema</code> lay out charts, query plans, ER diagrams and schema
+          comparisons. Each takes data in and gives data back, so the app only measures and
+          paints, and each can be tested without a database or a window.</p>
+
+        <h2>A window drawn every frame, with egui</h2>
+        <p>The window is <a href="https://github.com/emilk/egui">egui</a>, through
+          <code>eframe</code>, with <code>egui_dock</code> for the panels and tabs you can drag
+          around. egui is an <em>immediate-mode</em> toolkit: every frame, the app's code
+          describes the whole window from its state, and egui draws it. There is no tree of
+          widgets kept alive between frames, and so nothing to keep in step with the
+          state.</p>
+        <p>We chose it for three reasons. Writing the UI as a function of
+          <code>AppState</code> makes it quick to change and hard to get out of sync. The
+          pieces a database app needs, docking, tabs and a table that only lays out the rows on
+          screen, exist as maintained crates. And <code>egui_kittest</code> runs the real UI
+          headless, so the app's own tests click through it. It also keeps the whole app in one
+          language, with no browser engine inside, which is much of why DbRover opens in about
+          a third of a second.</p>
+        <p>Immediate mode has a price, and we pay it on purpose. Redrawing everything means the
+          work of a frame must grow with what is <em>visible</em>, not with what is loaded: the
+          grid lays out only the rows on screen, so a million loaded rows cost a frame no more
+          than fifty. The text editor is the weakest of egui's widgets, so the
+          console's editor sits behind a widget of its own, where it can be replaced without
+          touching the rest.</p>
+
+        <h2>Two halves that only exchange messages</h2>
+        <p>egui wants each frame finished in a few milliseconds. A database call takes anywhere
+          from a millisecond to an hour. So the app never calls the database, or anything that
+          might wait: it hands that to the engine and draws whatever it already knows.</p>
+        <p>The engine runs on its own multi-threaded <code>tokio</code> runtime. The app sends
+          it a <code>Command</code> over an unbounded channel, whose sender works from plain
+          synchronous code. The engine answers with <code>Event</code>s on a second channel,
+          and after each one asks egui to redraw. It does that through a one-method
+          <code>Repaint</code> trait, so the engine crate doesn't depend on egui at all. At the
+          start of every frame the app drains the events with <code>try_recv</code> and applies
+          each to its state.</p>
+        <p>This rule gives a lot for very little:</p>
+        <ul>
+          <li><strong>No locks shared between the UI and the engine.</strong> The app owns its
+            state outright; nothing can hold a lock across an <code>.await</code> while the
+            window waits on it.</li>
+          <li><strong>Each half can be tested alone.</strong> The app runs against a fake
+            engine, and the engine runs headless, driven by commands.</li>
+          <li><strong>Cancelling is ordinary.</strong> A run carries a <code>RunId</code>, so
+            an event that arrives after its run was cancelled is recognised and dropped.</li>
+        </ul>
+        <p>The cost is discipline: every answer must be an event, errors included, and nothing
+          is ever returned “directly”. The channels are unbounded, which would be a worry if
+          results flowed freely, but they don't: the engine reads one page of rows ahead and
+          then waits to be asked for more.</p>
+
+        <h2>The path of a query</h2>
+        <p>Here is what happens between pressing <strong>Run</strong> and seeing rows, and what
+          happens when you scroll to the bottom or change your mind.</p>
+
+        <figure class="bleed">
+          <div class="diagram">
+            <svg viewBox="0 0 960 700" role="img" aria-labelledby="path-title path-desc">
+              <title id="path-title">A query's path from the editor to the grid and back</title>
+              <desc id="path-desc">The console splits the script into statements and asks first when the safety level says so, then sends Command::Execute with a run id. The console's session task checks the statement if the data source is read-only, then calls execute on its Connection, which sends the statement to the database in its own protocol. The cursor's next_page reads 500 rows as text. The session sends Event::StatementStarted and Event::RowsFetched, and asks for a repaint. On the next frame the app applies them and the grid draws the rows on screen. When the last row comes into view, Command::FetchMore reads the next page. Command::Cancel reaches the session through a watch channel even while it is busy, and the driver cancels the statement out of band.</desc>
+              <defs>
+                <marker id="path-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="path-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head primary" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="path-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head secondary" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="path-e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head error" d="M0,0 L10,5 L0,10 z"/></marker>
+              </defs>
+
+              <!-- Lifelines -->
+              <rect class="d-box primary" x="30" y="16" width="190" height="52" rx="10"/>
+              <text class="d-title" x="125" y="38" text-anchor="middle">Console</text>
+              <text class="d-small" x="125" y="57" text-anchor="middle">UI thread</text>
+              <rect class="d-box" x="300" y="16" width="190" height="52" rx="10"/>
+              <text class="d-title" x="395" y="38" text-anchor="middle">Session task</text>
+              <text class="d-small" x="395" y="57" text-anchor="middle">engine, one per console</text>
+              <rect class="d-box secondary" x="560" y="16" width="190" height="52" rx="10"/>
+              <text class="d-title" x="655" y="38" text-anchor="middle">Driver</text>
+              <text class="d-small" x="655" y="57" text-anchor="middle">dyn Connection, cursor</text>
+              <rect class="d-box" x="800" y="16" width="140" height="52" rx="10"/>
+              <text class="d-title" x="870" y="47" text-anchor="middle">Database</text>
+              <line class="d-lifeline" x1="125" y1="68" x2="125" y2="690"/>
+              <line class="d-lifeline" x1="395" y1="68" x2="395" y2="690"/>
+              <line class="d-lifeline" x1="655" y1="68" x2="655" y2="690"/>
+              <line class="d-lifeline" x1="870" y1="68" x2="870" y2="690"/>
+
+              <!-- Run -->
+              <rect class="d-note" x="20" y="84" width="230" height="58" rx="8"/>
+              <text class="d-small" x="32" y="105">Run: split into statements,</text>
+              <text class="d-small" x="32" y="122">and ask first if the safety</text>
+              <text class="d-small" x="32" y="139">level says so</text>
+              <line class="d-line primary" x1="125" y1="172" x2="393" y2="172" marker-end="url(#path-p)"/>
+              <text class="d-mono" x="259" y="164" text-anchor="middle">Execute { run, statements }</text>
+
+              <rect class="d-note" x="290" y="186" width="210" height="40" rx="8"/>
+              <text class="d-small" x="302" y="204">read-only data source: only</text>
+              <text class="d-small" x="302" y="219">reads, in its read-only mode</text>
+
+              <line class="d-line" x1="395" y1="252" x2="653" y2="252" marker-end="url(#path-a)"/>
+              <text class="d-mono" x="525" y="244" text-anchor="middle">execute(sql)</text>
+              <line class="d-line" x1="655" y1="282" x2="868" y2="282" marker-end="url(#path-a)"/>
+              <text class="d-small" x="762" y="274" text-anchor="middle">its own protocol</text>
+              <line class="d-line dashed" x1="870" y1="312" x2="657" y2="312" marker-end="url(#path-a)"/>
+              <text class="d-small" x="762" y="304" text-anchor="middle">rows, streamed</text>
+              <line class="d-line dashed" x1="655" y1="338" x2="397" y2="338" marker-end="url(#path-a)"/>
+              <text class="d-mono" x="525" y="330" text-anchor="middle">Box&lt;dyn ResultCursor&gt;</text>
+              <line class="d-line" x1="395" y1="372" x2="653" y2="372" marker-end="url(#path-a)"/>
+              <text class="d-mono" x="525" y="364" text-anchor="middle">next_page(500)</text>
+              <line class="d-line dashed" x1="655" y1="398" x2="397" y2="398" marker-end="url(#path-a)"/>
+              <text class="d-small" x="525" y="416" text-anchor="middle">500 rows, each cell text or NULL</text>
+
+              <line class="d-line secondary" x1="395" y1="448" x2="127" y2="448" marker-end="url(#path-s)"/>
+              <text class="d-mono" x="260" y="440" text-anchor="middle">StatementStarted { columns }</text>
+              <line class="d-line secondary" x1="395" y1="482" x2="127" y2="482" marker-end="url(#path-s)"/>
+              <text class="d-mono" x="260" y="474" text-anchor="middle">RowsFetched { rows, more }</text>
+              <text class="d-small" x="260" y="500" text-anchor="middle">then request_repaint()</text>
+              <rect class="d-note" x="20" y="514" width="230" height="40" rx="8"/>
+              <text class="d-small" x="32" y="532">next frame: apply, and the grid</text>
+              <text class="d-small" x="32" y="547">draws the rows on screen</text>
+
+              <!-- More -->
+              <line class="d-line primary" x1="125" y1="584" x2="393" y2="584" marker-end="url(#path-p)"/>
+              <text class="d-mono" x="259" y="576" text-anchor="middle">FetchMore { run }</text>
+              <text class="d-small" x="259" y="600" text-anchor="middle">when the last row comes into view</text>
+              <line class="d-line" x1="395" y1="590" x2="653" y2="590" marker-end="url(#path-a)"/>
+              <text class="d-mono" x="525" y="582" text-anchor="middle">next_page(500)</text>
+
+              <!-- Cancel -->
+              <line class="d-line error" style="stroke-dasharray: none" x1="125" y1="644" x2="393" y2="644" marker-end="url(#path-e)"/>
+              <text class="d-mono" x="259" y="636" text-anchor="middle">Cancel { run }</text>
+              <text class="d-small" x="259" y="662" text-anchor="middle">through a watch channel, even mid-statement</text>
+              <line class="d-line error" style="stroke-dasharray: none" x1="395" y1="644" x2="653" y2="644" marker-end="url(#path-e)"/>
+              <text class="d-mono" x="525" y="636" text-anchor="middle">CancelHandle</text>
+              <line class="d-line error" style="stroke-dasharray: none" x1="655" y1="644" x2="868" y2="644" marker-end="url(#path-e)"/>
+              <text class="d-small" x="762" y="636" text-anchor="middle">out of band</text>
+            </svg>
+          </div>
+          <figcaption>From <strong>Run</strong> to rows on screen, then more rows, and a
+            cancel. Solid arrows are calls and commands; dashed ones are answers.</figcaption>
+        </figure>
+
+        <ol>
+          <li><strong>The console</strong> splits the script into statements with the data
+            source's language, and checks them against its safety level: a
+            <strong>normal</strong> data source asks before an <code>UPDATE</code> or
+            <code>DELETE</code> without <code>WHERE</code>, a <strong>careful</strong> one
+            before every change. Then it sends <code>Command::Execute</code>, with a new
+            <code>RunId</code>.</li>
+          <li><strong>The console's session task</strong>, which owns that console's
+            connection, receives it. On a <strong>read-only</strong> data source it refuses
+            anything that isn't a read, and runs the rest in the database's own read-only mode,
+            so a function that writes is stopped by the server too.</li>
+          <li><strong>The driver</strong> sends the statement in its database's protocol and
+            hands back a <code>ResultCursor</code>. The session reads one page of 500 rows from
+            it: plenty to look at, few enough to arrive at once.</li>
+          <li><strong>Two events</strong> go back: <code>StatementStarted</code>, with the
+            columns and whether they are rows or documents, and <code>RowsFetched</code>,
+            with the page and whether there is more. The next frame applies them, and the grid
+            draws the rows that fit on screen.</li>
+          <li><strong>Scrolling</strong> the last row into view sends
+            <code>FetchMore</code>, and the session, which kept the cursor open, reads the next
+            page. Until then the database holds the rest, not DbRover.</li>
+          <li><strong>Cancelling</strong> doesn't queue behind the work it cancels: it reaches
+            the session through a <code>watch</code> channel, and the driver stops the
+            statement out of band, the way its database allows, such as PostgreSQL's cancel
+            request or MySQL's <code>KILL QUERY</code> from a second connection.</li>
+        </ol>
+
+        <h2>Native drivers behind one trait</h2>
+        <p>A database <em>tool</em> needs things an application rarely does: rows streamed with
+          a way to stop early, cancellation from outside the running call, the server's
+          notices, every detail of an error (its code, its position in the statement, its
+          hint), and grace with column types it has never seen. Generic database layers tend to
+          smooth exactly those away.</p>
+        <p>So each engine gets its own crate, built on that engine's own Rust client:
+          <code>tokio-postgres</code>, <code>rusqlite</code>, <code>mysql_async</code>,
+          <code>tiberius</code>, <code>duckdb</code>, the official ClickHouse and MongoDB
+          clients, <code>redis</code>, ScyllaDB's driver for Cassandra, AWS's SDK, Trino's client
+          protocol, and the REST APIs of BigQuery, Snowflake and Databricks. Each implements the
+          <code>Connection</code> trait from <code>dbrover-core</code>, and the engine holds it
+          as a <code>Box&lt;dyn Connection&gt;</code>, so a session never needs to know which
+          database it is talking to. Drivers whose client blocks, such as SQLite and DuckDB,
+          run on <code>spawn_blocking</code> so they never stall the runtime.</p>
+        <p>One part of the first design didn't survive contact with practice. It had a driver
+          registry, so a new engine would need no edits outside its crate. But every engine
+          needs its own section in the data source file and its own form in the window anyway.
+          So connection <em>settings</em> became a closed enum, <code>ConnectionConfig</code>,
+          and opening a connection is one <code>match</code> in the engine. Adding an engine is
+          now a change the compiler guides: add the variant, then fix each place it points at.
+          Once connected, everything goes through the trait again.</p>
+        <p>What we accept in return: each driver maps its own types and reads its own catalog.
+          A shared conformance suite in <code>dbrover-core</code>, run by every driver against
+          its own server, keeps them behaving alike.</p>
+
+        <h2>Values as text, documents as Extended JSON, Arrow where it counts</h2>
+        <p>The first sketch had a typed <code>Value</code> enum for every cell: integers,
+          decimals, timestamps and so on. It would have meant a Rust type for every database
+          type, and anything without one (ranges, intervals, network addresses, enums,
+          composite and extension types) arriving as raw bytes for DbRover to format itself.</p>
+        <p>Instead, <strong>a cell is text</strong>: <code>Option&lt;String&gt;</code>, with
+          <code>None</code> for <code>NULL</code>. PostgreSQL statements run over its simple
+          query protocol, where the server formats every value exactly as
+          <code>psql</code> shows it; SQLite's values are formatted as its shell writes them;
+          and each other engine's in the text form it gives them. Every type displays correctly, including
+          ones that don't exist yet, with no decoding code at all. The grid right-aligns cells
+          that look like numbers, and sorts them by value when both do. Edits go back as
+          literals in the <code>UPDATE</code> DbRover writes, and the database converts them to
+          the column's type: text in, text out.</p>
+        <p>Document databases stretch that rule without breaking it. A result now has a
+          <strong>shape</strong>, rows or documents, and each document travels as one cell of
+          <strong>canonical Extended JSON</strong>, MongoDB's JSON form for every BSON type.
+          Paging, cancelling, the history and the engine's events stay exactly as they were.
+          The canonical form rather than the relaxed one, because it keeps each value's type:
+          a 64-bit integer is <code>{"$numberLong": "7"}</code>, not <code>7</code>, so a
+          document edited in the grid goes back with every type intact.
+          <code>dbrover-document</code> reads that text itself, keeping fields in the order
+          written and numbers as written: <code>1.10</code> stays <code>1.10</code>, and a
+          30-digit integer keeps every digit. The console then flattens documents into columns
+          as pages arrive, <code>_id</code> first and each new field at the right.</p>
+        <p>One path is the exception. When a report loads millions of rows into DuckDB to
+          combine them, text is a detour: on two million rows of four columns, appending text
+          took 1.00 s and the same rows as typed Arrow arrays 0.72 s. Several engines already
+          answer in Arrow, or something that reads into it: DuckDB, ClickHouse, Snowflake and
+          Databricks. So a cursor may also hand out <strong>Arrow batches</strong>, for a small
+          set of bulk types (booleans, integers, floats, decimals, dates, timestamps and text),
+          and any other column still arrives as text. Decimals stay exact, nothing is formatted
+          only to be parsed again, and everything you see on screen is still text.</p>
+
+        <h2>Made yours with files, then commands</h2>
+        <p>DbRover should bend to the person using it, without asking them to learn Rust. We
+          open it up in three levels, built in this order:</p>
+        <ol>
+          <li><strong>Plain files.</strong> <code>keymap.toml</code>,
+            <code>actions.toml</code> (your own SQL in the explorer's and the grid's menus),
+            <code>snippets.toml</code>, <code>theme.toml</code> and
+            <code>exports.toml</code>. A problem in one is listed, never fatal; they reload
+            while DbRover runs; and a name or value put into an action's SQL is quoted by the
+            database's dialect, never pasted in raw.</li>
+          <li><strong>External commands.</strong> An action or an export format may run a
+            program of yours, given its context as arguments, environment variables and rows
+            on standard input: no shell, a time limit, capped output, and never a secret. Only
+            your own settings may define one, so a shared or imported file can't.</li>
+          <li><strong>WebAssembly plugins, later</strong>: sandboxed, through a versioned
+            interface, with only the capabilities each declares and you grant. Work on them
+            starts once at least three real needs can't be met by the first two levels.</li>
+        </ol>
+        <p>We ruled out two common answers. Native plugins break with every compiler update,
+          since Rust has no stable ABI, need <code>unsafe</code> to load, which the workspace
+          forbids, and take the app down when they crash. An embedded scripting language would
+          be a second API to design and keep stable, in one language only. Plugins will also
+          never draw their own UI: they add entries to lists the app draws, which keeps them
+          small and keeps egui's code inside the app.</p>
+
+        <h2>An AI assistant's request, checked in layers</h2>
+        <p>The <a href="https://modelcontextprotocol.io">Model Context Protocol</a> lets an
+          assistant call tools an application provides. DbRover's MCP server is the same
+          executable, started by the assistant's client as
+          <code>dbrover mcp --project &lt;slug&gt;</code> and spoken to over standard input and
+          output, so nothing listens on the network. It reuses the store, the keychain, the
+          drivers and the engine's own read-only rules, and serves one <strong>project</strong>
+          at a time: a client working on the analytics code sees the analytics databases and
+          nothing else.</p>
+        <p>Reading the text of a statement is not enough to know what it does. A
+          <code>SELECT</code> can call a function that writes; a <code>WITH</code> can hold a
+          <code>DELETE</code>; <code>SELECT … INTO</code> creates a table. So every request
+          passes several layers, and the strongest one the database offers has the last
+          word.</p>
+
+        <figure class="bleed">
+          <div class="diagram">
+            <svg viewBox="0 0 960 812" role="img" aria-labelledby="mcp-title mcp-desc">
+              <title id="mcp-title">How an MCP request is checked</title>
+              <desc id="mcp-desc">At start-up, the server refuses a project that doesn't exist, isn't allowed for MCP or doesn't allow reading, and serves a data source only where the database itself can refuse a write: in its read-only mode, or through an MCP login that may only read. For each call it checks that the data source is in the project, classifies each statement as a read, a write, a schema change, an admin statement or transaction control, refuses anything the project's permissions don't allow, refuses schemas outside the project's list, and refuses what the cost guard holds. What remains runs inside a read-only transaction or as the MCP login, under the statement timeout and the row limit, then is rolled back, or committed for an allowed change. Every call and every refusal is recorded in the history and the log.</desc>
+              <defs>
+                <marker id="mcp-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="mcp-e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head error" d="M0,0 L10,5 L0,10 z"/></marker>
+                <marker id="mcp-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head primary" d="M0,0 L10,5 L0,10 z"/></marker>
+              </defs>
+
+              <rect class="d-box secondary" x="120" y="16" width="380" height="48" rx="10"/>
+              <text class="d-title" x="310" y="38" text-anchor="middle">An assistant calls a tool</text>
+              <text class="d-mono" x="310" y="56" text-anchor="middle">query { data_source, sql }</text>
+              <line class="d-line" x1="310" y1="64" x2="310" y2="90" marker-end="url(#mcp-a)"/>
+
+              <text class="d-zone-label" x="16" y="112">Once</text>
+              <rect class="d-box" x="120" y="96" width="380" height="76" rx="10"/>
+              <text class="d-title" x="136" y="120">Start-up: is the project served?</text>
+              <text class="d-small" x="136" y="140">It exists, is allowed for MCP, allows reading.</text>
+              <text class="d-small" x="136" y="158">Each data source only where the database can refuse.</text>
+              <line class="d-line error" x1="500" y1="134" x2="558" y2="134" marker-end="url(#mcp-e)"/>
+              <rect class="d-box error" x="560" y="104" width="384" height="60" rx="10"/>
+              <text class="d-small" x="576" y="128">No: the server doesn't start. A database with no</text>
+              <text class="d-small" x="576" y="146">read-only mode is served only through an MCP login.</text>
+              <line class="d-line" x1="310" y1="172" x2="310" y2="202" marker-end="url(#mcp-a)"/>
+
+              <text class="d-zone-label" x="16" y="226">Per call</text>
+              <rect class="d-box" x="120" y="208" width="380" height="48" rx="10"/>
+              <text class="d-title" x="136" y="238">Is the data source in this project?</text>
+              <line class="d-line error" x1="500" y1="232" x2="558" y2="232" marker-end="url(#mcp-e)"/>
+              <rect class="d-box error" x="560" y="210" width="384" height="44" rx="10"/>
+              <text class="d-small" x="576" y="237">No: refused, naming the data sources it has.</text>
+              <line class="d-line" x1="310" y1="256" x2="310" y2="282" marker-end="url(#mcp-a)"/>
+
+              <rect class="d-box" x="120" y="288" width="380" height="96" rx="10"/>
+              <text class="d-title" x="136" y="312">Classify each statement</text>
+              <text class="d-small" x="136" y="332">read · write · schema · admin · transaction,</text>
+              <text class="d-small" x="136" y="350">by the data source's language; inside CTEs,</text>
+              <text class="d-small" x="136" y="368">SELECT INTO, COPY and CALL too.</text>
+              <line class="d-line error" x1="500" y1="336" x2="558" y2="336" marker-end="url(#mcp-e)"/>
+              <rect class="d-box error" x="560" y="282" width="384" height="108" rx="10"/>
+              <text class="d-small" x="576" y="306">query, explain: anything but a read is refused.</text>
+              <text class="d-small" x="576" y="326">execute: each statement needs the project's</text>
+              <text class="d-small" x="576" y="344">write, schema or admin permission. One that</text>
+              <text class="d-small" x="576" y="362">can't be read needs admin; BEGIN and COMMIT</text>
+              <text class="d-small" x="576" y="380">are refused, since each call is a transaction.</text>
+              <line class="d-line" x1="310" y1="384" x2="310" y2="410" marker-end="url(#mcp-a)"/>
+
+              <rect class="d-box" x="120" y="416" width="380" height="48" rx="10"/>
+              <text class="d-title" x="136" y="446">Only schemas the project lists, if any?</text>
+              <line class="d-line error" x1="500" y1="440" x2="558" y2="440" marker-end="url(#mcp-e)"/>
+              <rect class="d-box error" x="560" y="418" width="384" height="44" rx="10"/>
+              <text class="d-small" x="576" y="445">No, or can't tell: refused.</text>
+              <line class="d-line" x1="310" y1="464" x2="310" y2="490" marker-end="url(#mcp-a)"/>
+
+              <rect class="d-box" x="120" y="496" width="380" height="48" rx="10"/>
+              <text class="d-title" x="136" y="526">Within the cost guard?</text>
+              <line class="d-line error" x1="500" y1="520" x2="558" y2="520" marker-end="url(#mcp-e)"/>
+              <rect class="d-box error" x="560" y="492" width="384" height="56" rx="10"/>
+              <text class="d-small" x="576" y="515">A whole-table read or too many bytes: refused,</text>
+              <text class="d-small" x="576" y="533">since nobody is there to be asked.</text>
+              <line class="d-line" x1="310" y1="544" x2="310" y2="570" marker-end="url(#mcp-a)"/>
+
+              <rect class="d-box primary" x="120" y="576" width="380" height="116" rx="10"/>
+              <text class="d-title" x="136" y="600">Run inside the database's guard</text>
+              <text class="d-small" x="136" y="620">a read-only transaction, rolled back after;</text>
+              <text class="d-small" x="136" y="638">or as the MCP login, whose grants only read</text>
+              <text class="d-small" x="136" y="656">under the statement timeout, cut at max_rows</text>
+              <text class="d-small" x="136" y="674">an allowed change: one transaction, committed</text>
+              <line class="d-line error" x1="500" y1="624" x2="558" y2="624" marker-end="url(#mcp-e)"/>
+              <rect class="d-box error" x="560" y="584" width="384" height="80" rx="10"/>
+              <text class="d-small" x="576" y="608">The database itself refuses what the parser</text>
+              <text class="d-small" x="576" y="626">couldn't see, such as SELECT writes_something(),</text>
+              <text class="d-small" x="576" y="644">and a statement past the timeout is cancelled.</text>
+              <line class="d-line" x1="310" y1="692" x2="310" y2="718" marker-end="url(#mcp-a)"/>
+
+              <rect class="d-box" x="120" y="724" width="380" height="72" rx="10"/>
+              <text class="d-title" x="136" y="748">Recorded, then answered</text>
+              <text class="d-small" x="136" y="768">history (marked MCP) and log, refusals too;</text>
+              <text class="d-small" x="136" y="786">rows as text, truncated flag, error details</text>
+              <path class="d-line primary" d="M120,760 L84,760 L84,40 L118,40" marker-end="url(#mcp-p)"/>
+              <text class="d-label" x="76" y="404" text-anchor="middle" transform="rotate(-90 76 404)">the reply</text>
+            </svg>
+          </div>
+          <figcaption>A <code>query</code> call through the MCP server, layer by layer. A call
+            refused on the right goes to the log, with the permission it lacked.</figcaption>
+        </figure>
+
+        <p>In more detail:</p>
+        <ul>
+          <li><strong>Off until you say so.</strong> A project is invisible to MCP until its
+            settings allow it, and its permissions start from global defaults that only
+            allow reading: <code>read</code> on, <code>write</code>, <code>schema</code> and
+            <code>admin</code> off, 500 rows a call, 30 seconds a statement.</li>
+          <li><strong>The parser.</strong> Each statement is classified by the data source's
+            own language, SQL in its dialect, Redis's commands, MongoDB's shell methods or
+            Elasticsearch's requests. Reading and changing are separate tools on purpose:
+            <code>query</code> only ever reads, and <code>execute</code>, the one tool marked
+            destructive, lets a client ask you before each change. A statement the parser
+            can't read is treated as needing <code>admin</code>, because what it does can't be
+            known.</li>
+          <li><strong>The database's own read-only mode.</strong> PostgreSQL and MySQL run
+            each read in a read-only transaction that is rolled back; SQLite and DuckDB files
+            are opened read-only; ClickHouse is sent its <code>readonly</code> setting. A
+            database without such a mode, such as SQL Server, Redis, MongoDB, Elasticsearch
+            or Cassandra, is served only through an <strong>MCP login</strong>: a user of its
+            own whose grants allow nothing but reading. A database with neither, such as
+            DuckDB in memory, isn't served at all.</li>
+          <li><strong>The database's grants, beyond reading.</strong> Once a project allows
+            changes, DbRover's own checks can be fooled, since a function can do anything. So
+            the server warns, at start-up, about each data source with no MCP login of its own:
+            only a login whose grants the database enforces makes the permissions
+            airtight.</li>
+          <li><strong>Everything on the record.</strong> Every statement lands in the query
+            history marked as coming from MCP, beside your own, and every call and refusal in
+            the log, so you can always see what an assistant did.</li>
+        </ul>
+
+        <h2>What it adds up to</h2>
+        <p>Most of these choices are the same choice made several times: keep each part
+          ignorant of the others. The window knows nothing of sockets, the engine nothing of
+          egui, the drivers nothing of each other, and the layout crates nothing of either.
+          That is what lets DbRover open fast and stay responsive, lets a new database arrive
+          as one crate and one enum variant, and lets the MCP server and the report worker
+          reuse the same parts without a window.</p>
+        <p>The details are all in the open: the
+          <a href="https://github.com/navasvarela/dbrover/blob/main/docs/architecture.md">architecture
+          notes</a>, the
+          <a href="https://github.com/navasvarela/dbrover/tree/main/docs/adr">decision
+          records</a>, the <a href="https://github.com/navasvarela/dbrover/blob/main/docs/mcp-server.md">MCP
+          server's design</a>, and the
+          <a href="https://github.com/navasvarela/dbrover/tree/main/crates">crates</a>
+          themselves. If you'd rather see the result than the design, the
+          <a href="meet-dbrover.html">first post</a> is a tour of what DbRover does.</p>
+      </div>
+
+      <aside class="post-end" aria-labelledby="try-title">
+        <h2 id="try-title">Download DbRover</h2>
+        <p>Free, open source, and no account to make.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="../#download">Download v{{version}}</a>
+          <a class="button" href="https://github.com/navasvarela/dbrover">Read the source</a>
+        </div>
+      </aside>
+    </article>
+  </main>
+
+  <footer>
+    <p>DbRover is MIT or Apache-2.0 licensed. Inter and JetBrains Mono are under the SIL Open
+      Font License. Database logos are from <a href="https://simpleicons.org">Simple Icons</a>
+      and remain their owners' trademarks.</p>
+  </footer>
+</body>
+</html>
