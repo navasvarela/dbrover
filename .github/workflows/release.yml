@@ -188,6 +188,21 @@ jobs:
       - uses: ./.github/actions/duckdb
       - run: packaging/duckdb/fetch.sh x86_64-unknown-linux-gnu "$RUNNER_TEMP/duckdb" | tee -a "$GITHUB_ENV"
       - run: cargo build --release --locked -p dbrover-app
+      # appimagetool refuses an AppDir whose AppRun some users can't execute; the copy that
+      # cargo-packager fetches (inside linuxdeploy-plugin-appimage's continuous build) started
+      # checking this after 0.43.0 was built on 2026-12-02. cargo-packager 0.11.8 saves AppRun
+      # in its tools folder with mode 0764, and its script copies it into the AppDir with `cp`,
+      # which keeps only the bits the umask allows (0744 here), so the 0.44.0 run failed.
+      # cargo-packager downloads only the tools its folder lacks, so placing AppRun there first
+      # with mode 0755 gives the AppDir an AppRun everyone can run. Its URL is the one
+      # cargo-packager 0.11.8 uses; check it when CARGO_PACKAGER_VERSION changes.
+      - name: Place AppRun, executable by everyone
+        run: |
+          tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          curl -fsSL --retry 3 -o "$tools/AppRun-x86_64" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$tools/AppRun-x86_64"
       # With the signing key set, cargo-packager signs the AppImage, which the app installs as
       # its update as is. The .deb's signature is dropped: the package manager updates it.
       - name: Package
