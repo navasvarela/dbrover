@@ -143,5 +143,6 @@ A match is the object itself: **Open data**, **Show definition**, its other acti
 expanding it all work as in the tree. More than a hundred matches says so; type more of the
 name. PostgreSQL searches the tables, views, materialized views and sequences of every schema
 of its database; Redshift, the tables and views of its databases through `svv_all_tables`;
-SQLite, the tables and views of every attached database. Typing never connects
+SQLite, the tables and views of every attached database; Snowflake, the tables and views across
+the account; Databricks, those across every catalog. Typing never connects
 a data source: connect it first to search it.

@@ -8,6 +8,10 @@ exported: each data source asks for its own the first time it connects (see
 [password command](data-sources.md#password-from-a-command) is exported, since it holds no
 secret, but the trust to run it isn't: on the other machine it asks before it first runs.
 
+For a worked example, the cookbook's [Give a teammate your data sources, without your
+passwords](cookbook/share-data-sources.md) exports the sample shop's data sources and imports
+them on another machine.
+
 ## Exporting
 
 ![Choosing a project, and its data sources, to export](images/export-data-sources.png)

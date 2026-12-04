@@ -5,6 +5,9 @@ token or an OAuth token. Snowflake bills the time a warehouse runs, not the byte
 reads, so DbRover browses without waking your warehouse, and stops a statement that runs past
 the limit you set.
 
+The cookbook's [Snowflake and Databricks without a surprise bill](cookbook/warehouses.md) sets
+the time limits up step by step.
+
 ## Signing in
 
 Add a data source with **New data source › Other cloud services › Snowflake**. Snowflake's SQL

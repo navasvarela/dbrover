@@ -78,7 +78,8 @@ PostgreSQL's own `EXPLAIN` is, whichever database it came from. **Tree** goes ba
   drops, so Explain analyse on a query that returns many rows still takes as long as fetching
   them. Its steps are named as Management Studio names them, with the logical operation after the
   physical one when it says more: **Hash Match (Aggregate)**.
-- **SQLite, DuckDB, ClickHouse, Athena, Trino, MongoDB, and Elasticsearch and OpenSearch**
+- **SQLite, DuckDB, ClickHouse, Athena, Trino, Snowflake, Databricks, MongoDB, and
+  Elasticsearch and OpenSearch**
   (whose plan is the `"profile": true` answer) keep their plan as the database writes it, in the
   grid (see [Query consoles](consoles.md#running-sql)). Their plans don't estimate costs to
   compare, and they have no Explain analyse.

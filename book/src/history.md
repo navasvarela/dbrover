@@ -71,8 +71,9 @@ end of that clause, so `VALID UNTIL '2027-01-01'` after a password shows as `'<r
 
 **Export history › As CSV…** or **As JSON…** writes everything the current search finds, not
 just the 500 listed, with one record per statement: `executed_at` (UTC), `data_source`,
-`data_source_id`, `source` (`console`, `grid`, `object`, `import`, `export`, `mcp`, `action`, or
-`app` for earlier DbRover), `detail` (the assistant, the file or the action's id), `outcome`, `duration_ms`, `rows`,
+`data_source_id`, `source` (`console`, `grid`, `object`, `import`, `export`, `mcp`, `action`,
+`activity`, `search`, `dump`, `restore`, or `app` for earlier DbRover), `detail` (the assistant,
+the file or the action's id), `outcome` (`ok`, `error` or `cancelled`), `duration_ms`, `rows`,
 `sql`, and `change`, a grid edit's values as JSON.
 
 ## How long it is kept

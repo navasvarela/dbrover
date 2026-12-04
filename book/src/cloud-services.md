@@ -40,7 +40,7 @@ own is treated as a serverless pool.
 | --- | --- | --- | --- | --- | --- |
 | Amazon RDS or Aurora PostgreSQL | PostgreSQL | 5432 | `require` | Password or AWS IAM | [Amazon Web Services](aws.md) |
 | Amazon RDS or Aurora MySQL | MySQL | 3306 | `require` | Password or AWS IAM | [Amazon Web Services](aws.md) |
-| Amazon Redshift | PostgreSQL | 5439 | `verify-full` | Password | [Amazon Web Services](aws.md#amazon-redshift) |
+| Amazon Redshift | PostgreSQL | 5439 | `verify-full` | Password or AWS IAM | [Amazon Web Services](aws.md#amazon-redshift) |
 | Cloud SQL for PostgreSQL, MySQL | PostgreSQL, MySQL | 5432, 3306 | `require` | Password or Google Cloud | [Google Cloud](google-cloud.md) |
 | Cloud SQL for SQL Server | SQL Server | 1433 | `require` | Password | [Google Cloud](google-cloud.md) |
 | Azure Database for PostgreSQL, MySQL | PostgreSQL, MySQL | 5432, 3306 | `verify-full` | Password or Entra ID | [Microsoft Azure](azure.md) |

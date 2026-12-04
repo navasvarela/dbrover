@@ -6,6 +6,9 @@ Choose **Amazon RDS or Aurora PostgreSQL** or **… MySQL** in **New data source
 Services** ([adding one](cloud-services.md#adding-one)). The host is the instance's endpoint, or
 for Aurora the cluster's writer or reader endpoint, all ending in `.rds.amazonaws.com`.
 
+The cookbook's [Amazon RDS and Aurora with IAM sign-in](cookbook/rds-iam.md) walks through
+this sign-in from the AWS side to a first query.
+
 - **TLS** is `require`. RDS signs its certificates with its own authority: to check them, download
   AWS's `global-bundle.pem` (from the RDS documentation's "Using SSL/TLS" page), set **TLS** to
   `verify-full` and choose it as the **CA file**.

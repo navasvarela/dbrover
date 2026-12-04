@@ -92,7 +92,8 @@ compares with a number column, `:since` with `2026-01-01` with a date.
 - **SQLite, DuckDB, MySQL and MariaDB, SQL Server:** the values are bound parameters, never
   part of the SQL. On SQL Server the statement runs through `sp_executesql`, so a temporary
   table it creates, or a `USE` or `SET` it runs, ends with it.
-- **PostgreSQL, ClickHouse, Cassandra and ScyllaDB, Athena, Trino and BigQuery:** each value is
+- **PostgreSQL, ClickHouse, Cassandra and ScyllaDB, Athena, Trino, BigQuery, Snowflake and
+  Databricks:** each value is
   written into the statement as a quoted string,
   `'2026-01-01'`, which the database reads from its context just as it would a bound parameter.
   (DbRover's PostgreSQL consoles use the protocol that shows every value as `psql` does, and

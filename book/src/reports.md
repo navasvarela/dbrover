@@ -13,6 +13,27 @@ declaring the columns it makes. A run is profiled as it goes, so you can see whe
 went and what to try, and it can be larger than your machine's memory: its DuckDB works on
 disk.
 
+## When to use a report
+
+A console is for a question you ask once, or while you work: you type, run and read. A report is
+for an answer someone wants again, as a file:
+
+- **The same question, with new values.** Last month's sales, this week's sign-ups: the query
+  stays the same and its parameters, such as `since` and `until`, change with each run.
+- **Files with a fixed shape.** The columns, their names, types and number formats are written
+  once, so this month's Excel file looks like last month's.
+- **More than one database.** A report can read several data sources, a database and a bucket
+  of files, say, and combine them in one query.
+- **On a schedule, or in CI.** `dbrover report run` runs a report without a window, so cron,
+  Task Scheduler or a CI job can run it every month or on every change; see
+  [From the command line](#from-the-command-line). DbRover itself has no scheduler.
+
+A report is a TOML file, a plain text format of `name = value` lines, in the reports folder. In
+it, each **source** is a query on a data source; a **combine** step joins the sources' rows in
+DuckDB, a database DbRover runs inside each report; each **output** is a file to write, and each
+**chart** a picture. A **run** is one go, with its parameters' values, and DbRover keeps a
+history of them.
+
 ## Your first report
 
 The examples in the repository's
@@ -20,21 +41,24 @@ The examples in the repository's
 run on made-up data:
 
 1. Add a SQLite data source named **shop**, with a new file (see
-   [Data sources](data-sources.md)).
+   [Data sources](data-sources.md)). [Your first query](first-query.md) shows each click; if you
+   followed it, you have the shop already: go to step 3.
 2. Open [`shop.sql`](https://github.com/navasvarela/dbrover/blob/main/examples/reports/shop.sql)
    in its console (**File → Open…**) and run it all. It makes a bike shop's products and three
-   months of order lines.
+   months of order lines. On GitHub, **Download raw file** at the top right of a file saves it,
+   here and for the report in the next step.
 3. Right-click **Reports** at the bottom of the explorer and choose **Open the reports folder**.
    Copy `sales-by-category.toml` into it, then come back to DbRover, which lists the folder
    again when its window comes to the front (**Reload** does it too).
 4. Click **Sales by category**. Its tab opens.
-5. Type `2026-10-01` for **since** and `2026-11-01` for **until**, and click **Run**.
+5. Type `2026-10-01` for **since** and `2026-11-01` for **until**, and click **Run**. The
+   period includes `since` and stops just before `until`, so these two dates are October whole.
 
 The tab shows the run as it goes, then the three files it wrote in your Downloads folder:
 `sales-by-category-2026-10.xlsx` and `sales-by-category-2026-10.csv`, each product's units,
 sales, returns and net amount, a subtotal for each category, and a total of 68,435.76; and
 `sales-by-category-2026-10.svg`, a bar chart of each category's net sales. Click one to open it.
-Under the files, a preview shows the rows the report wrote.
+The run panel's **Preview** shows the rows the report wrote.
 
 ### The examples
 
@@ -329,7 +353,9 @@ touch them.
 
 A report is a TOML file, with one `[report]`, one or more `[[source]]`s, a `[combine]` when
 there are several, one or more `[[output]]`s, and any number of [`[[chart]]`s](#charts). The simplest reads one source, as this one
-does, on a shop's orders:
+does, on the [sample shop](cookbook/shop.md)'s order lines. Run for October, with `since`
+`2026-10-01` and `until` `2026-11-01`, it writes seven rows, from *Lights* to *Brake pads*; the
+*Bell* has no row, since it is never ordered:
 
 ```toml
 [report]
@@ -342,12 +368,11 @@ id = "sales"
 data_source = "shop"
 query = """
 SELECT p.sku, p.name AS product,
-       COUNT(DISTINCT o.id) AS orders, SUM(l.quantity) AS units,
-       SUM(l.quantity * l.unit_price) AS amount
+       COUNT(DISTINCT l.order_no) AS orders, SUM(l.quantity) AS units,
+       SUM(l.amount) AS amount
 FROM order_lines l
-JOIN orders o ON o.id = l.order_id
 JOIN products p ON p.id = l.product_id
-WHERE o.placed_on >= :since AND o.placed_on < :until
+WHERE l.ordered_on >= :since AND l.ordered_on < :until
 GROUP BY p.sku, p.name
 ORDER BY p.sku
 """
@@ -552,8 +577,10 @@ file's size.
 
 ## Several sources
 
-This report, a simpler form of `battery-flows.toml`, reads a PostgreSQL table and a DuckDB
-file, and joins each row to the latest price before it:
+This sketch reads a PostgreSQL table of metered energy and a DuckDB file of hourly prices, and
+joins each row to the latest price before it. Its tables are made up to keep it short; the
+runnable form, on the example data, is
+[`battery-flows.toml`](https://github.com/navasvarela/dbrover/blob/main/examples/reports/battery-flows.toml):
 
 ```toml
 [[source]]
@@ -1181,9 +1208,8 @@ is younger than the age given, and the report doesn't run at all — nor does an
 The **Profile** marks the step with how old the result it took was.
 
 A kept result expires after a week, and the oldest go once they hold more than **Kept runs may
-hold** together (Settings › Reports). **Clear history** removes them all, and **Run from
-scratch** — `--from-scratch` from the command line — runs every report again and keeps what each
-makes in place of what was there. Without `reuse`, a report runs every time and nothing is kept
+hold** together (Settings › Reports). **Clear history** removes them all, and `--from-scratch`, on the command line, runs every
+report again and keeps what each makes in place of what was there. Without `reuse`, a report runs every time and nothing is kept
 for it.
 
 ## Limits
@@ -1235,7 +1261,7 @@ runs_kept = 50
 
 The keys there are `max_rows`, `max_bytes`, `source_timeout`, `memory_limit`, `max_temp_size`,
 `threads`, `combine_timeout`, `max_size`, `run_timeout`, `stall_timeout`, `keep_awake`,
-`max_disk`, `work_folder` and `runs_kept`. A run uses the defaults in force when you click
+`max_disk`, `work_folder`, `runs_kept`, `resumable_above` and `kept_runs_total`. A run uses the defaults in force when you click
 **Run**.
 
 ### Memory and disk
