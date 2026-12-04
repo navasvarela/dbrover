@@ -6,6 +6,9 @@ time a SQL warehouse runs, so DbRover browses Unity Catalog without starting you
 and stops a statement that runs past the limit you set. Reports read Databricks's results as
 Arrow.
 
+The cookbook's [Snowflake and Databricks without a surprise bill](cookbook/warehouses.md) sets
+the time limits up step by step.
+
 ## Signing in
 
 Add a data source with **New data source › Other cloud services › Databricks**.

@@ -5,6 +5,9 @@ already on your machine. BigQuery bills a query by the bytes it scans, whatever 
 DbRover asks BigQuery what a statement will scan before it runs it, shows you, and keeps to the
 limit you set.
 
+The cookbook's [BigQuery without a surprise bill](cookbook/bigquery-cost.md) sets the cost
+limits up step by step.
+
 ## Signing in
 
 A BigQuery data source keeps no password and no Google secret. Add one with **New data source ›

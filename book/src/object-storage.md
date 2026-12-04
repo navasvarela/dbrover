@@ -6,6 +6,10 @@ Cloudflare R2), Google Cloud Storage or Azure Blob Storage. The bucket shows in 
 beside the database, and a query can join its files with the database's own tables. A DuckDB
 data source can also be a database on MotherDuck, hosted DuckDB.
 
+For worked examples on the sample shop's bucket, see the cookbook's
+[Query Parquet files in S3](cookbook/parquet-in-s3.md) and
+[This year's sales, half of them archived in S3](cookbook/archive-in-s3.md).
+
 DuckDB does the reading, with extensions it downloads the first time it needs them; DbRover
 hands it short-lived credentials from the sign-in already on your machine, and lists the
 bucket for the explorer.

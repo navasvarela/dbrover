@@ -4,6 +4,9 @@ A *data source* is a saved connection: which database to connect to and how. DbR
 list in a file (see [Where DbRover keeps its files](files.md)) and passwords in your system's
 keychain, never in that file.
 
+If words such as *TLS*, *SSH tunnel* or *keychain* are new to you, see
+[Words this manual uses](glossary.md).
+
 ## Adding one
 
 Click **+** at the top of the explorer (or **New data source** on the Welcome tab) and choose
@@ -180,7 +183,7 @@ what it signs in with under **Sign in with**:
 | Password | none | With **User and password**. Stored in the keychain when you save. |
 | API key | none | With **API key**: the encoded key Elasticsearch gives (`POST /_security/api_key` answers it as `encoded`, and Kibana shows it when you create one). Stored in the keychain, in the password's place; it says who it signs in as, so there is no user. |
 | TLS | `disable` | `disable`, `require` or `verify-full`. A node serves HTTPS or HTTP on its port, not both, so there is no `prefer`. Elastic Cloud needs `verify-full`, with no CA file. A node whose security was set up when it was installed serves HTTPS with its own authority: point **CA file** at its `http_ca.crt`. |
-| MCP login | none | Required for AI assistants, since neither server has a read-only mode: a user or API key with only the `read` and `view_index_metadata` privileges. |
+| MCP login | none | Required for AI assistants, since neither server has a read-only mode: a user or API key with only the `monitor` cluster privilege, and `read`, `view_index_metadata` and `monitor` on its indices. |
 | MCP password | none | Shown once there is an MCP login. Stored in the keychain apart from the password. |
 
 **Test connection** says which server it reached and its version ("Connected to
@@ -262,6 +265,8 @@ Elasticsearch and OpenSearch, Cassandra and ScyllaDB, Trino, and MongoDB with th
 form (a connection string may name several servers, or none). Through a tunnel, a Cassandra or ScyllaDB
 data source reaches every node of the cluster through the node it names.
 
+The cookbook has a worked example: [Reach a database through an SSH tunnel](cookbook/ssh-tunnel.md).
+
 ![A PostgreSQL data source behind a bastion, signing in with a key file](images/ssh-data-source-dialog.png)
 
 | Field | Default | Notes |
@@ -317,6 +322,34 @@ gone through; if it fails, the reason is shown in the dialog.
 
 **Cancel**, **Esc** or a click outside the dialog closes it without saving.
 
+## An example: the shop on PostgreSQL
+
+With the sample shop loaded (`just shop`; see [The sample shop](cookbook/shop.md)), a
+PostgreSQL server runs on your machine, and this adds a data source for it from scratch:
+
+1. Click **+** at the top of the explorer and choose **PostgreSQL**. The **New PostgreSQL data
+   source** dialog opens.
+2. Fill in **Name** `my-shop`, **Host** `localhost`, **Port** `55432`, **Database** `dbrover`,
+   **User** `dbrover` and **Password** `dbrover`. Leave **TLS** at `prefer`: the server in a
+   local container has no certificate, and `prefer` connects without one.
+3. Click **Test connection**. The line under the form says *Connected to PostgreSQL 17*, with
+   the exact version after it.
+4. Click **Save**. **my-shop** appears in the explorer, under **No project** if you have
+   projects.
+5. Expand **my-shop**: DbRover connects, then lists the server's database **dbrover**. Under
+   **dbrover › shop › tables** are `customers`, `order_lines`, `products` and `visits`.
+   Right-click `products` and choose **Open data**: eight rows, from the *City bike* to the
+   *Bell*.
+
+For your own server, the same five fields are usually all you need: its host, port, database,
+user and password, from whoever runs it or from your provider's connection details. If
+**Test connection** fails, the message under the form says why; see
+[Troubleshooting](troubleshooting.md) for the usual ones.
+
+A SQLite file is quicker still: choose **SQLite**, click **Browse…** and pick the file, such as
+the shop's `target/cookbook/shop.db`. [Your first query](first-query.md) makes one from
+nothing.
+
 ## Safety levels
 
 A colour only marks a data source. Its **safety level** decides what its consoles may change:
@@ -333,6 +366,8 @@ Picking red for a data source whose level is Normal suggests **Careful**, since 
 production; **Make it careful** takes the suggestion. The level is its own setting, so a red data
 source can stay Normal, and a careful one can be any colour.
 
+The cookbook has a worked example: [Make production hard to change by accident](cookbook/careful-production.md).
+
 Read-only uses the same checks as an AI assistant's read-only projects (see
 [Connecting an AI assistant](mcp.md)):
 
@@ -341,8 +376,9 @@ Read-only uses the same checks as an AI assistant's read-only projects (see
   open the file read-only, so `SELECT nextval('orders_id')` fails on DuckDB, since it advances
   the sequence. **ClickHouse** sends `readonly = 2` with every statement: ClickHouse then
   refuses changes, and lifting the setting, while a query's own `SETTINGS` still run.
-- **SQL Server**, **Redis**, **MongoDB**, **Elasticsearch**, **OpenSearch**, **DynamoDB**,
-  **Athena** and **Trino** have no read-only mode for one connection: statements are still checked, but a write inside a
+- **SQL Server**, **Redis**, **MongoDB**, **Elasticsearch**, **OpenSearch**, **Cassandra**,
+  **ScyllaDB**, **DynamoDB**, **Athena**, **Trino**, **BigQuery**, **Snowflake** and
+  **Databricks** have no read-only mode for one connection: statements are still checked, but a write inside a
   procedure, a function or a script isn't stopped. The dialog says so. Sign in as a user who
   may only read to have the database refuse it; [The MCP login](mcp.md#the-mcp-login) shows how
   to make one on each.
@@ -412,6 +448,8 @@ Tick **Password from a command** and DbRover runs a program on every connection,
 is the password. Every server engine has it: PostgreSQL, MySQL and MariaDB, SQL Server,
 ClickHouse, Redis, MongoDB, Elasticsearch and OpenSearch (for the password or the API key),
 Cassandra and ScyllaDB, and Trino.
+
+The cookbook has a worked example: [Keep a password in your password manager](cookbook/password-command.md).
 
 **Password command** takes the program, then each argument, **one per line**. There is no shell,
 so nothing is quoted: a line is one argument, spaces and all, and `|`, `>` or `$(…)` mean nothing
