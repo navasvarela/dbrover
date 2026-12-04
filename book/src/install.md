@@ -177,6 +177,9 @@ The log console under the Welcome tab shows `engine started`, and the status bar
 `Engine running · 0 connected`. If it says the engine is stopped, see
 [Troubleshooting](troubleshooting.md).
 
+From here, [Your first query](first-query.md) walks you through adding a first data source,
+running a query on it and charting the answer, on a sample shop that needs no server.
+
 ## Light and dark
 
 DbRover follows your system's light or dark setting. To choose one yourself, open
