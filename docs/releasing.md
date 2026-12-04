@@ -117,14 +117,20 @@ bytes and shapes in the value panel: images drawn, any binary value in a hex vie
 save, a cell set from a file, and the spatial values of PostgreSQL with PostGIS, MySQL,
 MariaDB, SQLite, DuckDB, SQL Server and ClickHouse drawn on plain axes, a column on one map, and
 over a tile server's map when chosen; and a Cookbook in the manual, worked examples on a sample
-shop loaded by `just shop`) and
+shop loaded by `just shop`),
 v0.43.0 (DDL generated with options: **Generate DDL…** on a table or a schema opens a tab that
 leaves columns out by rules saved per data source, by name, hidden by the engine, kept by the system
 or computed, together with the constraints and indexes that need them, and chooses the parts to
 write, such as constraints, indexes, comments, partitioning and `DROP` first, with a preview; **Copy
 DDL** and schema compare follow the same rules, the generated, computed, period and hidden columns
 of PostgreSQL, MySQL, MariaDB, SQL Server, DuckDB and ClickHouse are written as what they are, and
-the DDL can be generated over MCP).
+the DDL can be generated over MCP) and
+v0.44.0 (editor ergonomics: ⌘/ toggles line comments in consoles and report files, the grid's
+selection moves and extends with the arrow keys, **Quick open** on ⌘P goes to tabs, files, data
+sources, tables, views and routines by name, with commands after `>`, the consoles' area splits
+into panes from the keyboard, an optional Vim mode in the code editors covers the everyday modes,
+motions, operators, registers, search and `:` commands, checked against Vim itself, and the manual
+lists every fixed key).
 R3's update notice is built, ahead of R2 (see [R3](#r3--updates)).
 Decisions settled on 2026-10-23 (see [Decisions](#decisions)).
 
