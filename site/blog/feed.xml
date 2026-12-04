@@ -17,6 +17,15 @@
   </author>
 
   <entry>
+    <title>How DbRover is built</title>
+    <id>https://dbrover.org/blog/how-dbrover-is-built.html</id>
+    <link rel="alternate" type="text/html" href="https://dbrover.org/blog/how-dbrover-is-built.html"/>
+    <published>2026-12-04T00:00:00Z</published>
+    <updated>2026-12-04T00:00:00Z</updated>
+    <summary>egui for the window, an engine that talks to it only by messages, native drivers behind one trait, results as text, Arrow where many rows move, customisation through files, and an MCP server that checks every request in layers: what each choice is, and why.</summary>
+  </entry>
+
+  <entry>
     <title>Meet DbRover: a calm, fast window onto your data</title>
     <id>https://dbrover.org/blog/meet-dbrover.html</id>
     <link rel="alternate" type="text/html" href="https://dbrover.org/blog/meet-dbrover.html"/>
