@@ -22,6 +22,9 @@
   - [A query you run with new values](cookbook/parameterised-query.md)
   - [Make a slow query fast from its plan](cookbook/slow-query.md)
   - [Find where a value lives](cookbook/find-a-value.md)
+- [Working with data](cookbook/data.md)
+  - [Load a spreadsheet into a table](cookbook/import-csv.md)
+  - [Fix a few rows by hand, and undo it](cookbook/edit-rows.md)
 - [Reports](cookbook/reports.md)
   - [Last month's sales in Excel, every month](cookbook/monthly-sales.md)
   - [This year's sales, half of them archived in S3](cookbook/archive-in-s3.md)
@@ -34,6 +37,7 @@
 - [Operations](cookbook/operations.md)
   - [Last night's dump, restored into a scratch database](cookbook/nightly-dump.md)
   - [Find the session that blocks everyone, and stop it](cookbook/blocking-session.md)
+  - [Check a migration before it reaches production](cookbook/check-a-migration.md)
 
 # Data sources
 

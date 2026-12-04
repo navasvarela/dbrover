@@ -30,12 +30,14 @@ folder, and DbRover's tests run those files, so the text on the page is the text
   that is hard to change by accident, and data sources shared without their passwords.
 - [Querying](querying.md): a question turned into a chart, a query that asks for its values, a
   slow query made fast from its plan, and a value found wherever it lives.
+- [Working with data](data.md): a spreadsheet loaded into a table, and rows fixed by hand
+  and put back.
 - [Reports](reports.md): a monthly Excel file run by cron, one report over a database and a
   bucket, and a report tested in CI.
 - [Cloud](cloud.md): RDS and Aurora with IAM sign-in, Parquet files in S3, and BigQuery,
   Snowflake and Databricks without a surprise bill.
-- [Operations](operations.md): last night's dump restored beside today's data, and the session
-  that blocks everyone found and stopped.
+- [Operations](operations.md): last night's dump restored beside today's data, the session
+  that blocks everyone found and stopped, and a migration checked before it ships.
 
 ## Loading the sample shop
 
@@ -59,6 +61,9 @@ and `dbrover-test` for the bucket's secret key. **Save to keychain** keeps them 
 time, and running `just shop` again keeps them too, since its data sources keep their IDs.
 `just shop` needs the `sqlite3` program, which macOS and most Linux systems have; on Windows,
 run it from Git Bash.
+
+Some recipes change the shop: an index, a role, a price. Run `just shop` again to load it
+afresh; it leaves roles in place, so a recipe that makes one says how to drop it.
 
 Without the repository's servers, [The sample shop](shop.md) says how to make each part of the
 shop in DbRover's own consoles.

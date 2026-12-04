@@ -1043,6 +1043,35 @@ async fn the_cookbook_queries_give_the_rows_their_recipes_show() {
     }
 }
 
+/// Needs the PostgreSQL test server. The migration recipe's `shop-next.sql` makes the release's
+/// schema beside the shop: its four tables, empty, and the index the release adds.
+#[tokio::test]
+async fn the_cookbook_next_schema_loads_beside_the_shop() {
+    let secrets = MemorySecrets::default();
+    let Some(shop) = cookbook_shop(&secrets, "dbrover_cookbook_next").await else {
+        return;
+    };
+    let mut connection =
+        dbrover_driver_postgres::connect(&shop.config, Some(&shop.password), Route::Direct)
+            .await
+            .unwrap();
+    run_script_file(
+        &mut connection,
+        &cookbook().join("shop-next.sql"),
+        QueryLanguage::Sql(Dialect::Postgres),
+    )
+    .await;
+    let rows = rows_of(
+        &mut connection,
+        "SELECT (SELECT count(*) FROM information_schema.tables \
+                 WHERE table_schema = 'shop_next')::text, \
+                (SELECT count(*) FROM pg_indexes \
+                 WHERE schemaname = 'shop_next' AND indexname = 'visits_customer_id')::text",
+    )
+    .await;
+    assert_eq!(rows, [[Some("4".to_owned()), Some("1".to_owned())]]);
+}
+
 /// The scans in `step` and the steps under it, as `operation target`: `Seq Scan on visits`.
 fn scans(step: &dbrover_plan::Step) -> Vec<String> {
     let own = step.operation.contains("Scan").then(|| {
