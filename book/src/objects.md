@@ -6,6 +6,9 @@ to you**, and runs it only when you click **Execute**. You can also take the SQL
 and change it there first, or just copy it: the helpers are a quick way to learn how each
 database spells a statement.
 
+*DDL*, the statements that create and change tables, and the other terms here are explained in
+[Words this manual uses](glossary.md).
+
 ## Where to find them
 
 Right-click in the explorer. What the menu offers depends on what you clicked and on what the
@@ -299,3 +302,16 @@ leave_out_kinds = ["hidden", "system"]
 ```
 
 **Show definition** doesn't follow them: it shows what the server keeps.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), right-click **products** on **shop-postgres** and choose
+**Modify table…**. Add a column `weight_kg` of type `numeric(6,2)`, leave it nullable, and look
+at the statement under the form: `ALTER TABLE shop.products ADD COLUMN weight_kg numeric(6,2)`.
+Run it, and `weight_kg` appears under the table's **columns**, empty for every product. **Modify
+table…** again, removing the column, puts the table back.
+
+The cookbook's [Make a slow query fast from its plan](cookbook/slow-query.md) makes an index on
+the shop and shows the difference it makes, and
+[Check a migration before it reaches production](cookbook/check-a-migration.md) compares a
+changed schema with today's.

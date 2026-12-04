@@ -339,3 +339,22 @@ The client's log for the server shows what DbRover said when it stopped:
 
 The server reads `projects.toml`, `data_sources.toml` and `trusted_commands.toml` when it
 starts. After changing any of them, restart the server.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), and an assistant whose client speaks MCP:
+
+1. Make a project named `Shop` (**+ › New project…**) and drag **shop** and **shop-postgres**
+   onto its header. Its slug is `shop`.
+2. Right-click **Shop**, choose **Project settings…**, switch on **Allow MCP clients to use this
+   project**, leave the rest as it is, so the assistant may only read, and click **Save project
+   settings**. Click **Copy** beside **Copy MCP configuration**, and add the entry to your
+   client as [Setting up a client](#setting-up-a-client) says.
+3. Ask the assistant for the shop's net sales by month. It lists the data sources, looks at
+   `order_lines` and runs a query: September 66,617.16, October 68,435.76 and November 65,308.59.
+4. Ask it for the three customers who bought most: Hazel Hotels (18,094.75), Cedar Cycles
+   (17,418.88) and Alder Bakery (17,154.86), from **shop-postgres**, which has the names.
+5. Ask it to delete the bell, since it never sells. The project only allows reading, so the
+   statement is refused before it reaches the database.
+6. Open **History** on **shop-postgres**: each of the assistant's statements is there, marked as
+   coming from MCP, with the assistant's name.

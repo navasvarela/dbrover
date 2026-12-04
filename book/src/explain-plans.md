@@ -104,3 +104,18 @@ Explain analyse really runs the statement, as **Run** does, so it follows the sa
 - An `UPDATE` or `DELETE` without `WHERE` asks first, as it does when you run it.
 
 See [Data sources](data-sources.md#safety-levels) for the safety levels.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), open a console on **shop-postgres**, type this, and with the
+cursor in it choose **Explain analyse** (⇧⌥⌘E):
+
+```sql
+SELECT * FROM shop.visits WHERE customer_id = 'cust-05';
+```
+
+`visits` has 200,000 rows and no index on `customer_id`, so the costliest step is a scan of the
+whole table, a **Seq Scan on visits** (or a **Parallel Seq Scan** where the server has workers to
+spare). It keeps 11,110 rows, and hovering over it shows how many its filter removed. The
+cookbook's [Make a slow query fast from its plan](cookbook/slow-query.md) adds the index and
+reads the plan again.

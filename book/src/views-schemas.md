@@ -6,6 +6,9 @@ it only when you click **Execute**, with the same **Open in console** and **Copy
 [safety levels and confirmations](objects.md#safety-levels-and-colours), and every statement
 kept in the query history.
 
+A *view* is a saved query you read like a table, and a *schema* a named group of tables; see
+[Words this manual uses](glossary.md) for these and the other terms here.
+
 ## Where to find them
 
 | Right-click on | Menu items |
@@ -101,3 +104,22 @@ in the tree, and says what happens to it:
 - **MySQL**, **MariaDB** and **ClickHouse** drop the database and everything in it.
 
 On a data source coloured red, you type the schema's name before **Execute** can be clicked.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), right-click the schema **shop** on **shop-postgres** and choose
+**New › View…**. Name it `monthly_sales`, give it this query, and create it:
+
+```sql
+SELECT date_trunc('month', ordered_on)::date AS month,
+       count(*) AS lines,
+       sum(amount) AS net_sales
+FROM shop.order_lines
+GROUP BY 1
+ORDER BY 1
+```
+
+`monthly_sales` appears under **views**. **Open data** on it shows three rows, the same as the
+shop's own numbers: 238 lines and 66,617.16 for September, 245 and 68,435.76 for October, 237 and
+65,308.59 for November. A view stores no rows: open it again after a sale and it counts the sale.
+**Drop…** on the view removes it when you are done.

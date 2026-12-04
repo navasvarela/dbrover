@@ -104,3 +104,11 @@ The history is a file in your settings folder (see
 statements sent by other tools never reach it. When you need an audit you can rely on, set it up
 on the server: `pgaudit` on PostgreSQL, SQL Server Audit, or the audit plugins of MySQL and
 MariaDB.
+
+## Try it on the shop
+
+After changing the *Gloves*' price in the grid, as [Working with table data](table-data.md#try-it-on-the-shop)
+does, click **History** in the console's toolbar and type `products` in its search. The
+statement **Submit** sent is listed first. Select it: **Before** says `29.00` and **After**
+`31.00`, and **To put it back** is the `UPDATE` that sets it to `29.00` again. **Insert into
+console** puts that statement in the console, to read and run.

@@ -163,3 +163,22 @@ The MCP server's `query` tool answers with JSON by default. With `format` set to
 limit, and says whether rows were left out. The assistant never writes a file through DbRover:
 one that wants a file writes the text itself, with its own permissions. Its `chart` tool
 answers with a picture of a query's chart. See [Connecting an AI assistant](mcp.md).
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), run this in a console on **shop-postgres**:
+
+```sql
+SELECT p.category, sum(l.amount) AS net
+FROM shop.order_lines l
+JOIN shop.products p ON p.id = l.product_id
+GROUP BY p.category
+ORDER BY net DESC;
+```
+
+Four rows. Click **Export…**, pick **CSV**: the preview starts `category,net` and
+`bikes,159078.91`. Pick **Excel** instead, and the preview says `net` becomes a number, so the
+spreadsheet can add it up. Click **Export…** and choose where to save.
+
+For a whole table, right-click `visits` in the explorer and choose **Export data…**: the status
+bar counts the rows to 200,000 as they are written, with **Cancel** beside the count.

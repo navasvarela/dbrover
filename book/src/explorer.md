@@ -4,6 +4,9 @@ The explorer shows each data source as a tree. Nothing is loaded until you open 
 a node asks the database for that node's children, and a spinner shows while it waits. Expanding
 a data source that isn't connected connects it first.
 
+If *schema*, *index*, *constraint* or *view* are new words to you, [Words this manual uses](glossary.md)
+explains each in a line.
+
 Click the arrow before a node, or double-click its name, to expand or collapse it.
 
 ## Projects
@@ -487,3 +490,19 @@ the network or SSH tunnel dropped. DbRover notices when a request fails that way
 using a connection that has sat unused for a minute, by checking that it still answers. The
 data source's dot turns red and its tooltip says *Disconnected* and why. The tree stays as it
 was, and the next thing you expand or refresh connects again by itself.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`):
+
+1. Expand **shop-postgres**, then **dbrover**, **shop** and **tables**. The folder lists four
+   tables: `customers`, `order_lines`, `products` and `visits`.
+2. Expand `order_lines`, then **constraints**: `order_lines_pkey`, its primary key, and
+   `order_lines_customer_id_fkey` and `order_lines_product_id_fkey`, the foreign keys that point
+   at a customer and a product.
+3. Type `visit` in the filter at the top of the explorer: only `visits` stays under **tables**.
+   Clear the filter to see everything again.
+4. Right-click `order_lines` and choose **Open data**. A console opens with
+   `SELECT * FROM shop.order_lines` already run: the first 500 of its 720 rows.
+5. Click **+** and choose **New project…**, name it `Bike shop`, and drag **shop** and
+   **shop-postgres** onto its header. Hover over the header: its slug is `bike-shop`.

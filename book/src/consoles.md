@@ -20,6 +20,39 @@ Each console has **its own connection**, separate from the explorer's and from o
 so a long query in one tab never blocks another. It connects the first time you run something
 ("Connecting…" in the toolbar), and closing the console's tab closes the connection.
 
+## A first query
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), right-click **shop-postgres** and
+choose **New query console**. Until something runs, the results area under the editor says how
+to run: ⌘↵ (Ctrl+Enter) for the statement at the cursor, ⇧⌘↵ (Ctrl+Shift+Enter) for the whole
+console. Type:
+
+```sql
+SELECT name, category, price FROM shop.products ORDER BY price DESC;
+```
+
+and press ⌘↵. The summary line says `8 rows` and how long it took, and the grid shows the
+*Road bike* at 1290.00 first and the *Bell* at 12.00 last.
+
+The shop's tables are in the schema `shop`, so they are named `shop.products`. Leave the schema
+out, `SELECT * FROM products`, and PostgreSQL answers in red: *relation "products" does not
+exist*. To use the short names for the rest of a console's session, run
+`SET search_path = shop;` first.
+
+Now add a second statement under the first:
+
+```sql
+SELECT to_char(ordered_on, 'YYYY-MM') AS month, count(*) AS lines, sum(amount) AS net
+FROM shop.order_lines
+GROUP BY 1
+ORDER BY 1;
+```
+
+Press ⇧⌘↵ to run both. Numbered tabs, **1** and **2**, appear above the result, one per
+statement, and the second shows three months: 238 lines and 66,617.16 for September, 245 and
+68,435.76 for October, 237 and 65,308.59 for November. The rest of this chapter describes each
+part of what you just used.
+
 ## Consoles are saved
 
 Every console is a file, `consoles/<data source id>/console.sql` (then `console_2.sql`, and so

@@ -150,3 +150,9 @@ An assistant can read the same list, and stop sessions, through
 **Server activity** permission, off by default, since other people's statements can hold
 anything they typed; `stop_session` needs **Admin** as well, and is refused on a read-only
 data source.
+
+## Try it on the shop
+
+The cookbook's [Find the session that blocks everyone, and stop it](cookbook/blocking-session.md)
+leaves a transaction open on [the sample shop](cookbook/shop.md), finds the session it blocks in **Server activity**, and
+ends it.

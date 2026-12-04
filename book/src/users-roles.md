@@ -10,6 +10,9 @@ keeps them apart:
 | MySQL, MariaDB | an **account**, `name@host` | a **role** | the server: **users** and **roles** folders |
 | SQL Server | a **login** | **server roles**; each database's **roles** | logins and server roles on the server; each database's **users** and **roles** in it |
 
+A *role* is PostgreSQL's word for a user or a group of users, and a *grant* gives it a right,
+such as reading a table; see [Words this manual uses](glossary.md).
+
 The dialogs work like the [table helpers](objects.md): each one writes the SQL, shows it, and
 runs it only when you click **Execute**, with the same
 [safety levels and confirmations](objects.md#safety-levels-and-colours). A change that gives
@@ -290,3 +293,17 @@ On a managed service (Amazon RDS and Aurora, Cloud SQL, Azure), the first accoun
 server's administrator: it can create users and grant what it holds, and the server refuses the
 rest with its own message, which the dialog shows. On Azure SQL Database, logins exist only in
 `master`.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), right-click **roles** on **shop-postgres**, choose
+**New › User…**, name it `shop_analyst` with a password, and under **Member of** pick
+`pg_read_all_data`. The statement it will run shows under the form, with the password hidden;
+create it.
+
+Add a data source like **shop-postgres** that signs in as `shop_analyst`. On it, **Open data**
+on `products` shows the eight products, and
+`UPDATE shop.products SET price = 13 WHERE sku = 'A-200'` fails with
+*permission denied for table products*: the role may read every table and change none. The
+cookbook's [Make production hard to change by accident](cookbook/careful-production.md) makes
+such a role for an AI assistant. **Drop…** on the role removes it when you are done.
