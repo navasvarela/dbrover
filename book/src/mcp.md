@@ -37,7 +37,8 @@ project's header and choose **Copy MCP configuration**.
 ![A project's menu](images/project-menu.png)
 
 DbRover copies the entry an MCP client needs, with this machine's path to DbRover filled in. On
-macOS that is the program inside the app bundle, and on Linux it is the AppImage itself:
+macOS that is the program inside the app bundle, on Linux the AppImage itself, and on Windows
+the installed `.exe`:
 
 ```json
 {
@@ -118,9 +119,10 @@ folder and the run history already hold, and `explain_report` asks each database
 run a statement without running it. So all four come with **Read**, and a project that doesn't
 allow **Run reports** still lets an assistant say why a report is slow and what to change.
 
-Every tool but `execute` and `run_report` is marked read-only, and `execute` is marked
-destructive. Clients that
-ask before running tools can therefore let the others run freely and ask before each `execute`.
+Every tool but `execute`, `stop_session` and `run_report` is marked read-only, and `execute`
+and `stop_session` are marked destructive. Clients that
+ask before running tools can therefore let the others run freely and ask before each `execute`
+or `stop_session`.
 
 ## Permissions
 

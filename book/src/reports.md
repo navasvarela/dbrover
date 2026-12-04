@@ -34,7 +34,7 @@ The tab shows the run as it goes, then the three files it wrote in your Download
 `sales-by-category-2026-10.xlsx` and `sales-by-category-2026-10.csv`, each product's units,
 sales, returns and net amount, a subtotal for each category, and a total of 68,435.76; and
 `sales-by-category-2026-10.svg`, a bar chart of each category's net sales. Click one to open it.
-Under the files, a preview shows the rows the report wrote.
+The run panel's **Preview** shows the rows the report wrote.
 
 ### The examples
 
@@ -329,7 +329,9 @@ touch them.
 
 A report is a TOML file, with one `[report]`, one or more `[[source]]`s, a `[combine]` when
 there are several, one or more `[[output]]`s, and any number of [`[[chart]]`s](#charts). The simplest reads one source, as this one
-does, on a shop's orders:
+does, on the [sample shop](cookbook/shop.md)'s order lines. Run for October, with `since`
+`2026-10-01` and `until` `2026-11-01`, it writes seven rows, from *Lights* to *Brake pads*; the
+*Bell* has no row, since it is never ordered:
 
 ```toml
 [report]
@@ -342,12 +344,11 @@ id = "sales"
 data_source = "shop"
 query = """
 SELECT p.sku, p.name AS product,
-       COUNT(DISTINCT o.id) AS orders, SUM(l.quantity) AS units,
-       SUM(l.quantity * l.unit_price) AS amount
+       COUNT(DISTINCT l.order_no) AS orders, SUM(l.quantity) AS units,
+       SUM(l.amount) AS amount
 FROM order_lines l
-JOIN orders o ON o.id = l.order_id
 JOIN products p ON p.id = l.product_id
-WHERE o.placed_on >= :since AND o.placed_on < :until
+WHERE l.ordered_on >= :since AND l.ordered_on < :until
 GROUP BY p.sku, p.name
 ORDER BY p.sku
 """
@@ -552,8 +553,10 @@ file's size.
 
 ## Several sources
 
-This report, a simpler form of `battery-flows.toml`, reads a PostgreSQL table and a DuckDB
-file, and joins each row to the latest price before it:
+This sketch reads a PostgreSQL table of metered energy and a DuckDB file of hourly prices, and
+joins each row to the latest price before it. Its tables are made up to keep it short; the
+runnable form, on the example data, is
+[`battery-flows.toml`](https://github.com/navasvarela/dbrover/blob/main/examples/reports/battery-flows.toml):
 
 ```toml
 [[source]]
@@ -1181,9 +1184,8 @@ is younger than the age given, and the report doesn't run at all — nor does an
 The **Profile** marks the step with how old the result it took was.
 
 A kept result expires after a week, and the oldest go once they hold more than **Kept runs may
-hold** together (Settings › Reports). **Clear history** removes them all, and **Run from
-scratch** — `--from-scratch` from the command line — runs every report again and keeps what each
-makes in place of what was there. Without `reuse`, a report runs every time and nothing is kept
+hold** together (Settings › Reports). **Clear history** removes them all, and `--from-scratch`, on the command line, runs every
+report again and keeps what each makes in place of what was there. Without `reuse`, a report runs every time and nothing is kept
 for it.
 
 ## Limits
@@ -1235,7 +1237,7 @@ runs_kept = 50
 
 The keys there are `max_rows`, `max_bytes`, `source_timeout`, `memory_limit`, `max_temp_size`,
 `threads`, `combine_timeout`, `max_size`, `run_timeout`, `stall_timeout`, `keep_awake`,
-`max_disk`, `work_folder` and `runs_kept`. A run uses the defaults in force when you click
+`max_disk`, `work_folder`, `runs_kept`, `resumable_above` and `kept_runs_total`. A run uses the defaults in force when you click
 **Run**.
 
 ### Memory and disk

@@ -85,7 +85,7 @@ an unsorted result doesn't zigzag. They are what a measure over time wants.
 -- x = "week"
 -- y = "revenue"
 -- title = "Revenue by week"
-SELECT date(o.placed_at, 'weekday 1', '-7 days') AS week, ROUND(SUM(t.total), 2) AS revenue
+SELECT date(o.placed_at, '-6 days', 'weekday 1') AS week, ROUND(SUM(t.total), 2) AS revenue
 FROM orders o
 JOIN order_totals t ON t.id = o.id
 WHERE o.status <> 'cancelled'
@@ -252,8 +252,9 @@ documents, **Chart** comes after **Tree** and **JSON**.
 ![A console with Revenue by month run and its result charted as bars under the
 editor](images/chart.png)
 
-- **Bars**, **Lines** and **Scatter** pick the kind. Text along the bottom is placed in slots in
-  the grid's order whatever the kind, as bars are.
+- **Kind** picks how the chart draws: **Bars**, **Hbars** (horizontal bars), **Lines**,
+  **Scatter** or **Area**; hover over each for what it suits. Text along the bottom is placed in slots in the
+  grid's order whatever the kind, as bars are.
 - **X** picks the column along the bottom, from any column. **Y** ticks the columns of numbers
   measured up the side. **Series** picks the column whose values split Y, and **Stacked** stacks
   the bars of several series.

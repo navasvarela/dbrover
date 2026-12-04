@@ -48,7 +48,7 @@ run = false
   - `grid.row`, the grid's selected rows, acted on once each.
 - **`drivers`** limits it to some databases: `postgres`, `sqlite`, `mysql`, `sqlserver`,
   `duckdb`, `clickhouse`, `redis`, `mongodb`, `elasticsearch`, `cassandra`, `dynamodb`,
-  `athena`, `bigquery`, `trino`. Leave it out for every one.
+  `athena`, `bigquery`, `trino`, `snowflake`, `databricks`. Leave it out for every one.
 - **`run = false`** opens the SQL in a new console for you to edit and run. Otherwise it runs at
   once.
 

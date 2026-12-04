@@ -40,7 +40,8 @@ them; with two consoles side by side, the grid's keys act on the one clicked las
 
 Console shortcuts are taken before the editor sees them, so ⌘↵ runs a statement instead of
 inserting a new line, also in [Vim mode](consoles.md#vim-mode). **History**, **Commit**,
-**Rollback**, **Split down**, **Move tab to next pane** and **Vim mode** have no shortcut by
+**Rollback**, **Split down**, **Move tab to next pane**, **Search data** and **Vim mode** have no
+shortcut by
 default, nor do the grid's
 **Copy as** formats (`grid.copy-as.csv`, `.tsv`, `.markdown`, `.json`, `.jsonl`, `.html`,
 `.sql-insert` and `.sql-update`); give any of them one in `keymap.toml`.

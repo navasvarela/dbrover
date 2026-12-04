@@ -289,16 +289,16 @@ Right-click an object for what you can do with it:
 | **Copy name** | Objects inside a schema; roles; Redis keys, MongoDB collections, Elasticsearch indices and templates | Copies the name to use in a query: schema-qualified for tables, views, sequences, indexes and functions (`main."Order Items"`), bare for columns, constraints and triggers. Quoted where needed. |
 | **Show definition** | Objects whose source the database keeps (see below) | Opens the source in a tab. |
 | **Refresh** | Anything with children | Reloads the node's children and collapses everything below it. |
-| **Copy DDL** | Tables, views, materialized views, where the object helpers are offered; PostgreSQL roles | Copies the statement that creates it, without the columns the data source's DDL rules leave out; see [Copy DDL](objects.md#copy-ddl). |
+| **Copy DDL** | Tables, views, materialized views, where the object helpers are offered; PostgreSQL roles; MySQL and MariaDB accounts and roles | Copies the statement that creates it, without the columns the data source's DDL rules leave out; see [Copy DDL](objects.md#copy-ddl). |
 | **Generate DDL…** | Tables, schemas and their tables folders, where the object helpers are offered | Opens a tab with their DDL, with the columns, parts and style to write; see [Generate DDL](objects.md#generate-ddl). |
 
-Below those come the object helpers, **New › Table…**, **New index…**, **Rename…**,
+Below those come the object helpers, **New › Table…**, **Modify table…**, **New index…**, **Rename…**,
 **Truncate…**, **Drop…** and **Drop index…**, which [Creating and changing tables](objects.md)
 describes, and those for views and schemas (**New › View…**, **Edit…**, **Refresh…**,
 **New › Schema…**, **Drop schema…**), which [Views and schemas](views-schemas.md) describes. The helpers, **Import CSV…** and
 **Copy DDL** are offered only inside the database the data source connects to, and only where
-DbRover writes the engine's DDL: not on Cassandra and ScyllaDB, Athena, Trino, BigQuery or
-Redshift.
+DbRover writes the engine's DDL: not on Cassandra and ScyllaDB, Athena, Trino, BigQuery,
+Snowflake, Databricks, Redshift or a Synapse serverless pool.
 
 Last come your own [custom actions](customising.md#actions) that apply to the object. A click
 on an object also selects it, and a custom action's shortcut then acts on the object
@@ -398,7 +398,8 @@ with the folders leading to them open, and under **Reports**, the reports whose 
 The filter searches what has already been loaded. A schema with more objects than the explorer
 shows at once (below) is the first exception: there, once you stop typing, the database is asked
 for the objects whose names contain the text, so the filter finds them all, loaded or not. The
-second is a connected PostgreSQL or SQLite data source, which is searched whole on the server
+second is a connected PostgreSQL, Redshift, SQLite, Snowflake or Databricks data source, which
+is searched whole on the server
 and shows what it found under **Found on the server**; see
 [Searching a large catalog](cloud.md#searching-a-large-catalog).
 

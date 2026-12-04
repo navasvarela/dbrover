@@ -43,7 +43,9 @@ to macOS, and it asks again; so does each build you make yourself from source.
 
 DbRover reads the password each time it opens a connection: when the explorer connects, when a
 console runs its first statement, and when you test a connection without typing the password.
-If you deny access, the connection fails with *could not read the saved password*.
+If you deny access, the explorer and consoles ask for the password instead, saying the keychain
+couldn't be read. Test connection, a report's run and an AI assistant can't ask, so they fail
+with *could not read the saved password*.
 
 To see or delete the saved passwords, open **Keychain Access** and search for `dbrover`. Each
 entry's account is the ID of a data source in `data_sources.toml`.

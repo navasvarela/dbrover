@@ -11,7 +11,8 @@ isn't offered on Redshift, Synapse, Fabric or the NoSQL engines yet.
 
 ## Opening it
 
-Right-click a data source, a database, a schema, a folder of tables or one table in the explorer
+Right-click a data source, a database, a schema, a folder of tables, or one table, view or
+materialized view in the explorer
 and choose **Search data…**. A tab opens beside the consoles, *Search in* the data source, set to
 search what you right-clicked. Each data source has one such tab: choosing **Search data…**
 again brings it to the front, pointed at the new place. It has a connection of its own, so a long
