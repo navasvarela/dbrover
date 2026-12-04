@@ -258,3 +258,20 @@ refuses it. A counter can't be set, only increased with an `UPDATE` typed in the
 before it stay made, and the message names the row that failed. Each is checked against the
 data source's safety level, written to the log and recorded in the history with the statement
 that would undo it.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), on **shop-postgres**:
+
+1. Right-click `products` under **shop › tables** and choose **Open data**: eight rows you can
+   edit, since the result is the whole table with its key.
+2. Double-click the *Gloves*' `price`, `29.00`, type `31` and press Enter. The toolbar says
+   *1 changed cell*. Click **Submit**: the new price is in the database.
+3. Open the data of `order_lines`. Its first row was sold to `cust-02`, product `6`. ⌘-click
+   (Ctrl-click) the `6`: a new console opens on the *Gloves* row of `products`.
+4. Back in `customers`' data, right-click a row, choose **Referencing rows** and then
+   `order_lines.customer_id`: that customer's sixty order lines open in a console.
+5. In `order_lines`, tick **In the database**, click the `amount` header twice to sort it from
+   the largest down, and the first row is the line `129`, a *Road bike* at 1290.99.
+
+To put the gloves back, see the next chapter's [What a statement did](history.md#what-a-statement-did).

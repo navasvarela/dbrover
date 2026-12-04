@@ -202,3 +202,9 @@ from a password command or a cloud sign-in.
 Each dump and restore is recorded once in [History](history.md), as **Dump** or **Restore**:
 when, how long, how it ended, the command that ran (never with the password), and what was
 dumped where or restored into what. A scheduled run is recorded the same way.
+
+## Try it on the shop
+
+The cookbook's [Last night's dump, restored into a scratch database](cookbook/nightly-dump.md)
+dumps [the sample shop](cookbook/shop.md)'s PostgreSQL database on a schedule and restores it beside today's, to compare
+yesterday's rows with today's.

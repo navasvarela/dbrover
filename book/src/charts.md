@@ -584,3 +584,28 @@ chosen, not missing by accident, and each is weighed again when someone asks for
   compared with last month's.
 - **No interactive or HTML pictures in files,** and no charting runtime in the build. SVG and
   PNG are what a chart writes.
+
+## Try it on the shop
+
+The examples above draw on the small database the manual's pictures are taken from. On
+[the sample shop](cookbook/shop.md), the SQLite **shop** draws the same kinds:
+
+```sql
+-- [chart]
+-- kind = "bars"
+-- stack = true
+-- x = "month"
+-- y = "net"
+-- series = "category"
+-- title = "Net sales by month and category"
+SELECT strftime('%Y-%m', l.ordered_on) AS month, p.category, round(sum(l.amount), 2) AS net
+FROM order_lines l
+JOIN products p ON p.id = l.product_id
+GROUP BY month, p.category
+ORDER BY month, p.category;
+```
+
+Twelve rows, three months of four categories, drawn as three stacked bars, each about 66,000
+high, most of it bikes. Change `kind` to `"lines"` and remove `stack` for a line per category.
+The cookbook's [From a question to a chart](cookbook/question-to-chart.md) goes from a question to
+a chart saved as a picture.

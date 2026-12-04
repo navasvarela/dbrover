@@ -137,3 +137,22 @@ more strongly, and says *3 of 12*, *No results*, or why a regular expression is 
 
 All these shortcuts can be changed in `keymap.toml`; see
 [Keyboard shortcuts](shortcuts.md#changing-them).
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), open a console on **shop-postgres** and run:
+
+```sql
+SELECT order_no, ordered_on, quantity, amount
+FROM shop.order_lines
+WHERE customer_id = :customer AND ordered_on >= :since
+ORDER BY ordered_on;
+```
+
+**Parameter values** asks for `customer` and `since`. Type `cust-08` and `2026-11-01` and press
+Enter: 20 rows, that customer's order lines in November. Run it again and the dialog offers the
+same values, so Enter runs it; change `since` to `2026-09-01` for all sixty of their lines.
+**File › Save as…** keeps the query in a file of your own, to open again or share.
+
+The cookbook's [A query you run with new values](cookbook/parameterised-query.md) takes this
+further.

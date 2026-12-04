@@ -96,3 +96,14 @@ the database.
 
 Pictures use the light theme's colours on white, whatever theme DbRover is in, so they read in
 documents and pull requests. The toolbar says where the picture was written.
+
+## Try it on the shop
+
+With [the sample shop](cookbook/shop.md) loaded (`just shop`), right-click the schema **shop** on **shop-postgres** and choose
+**Diagram…**, then **Open** with all four tables ticked. Four boxes, one per table, each listing
+its columns, with three lines for the foreign keys: from `order_lines` to `customers` and to
+`products`, and from `visits` to `customers`. Right-click `order_lines` in the explorer and choose
+**Diagram with related tables** for the same picture without `visits`.
+
+The SQLite **shop** has no `customers` table, so its diagram has two boxes and one line, from
+`order_lines` to `products`.

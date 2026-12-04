@@ -137,3 +137,9 @@ may read: each table in a read-only transaction of its own under the project's t
 project's schemas narrowing it, and its row limit capping the rows over every table. It is
 refused on BigQuery, Athena, Snowflake, Databricks and Trino, where there would be no one to ask.
 See [AI assistants (MCP)](mcp.md).
+
+## Try it on the shop
+
+The cookbook's [Find where a value lives](cookbook/find-a-value.md) searches [the sample shop](cookbook/shop.md) for one
+customer's id, `cust-07`, and finds it in `customers`, in sixty order lines and in thousands of
+page views.
