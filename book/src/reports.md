@@ -13,6 +13,27 @@ declaring the columns it makes. A run is profiled as it goes, so you can see whe
 went and what to try, and it can be larger than your machine's memory: its DuckDB works on
 disk.
 
+## When to use a report
+
+A console is for a question you ask once, or while you work: you type, run and read. A report is
+for an answer someone wants again, as a file:
+
+- **The same question, with new values.** Last month's sales, this week's sign-ups: the query
+  stays the same and its parameters, such as `since` and `until`, change with each run.
+- **Files with a fixed shape.** The columns, their names, types and number formats are written
+  once, so this month's Excel file looks like last month's.
+- **More than one database.** A report can read several data sources, a database and a bucket
+  of files, say, and combine them in one query.
+- **On a schedule, or in CI.** `dbrover report run` runs a report without a window, so cron,
+  Task Scheduler or a CI job can run it every month or on every change; see
+  [From the command line](#from-the-command-line). DbRover itself has no scheduler.
+
+A report is a TOML file, a plain text format of `name = value` lines, in the reports folder. In
+it, each **source** is a query on a data source; a **combine** step joins the sources' rows in
+DuckDB, a database DbRover runs inside each report; each **output** is a file to write, and each
+**chart** a picture. A **run** is one go, with its parameters' values, and DbRover keeps a
+history of them.
+
 ## Your first report
 
 The examples in the repository's
@@ -20,15 +41,18 @@ The examples in the repository's
 run on made-up data:
 
 1. Add a SQLite data source named **shop**, with a new file (see
-   [Data sources](data-sources.md)).
+   [Data sources](data-sources.md)). [Your first query](first-query.md) shows each click; if you
+   followed it, you have the shop already: go to step 3.
 2. Open [`shop.sql`](https://github.com/navasvarela/dbrover/blob/main/examples/reports/shop.sql)
    in its console (**File → Open…**) and run it all. It makes a bike shop's products and three
-   months of order lines.
+   months of order lines. On GitHub, **Download raw file** at the top right of a file saves it,
+   here and for the report in the next step.
 3. Right-click **Reports** at the bottom of the explorer and choose **Open the reports folder**.
    Copy `sales-by-category.toml` into it, then come back to DbRover, which lists the folder
    again when its window comes to the front (**Reload** does it too).
 4. Click **Sales by category**. Its tab opens.
-5. Type `2026-10-01` for **since** and `2026-11-01` for **until**, and click **Run**.
+5. Type `2026-10-01` for **since** and `2026-11-01` for **until**, and click **Run**. The
+   period includes `since` and stops just before `until`, so these two dates are October whole.
 
 The tab shows the run as it goes, then the three files it wrote in your Downloads folder:
 `sales-by-category-2026-10.xlsx` and `sales-by-category-2026-10.csv`, each product's units,
