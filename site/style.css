@@ -47,6 +47,8 @@
   --snowflake: #29b5e8;
   --databricks: #ff6b55;
   --trino: #ff6ed2;
+  --warning: #f2b33d;
+  --error: #ff7a7a;
   --glow-strength: 0.22;
   --shadow: 0 24px 60px rgb(0 0 0 / 0.4);
   --radius: 12px;
@@ -84,6 +86,8 @@
     --snowflake: #117fb0;
     --databricks: #c82a12;
     --trino: #c0008c;
+    --warning: #985600;
+    --error: #c42b42;
     --glow-strength: 0.16;
     --shadow: 0 24px 60px rgb(29 31 38 / 0.18);
     color-scheme: light;
@@ -162,7 +166,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 }
 .topbar nav { display: flex; gap: 20px; flex-wrap: wrap; justify-content: flex-end; }
 .topbar nav a { color: var(--text-weak); text-decoration: none; }
-.topbar nav a:hover { color: var(--text); }
+.topbar nav a:hover, .topbar nav a[aria-current="page"] { color: var(--text); }
 
 main {
   max-width: var(--width);
@@ -449,6 +453,226 @@ footer {
   font-size: 0.85rem;
 }
 
+/* The blog (site/blog): an index of posts, and each post as one column of prose, about 70
+   characters wide, with pictures and diagrams that may run wider than the text. */
+main.blog { display: block; padding-top: 32px; }
+.blog-head { max-width: 720px; margin: 0 auto 48px; text-align: center; }
+.blog-head h1, .post-head h1 {
+  margin: 0 0 14px;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.post-list {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.post-list article {
+  padding: 24px 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.post-list h2 { margin: 6px 0 8px; font-size: 1.35rem; }
+.post-list h2 a { color: var(--text); text-decoration: none; }
+.post-list h2 a:hover { color: var(--primary); }
+.post-list p { margin: 0 0 12px; color: var(--text-weak); }
+.post-meta { margin: 0; color: var(--text-weak); font-size: 0.9rem; }
+.feed-link { margin: 32px 0 0; text-align: center; color: var(--text-weak); font-size: 0.9rem; }
+
+/* Until the owner picks how posts are signed, the byline shows a marked gap rather than a
+   guess. */
+.byline-placeholder {
+  padding: 0 6px;
+  border-radius: 4px;
+  outline: 1px dashed var(--warning);
+  color: var(--warning);
+}
+
+.post { max-width: 720px; margin: 0 auto; }
+.post-head { margin-bottom: 40px; }
+.post-head .lede { margin: 0; max-width: none; }
+.post-head .post-meta { margin-top: 20px; }
+.prose { font-size: 1.05rem; line-height: 1.7; }
+.prose h2 { margin: 56px 0 14px; font-size: 1.6rem; }
+.prose h3 { margin: 32px 0 8px; font-size: 1.15rem; }
+.prose p, .prose ul, .prose ol { margin: 0 0 18px; }
+.prose ul, .prose ol { padding-left: 1.3em; }
+.prose li { margin: 6px 0; }
+.prose li::marker { color: var(--primary); }
+.prose strong { font-weight: 600; }
+.prose :not(pre) > code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--field);
+  font-size: 0.85em;
+}
+.prose pre {
+  margin: 0 0 18px;
+  padding: 16px 18px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+  line-height: 1.55;
+}
+.prose figure { margin: 36px 0; }
+.prose figcaption {
+  margin-top: 12px;
+  color: var(--text-weak);
+  font-size: 0.9rem;
+  text-align: center;
+  text-wrap: pretty;
+}
+/* A figure that runs wider than the column, up to 960px, centred on it. */
+.prose .bleed {
+  position: relative;
+  left: 50%;
+  width: min(960px, calc(100vw - 2 * var(--gutter)));
+  transform: translateX(-50%);
+}
+.note {
+  margin: 0 0 18px;
+  padding: 14px 18px;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--panel);
+}
+.note p:last-child { margin-bottom: 0; }
+.post-end {
+  margin-top: 64px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-align: center;
+}
+.post-end h2 { margin: 0 0 8px; font-size: 1.3rem; }
+.post-end p { margin: 0 0 18px; color: var(--text-weak); }
+.post-end .hero-actions { margin-top: 0; }
+
+/* A screenshot with numbered pins over it, explained by the numbered list under it. Each pin's
+   place is a percentage of the picture, so it stays on its spot at any width. */
+.annotated { position: relative; }
+.annotated .pin {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--base);
+  font-weight: 600;
+  font-size: 0.95rem;
+  box-shadow: 0 0 0 3px var(--panel), 0 4px 12px rgb(0 0 0 / 0.3);
+  transform: translate(-50%, -50%);
+}
+.legend { counter-reset: pin; list-style: none; padding-left: 0 !important; }
+.legend li { counter-increment: pin; position: relative; padding-left: 40px; }
+.legend li::before {
+  content: counter(pin);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--base);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+/* A few steps in a row, joined by arrows: a picture made of text, so it reads in either theme
+   and turns into a column on a phone. */
+.flow {
+  display: flex;
+  gap: 28px;
+  margin: 0;
+  padding: 0 !important;
+  list-style: none;
+  counter-reset: step;
+}
+.flow > li {
+  position: relative;
+  flex: 1;
+  margin: 0;
+  padding: 16px 16px 18px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--text-weak);
+}
+.flow > li.check { border-top-color: var(--secondary); }
+.flow > li > strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 1rem; }
+.flow > li + li::before {
+  content: "→";
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  color: var(--text-weak);
+  font-size: 1.1rem;
+  transform: translateY(-50%);
+}
+.flow ul { margin: 6px 0 0; padding-left: 1.1em; }
+.flow ul li { margin: 2px 0; }
+@media (max-width: 720px) {
+  .flow { flex-direction: column; gap: 26px; }
+  .flow > li + li::before { content: "↓"; left: 50%; top: -24px; transform: translateX(-50%); }
+}
+
+/* Diagrams drawn inline as SVG, so they take the page's colours in either theme. A phone
+   scrolls a diagram sideways rather than shrinking its words past reading. */
+.diagram {
+  padding: 20px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.diagram svg { display: block; width: 100%; min-width: 600px; height: auto; font-family: var(--font); }
+.diagram.small svg { min-width: 0; }
+.d-box { fill: var(--field); stroke: var(--border); stroke-width: 1.5; }
+.d-box.primary { stroke: var(--primary); }
+.d-box.secondary { stroke: var(--secondary); }
+.d-box.error { stroke: var(--error); }
+.d-box.warning { stroke: var(--warning); }
+.d-zone { fill: none; stroke: var(--text-weak); stroke-width: 1.2; stroke-dasharray: 6 5; opacity: 0.6; }
+.d-title { fill: var(--text); font-size: 15px; font-weight: 600; }
+.d-text { fill: var(--text-weak); font-size: 13px; }
+.d-small { fill: var(--text-weak); font-size: 12px; }
+.d-mono { fill: var(--text-weak); font-family: var(--mono); font-size: 12px; }
+.d-zone-label { fill: var(--text-weak); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.d-label { fill: var(--primary); font-size: 12px; font-weight: 600; }
+.d-label.secondary { fill: var(--secondary); }
+.d-label.error { fill: var(--error); }
+.d-line { fill: none; stroke: var(--text-weak); stroke-width: 1.5; }
+.d-line.primary { stroke: var(--primary); }
+.d-line.secondary { stroke: var(--secondary); }
+.d-line.error { stroke: var(--error); stroke-dasharray: 5 4; }
+.d-head { fill: var(--text-weak); }
+.d-head.primary { fill: var(--primary); }
+.d-head.secondary { fill: var(--secondary); }
+.d-head.error { fill: var(--error); }
+.d-dot { fill: var(--primary); }
+.d-dot.secondary { fill: var(--secondary); }
+.d-dot.error { fill: var(--error); }
+
 @media (prefers-reduced-motion: no-preference) {
   .button, .clip-toggle { transition: border-color 120ms ease, filter 120ms ease; }
   html { scroll-behavior: smooth; }
@@ -465,7 +689,12 @@ footer {
 
 @media (max-width: 480px) {
   .topbar nav { gap: 14px; font-size: 0.95rem; }
-  .topbar nav a[href="#tour"] { display: none; }
+  /* Four links and the brand don't fit a phone's width; a phone can't install DbRover anyway,
+     and the front page's own button still leads to the downloads. */
+  .topbar nav a[href="#tour"], .topbar nav a[href$="#download"] { display: none; }
   .hero { padding-top: 24px; }
   .code-card pre { padding: 18px; font-size: 0.82rem; }
+  .prose { font-size: 1rem; }
+  .annotated .pin { width: 22px; height: 22px; font-size: 0.75rem; box-shadow: 0 0 0 2px var(--panel); }
+  .diagram { padding: 12px; }
 }

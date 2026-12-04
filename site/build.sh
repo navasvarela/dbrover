@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Assembles the website into one folder: the pages from site/ with their pictures and
-# clips (site/media, made by site/clips.sh), the brand assets, fonts and database logos they use
-# (copied, so assets/ stays their only home), and the user manual built by mdBook under
-# manual/. The Pages workflow publishes what this produces.
+# Assembles the website into one folder: the pages from site/ (the front page and the blog) with
+# their pictures and clips (site/media, made by site/clips.sh), the brand assets, fonts and
+# database logos they use (copied, so assets/ stays their only home), and the user manual built
+# by mdBook under manual/. The Pages workflow publishes what this produces.
 #
 #   site/build.sh [OUTPUT_DIR]     # default: target/site
 #
@@ -28,7 +28,14 @@ if [ -z "${version}" ]; then
     echo "no DBROVER_SITE_VERSION and no workspace version in Cargo.toml" >&2
     exit 1
 fi
-for page in index.html; do
+# The blog's pictures and feed are copied as they are; its pages, like the front page, may name
+# the version.
+cp -R "${root}/site/blog" "${out}/blog"
+pages=(index.html)
+for post in "${root}"/site/blog/*.html; do
+    pages+=("blog/${post##*/}")
+done
+for page in "${pages[@]}"; do
     sed -e "s/{{version}}/${version}/g" "${root}/site/${page}" > "${out}/${page}"
 done
 cp "${root}/site/style.css" "${out}/"
