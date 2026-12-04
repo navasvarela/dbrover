@@ -28,6 +28,20 @@ The thin bar at the very bottom shows whether DbRover's background engine is run
 many data sources the explorer is connected to, and, at its right end, the version you're
 running.
 
+## Where to start
+
+- **New to DbRover?** [Install it](install.md), then follow [Your first query](first-query.md):
+  ten minutes from an empty window to a query's answer, a chart of it and an Excel file, on a
+  small sample shop that needs no server.
+- **New to databases?** [Words this manual uses](glossary.md) explains tables, schemas, keys and
+  transactions in a line each.
+- **Know what you want to do?** [The cookbook](cookbook/README.md) starts from goals, such as a
+  report every month or a slow query made fast, and walks you to a result you can check.
+- **Looking something up?** Each chapter after the cookbook describes one feature in full, and
+  [How DbRover fits together](concepts.md) says how they connect.
+
+## About this manual
+
 This manual describes DbRover as it is today. It is young software: things that are planned but
 not built yet are not described here, apart from a few warnings in
 [Troubleshooting](troubleshooting.md).

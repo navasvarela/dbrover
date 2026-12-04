@@ -5,6 +5,8 @@
 # Getting started
 
 - [Install and first launch](install.md)
+- [Your first query](first-query.md)
+- [How DbRover fits together](concepts.md)
 
 # Cookbook
 
@@ -93,3 +95,4 @@
 - [Keyboard shortcuts](shortcuts.md)
 - [Where DbRover keeps its files](files.md)
 - [Troubleshooting](troubleshooting.md)
+- [Words this manual uses](glossary.md)
