@@ -136,7 +136,7 @@ Where to go next:
 - **Your own database.** [Data sources](data-sources.md) lists every engine and its fields. For a
   database on a server you need its host, port, database name, user and password. Fill them in,
   click **Test connection** to check them before saving, and see
-  [Troubleshooting](troubleshooting.md) if it fails.
+  [Connecting](troubleshooting.md#connecting) if it fails.
 - **Keep production safe.** Give a data source a colour and a
   [safety level](data-sources.md#safety-levels), so changes to it ask first or are refused.
 - **The cookbook.** [The cookbook](cookbook/README.md) starts from goals, such as a report sent

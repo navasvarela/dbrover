@@ -11,6 +11,52 @@ The same entries, from DbRover itself and warnings from the libraries it uses, g
 per day: see [Where DbRover keeps its files](files.md). Attach the day's file when you report a
 problem; it never contains passwords.
 
+## Connecting
+
+**Test connection**, in the data source's dialog, is the quickest way to try a fix: it connects
+with what the form holds, says what went wrong under the form, and saves nothing. Its message
+starts with what DbRover was doing and ends with the server's own words, such as
+*could not connect: … Connection refused*.
+
+- ***Connection refused***: nothing answers at that host and port. The server isn't running,
+  or the **Port** is wrong: PostgreSQL listens on 5432 unless told otherwise, MySQL on 3306, SQL
+  Server on 1433, and the sample shop's PostgreSQL on 55432. For a server in Docker, check that
+  its container is up and publishes the port.
+- ***could not connect within 15s***: something is in the way; see
+  [A connection takes long, then fails](#a-connection-takes-long-then-fails).
+- ***password authentication failed for user …*** (PostgreSQL), ***Access denied for user
+  …*** (MySQL, MariaDB) or ***Login failed for user …*** (SQL Server): the user or the password
+  is wrong. Right-click the data source, choose **Edit…**, type the password again and click
+  **Test connection**.
+- ***database "…" does not exist***: the **Database** field names one the server hasn't got.
+  Connect to `postgres`, the database every PostgreSQL server has, and the explorer lists the
+  others.
+- **It asks for the password each time:** **Save to keychain** was unticked when you typed it,
+  or the keychain refused it. Tick it the next time you are asked; see
+  [The keychain keeps asking](#the-keychain-keeps-asking).
+- ***${NAME} is not set***: a field holds a [placeholder](data-sources.md#placeholders-variable)
+  for an environment variable that DbRover doesn't have. An app opened from the Dock, the Finder
+  or the Start menu, or started by an AI assistant's client, doesn't get the variables your
+  terminal sets: start DbRover from that terminal, or write the value in the field.
+- ***the connection was lost***: the server restarted, an administrator ended the session, or
+  the network dropped. A console then says so in its toolbar; click **Reconnect**. Its open
+  transaction, temporary tables and `SET`s went with the old session.
+
+## A query fails
+
+- ***relation "…" does not exist*** (PostgreSQL), ***no such table*** (SQLite) or ***Table …
+  doesn't exist*** (MySQL): the name is misspelled, or the table is in another schema. Name the
+  schema, `shop.products`, or set it for the console's session with
+  `SET search_path = shop;` on PostgreSQL. The explorer shows which schema a table is in.
+- **A query runs and runs:** **Cancel** (⌘.) stops it. To see what it is waiting for, open
+  [Server activity](server-activity.md): another session's open transaction may hold a lock
+  it needs.
+- **The result is huge:** the grid loads 500 rows at a time, so a large result never fills the
+  memory. To write every row to a file without loading the grid, use **Run to file…** (see
+  [Exporting and copying rows](exporting.md#running-a-query-straight-to-a-file)).
+- ***current transaction is aborted***: on PostgreSQL, a statement failed inside a transaction,
+  which then only accepts a rollback. Click **Rollback**, and run again.
+
 ## TLS/SSL errors
 
 The data source's **TLS** setting decides whether DbRover encrypts the connection (see
@@ -52,7 +98,8 @@ entry's account is the ID of a data source in `data_sources.toml`.
 
 On Linux, DbRover needs a running Secret Service (GNOME Keyring or KWallet) to save passwords.
 Without one, saving a data source with a password fails with *could not store the
-password*.
+password*. Install and start one, such as `gnome-keyring`, or keep the password
+elsewhere with a [password command](data-sources.md#password-from-a-command).
 
 ## A connection takes long, then fails
 
@@ -92,6 +139,71 @@ source dialog. To start a new database, use **New…** there (see
 error in the explorer and refuses to change the file until it is fixed, so nothing is lost.
 Correct the file (the error says which line), then switch back to DbRover, which reads it again
 when its window comes to the front.
+
+## Cloud sign-in
+
+Data sources that sign in with a cloud account use the sign-in already on your machine, which
+expires. Sign in again in a terminal, then try again in DbRover:
+
+- ***Couldn't sign in to AWS: …***: run `aws sso login` (with `--profile` for the data source's
+  profile) or `aws configure`. ***No AWS region***: set **Region** on the data source, or a
+  region in the profile.
+- ***No Google Cloud sign-in was found***: run `gcloud auth application-default login`.
+- ***az was not found in DbRover's PATH***: install the Azure CLI and run `az login`. An app
+  started from the Dock or the Start menu may not have the folders your shell's profile adds to
+  the path: start DbRover from a terminal to give it yours.
+
+See [Cloud sign-in and costs](cloud.md) for what each sign-in needs.
+
+## Dumps: "pg_dump was not found"
+
+Dumps and restores run the database's own programs, which DbRover doesn't include. The message
+says which version is needed and how to install it, such as `brew install postgresql@17`. A
+program older than the server can't dump it. If the program is installed somewhere DbRover
+doesn't look, give its path in **Settings › Dumps**. See
+[Finding the programs](dump-restore.md#finding-the-programs).
+
+## A report fails
+
+- ***A report's run can't ask for a password***: a report runs in a process of its own, which
+  can't show a dialog. Save the data source's password in the keychain, by connecting once with
+  **Save to keychain** ticked, or use a password command or a cloud sign-in.
+- **The report isn't listed:** it must be a `.toml` file in the reports folder (right-click
+  **Reports**, **Open the reports folder**). After copying one in, come back to DbRover or click
+  **Reload**. From the command line, `--config-dir` must name the same settings folder.
+- ***… is running; one report runs at a time***: wait for the run, or stop it.
+- **It stopped at a limit:** the message names the limit and where to raise it. Raise it in the
+  report's file, or read less in the source's query. See [Limits](reports.md#limits).
+- **Under cron:** cron starts with almost no environment. Give the full path to `dbrover`, pass
+  `--config-dir`, set any variable a placeholder needs, and write `%` as `\%` in the crontab.
+  [Last month's sales in Excel, every month](cookbook/monthly-sales.md) has a working line.
+
+## An AI assistant doesn't see DbRover
+
+- **Restart the client** after adding DbRover's entry: most clients read their configuration
+  when they start.
+- **Check the JSON:** the copied entry goes inside the client's `mcpServers`, beside any servers
+  already there, not as a second `mcpServers`.
+- **Run the command yourself:** copy the `command` and `args` from the entry and run them in a
+  terminal, such as `dbrover mcp --project shop`. A problem is printed, such as *there is no
+  project with the slug "shop"* or *the project "shop" is not allowed for MCP clients*; a
+  healthy server prints nothing and waits. Stop it with Ctrl+C. The day's
+  `logs/dbrover-mcp.*.log` (see [Where DbRover keeps its files](files.md)) has the rest.
+- **The app moved:** the entry names the path DbRover had when you copied it. After moving an
+  AppImage, or installing the app somewhere else, copy the configuration again.
+- **A data source is missing** from what the assistant lists: engines with no read-only mode
+  need an [MCP login](mcp.md#the-mcp-login), and the project's page in Settings warns about each
+  one that lacks it.
+- **Its queries fail to sign in:** the server can't ask for a password. Connect once in DbRover
+  with **Save to keychain** ticked.
+
+See [Connecting an AI assistant](mcp.md).
+
+## DbRover won't open the first time
+
+On macOS, "Apple could not verify DbRover" and on Windows "Windows protected your PC" are
+expected while DbRover's builds aren't signed yet: [Install and first launch](install.md) says
+how to open it.
 
 ## The status bar says the engine stopped
 
