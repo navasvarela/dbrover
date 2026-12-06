@@ -438,10 +438,12 @@ impl TableForm {
                         &format!("Column {row} name"),
                     );
                     type_cell(ui, column, capabilities.common_types, row);
-                    let nullable = ui.add_enabled(
-                        !column.primary_key,
-                        egui::Checkbox::without_text(&mut column.nullable),
-                    );
+                    let nullable = widgets::with_square_checkboxes(ui, |ui| {
+                        ui.add_enabled(
+                            !column.primary_key,
+                            egui::Checkbox::without_text(&mut column.nullable),
+                        )
+                    });
                     widgets::name(
                         nullable,
                         WidgetType::Checkbox,
@@ -454,7 +456,7 @@ impl TableForm {
                         DEFAULT_WIDTH,
                         &format!("Column {row} default"),
                     );
-                    let key = ui.checkbox(&mut column.primary_key, "");
+                    let key = widgets::checkbox(ui, &mut column.primary_key, "");
                     widgets::name(
                         key,
                         WidgetType::Checkbox,

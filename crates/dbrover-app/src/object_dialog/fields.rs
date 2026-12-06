@@ -32,7 +32,7 @@ pub(super) fn column_picker(
         }
         for column in columns {
             let mut ticked = chosen.contains(column);
-            if ui.checkbox(&mut ticked, column).changed() {
+            if widgets::checkbox(ui, &mut ticked, column).changed() {
                 if ticked {
                     chosen.push(column.clone());
                 } else {

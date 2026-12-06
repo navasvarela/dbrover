@@ -431,7 +431,7 @@ fn tables(ui: &mut Ui, tables: &mut [(TableName, bool)]) {
         .max_height(dialog::LIST_HEIGHT / 2.0)
         .show(ui, |ui| {
             for (table, ticked) in tables.iter_mut() {
-                ui.checkbox(ticked, format!("{}.{}", table.schema, table.name));
+                widgets::checkbox(ui, ticked, format!("{}.{}", table.schema, table.name));
             }
         });
     form::description_label(

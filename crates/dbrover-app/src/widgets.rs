@@ -4,8 +4,8 @@
 use egui::containers::menu::{self, MenuButton, MenuConfig};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Button, Color32, InnerResponse, IntoAtoms, Popup, Response, RichText, TextStyle, Ui, Vec2,
-    WidgetInfo, WidgetType,
+    Button, Color32, CornerRadius, InnerResponse, IntoAtoms, Popup, Response, RichText, TextStyle,
+    Ui, Vec2, WidgetInfo, WidgetType,
 };
 
 use crate::{fonts, theme};
@@ -70,6 +70,31 @@ impl<'a> IconButton<'a> {
             .on_disabled_hover_text(tooltip);
         name(response, WidgetType::Button, self.label, self.enabled)
     }
+}
+
+/// A checkbox with a square box rather than the rounded one egui draws with the theme's
+/// widget radius, so it doesn't read as a radio button.
+pub fn checkbox<'a>(ui: &mut Ui, checked: &'a mut bool, atoms: impl IntoAtoms<'a>) -> Response {
+    with_square_checkboxes(ui, |ui| ui.checkbox(checked, atoms))
+}
+
+/// Runs `add_contents` with checkboxes drawn square, for one [`checkbox`] can't add: disabled
+/// with `add_enabled`, or in between ticked and unticked.
+pub fn with_square_checkboxes<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let rounded = ui.visuals().widgets.clone();
+    let widgets = &mut ui.visuals_mut().widgets;
+    for state in [
+        &mut widgets.noninteractive,
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        state.corner_radius = CornerRadius::same(theme::CHECKBOX_RADIUS);
+    }
+    let result = add_contents(ui);
+    ui.visuals_mut().widgets = rounded;
+    result
 }
 
 /// An icon on its own, in the icon font.
@@ -176,4 +201,25 @@ pub fn count_badge(ui: &mut Ui, count: usize) {
             .small()
             .color(ui.visuals().weak_text_color()),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+
+    use super::*;
+
+    #[test]
+    fn square_checkboxes_last_only_while_they_are_added() {
+        let mut harness = Harness::new_ui(|ui| {
+            let rounded = ui.visuals().widgets.inactive.corner_radius;
+            let inside =
+                with_square_checkboxes(ui, |ui| ui.visuals().widgets.inactive.corner_radius);
+            assert_eq!(inside, CornerRadius::same(theme::CHECKBOX_RADIUS));
+            let mut ticked = false;
+            checkbox(ui, &mut ticked, "Tick");
+            assert_eq!(ui.visuals().widgets.inactive.corner_radius, rounded);
+        });
+        harness.run();
+    }
 }

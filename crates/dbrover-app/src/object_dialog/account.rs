@@ -409,7 +409,7 @@ impl AccountFields {
     }
 
     fn show_expiry(&mut self, ui: &mut Ui, server: &Server) {
-        ui.checkbox(&mut self.locked, "Locked")
+        widgets::checkbox(ui, &mut self.locked, "Locked")
             .on_hover_text("ACCOUNT LOCK: nobody may log in as it until it is unlocked");
         ui.horizontal(|ui| {
             ui.label("Password expires");
@@ -426,14 +426,15 @@ impl AccountFields {
             );
             ui.label("days");
         });
-        ui.checkbox(
+        widgets::checkbox(
+            ui,
             &mut self.expire_now,
             "Expire it now, so the next login must change it",
         )
         .on_hover_text("PASSWORD EXPIRE");
         if server.failed_login_lock {
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.failed_login, "Lock after");
+                widgets::checkbox(ui, &mut self.failed_login, "Lock after");
                 ui.add_enabled(
                     self.failed_login,
                     DragValue::new(&mut self.failed_attempts).range(1..=32_767),
@@ -444,10 +445,12 @@ impl AccountFields {
                     DragValue::new(&mut self.lock_days).range(1..=32_767),
                 );
                 ui.label("days");
-                ui.add_enabled(
-                    self.failed_login,
-                    egui::Checkbox::new(&mut self.lock_unbounded, "until unlocked"),
-                );
+                widgets::with_square_checkboxes(ui, |ui| {
+                    ui.add_enabled(
+                        self.failed_login,
+                        egui::Checkbox::new(&mut self.lock_unbounded, "until unlocked"),
+                    )
+                });
             });
         }
     }
@@ -494,7 +497,7 @@ impl AccountFields {
         Grid::new("account_roles").num_columns(3).show(ui, |ui| {
             for role in roles {
                 let mut granted = self.roles.contains_key(&role);
-                if ui.checkbox(&mut granted, role.label()).changed() {
+                if widgets::checkbox(ui, &mut granted, role.label()).changed() {
                     if granted {
                         self.roles.insert(role.clone(), AdminOption::Without);
                     } else {
@@ -507,8 +510,7 @@ impl AccountFields {
                     continue;
                 };
                 let mut with_admin = *admin == AdminOption::With;
-                if ui
-                    .checkbox(&mut with_admin, "Admin option")
+                if widgets::checkbox(ui, &mut with_admin, "Admin option")
                     .on_hover_text("WITH ADMIN OPTION: may grant the role to others")
                     .changed()
                 {
@@ -526,8 +528,7 @@ impl AccountFields {
                             "SET DEFAULT ROLE: active when it logs in; MariaDB has one"
                         }
                     };
-                    if ui
-                        .checkbox(&mut default, "Default")
+                    if widgets::checkbox(ui, &mut default, "Default")
                         .on_hover_text(hover)
                         .changed()
                     {
@@ -596,7 +597,7 @@ impl AccountFields {
             let mut revoked = None;
             for object in &self.objects {
                 let mut kept = true;
-                if ui.checkbox(&mut kept, object_label(object)).changed() {
+                if widgets::checkbox(ui, &mut kept, object_label(object)).changed() {
                     revoked = Some(object.clone());
                 }
             }
@@ -662,7 +663,7 @@ fn privilege_ticks(ui: &mut Ui, salt: &str, set: &mut PrivilegeSet, groups: &[Pr
         .collect();
     let mut tick = |ui: &mut Ui, privilege: Privilege| {
         let mut on = set.privileges.contains(&privilege);
-        if ui.checkbox(&mut on, privilege.as_str()).changed() {
+        if widgets::checkbox(ui, &mut on, privilege.as_str()).changed() {
             if on {
                 set.privileges.insert(privilege);
             } else {
@@ -691,7 +692,7 @@ fn privilege_ticks(ui: &mut Ui, salt: &str, set: &mut PrivilegeSet, groups: &[Pr
         });
     }
     ui.push_id((salt, "grant option"), |ui| {
-        ui.checkbox(&mut set.grant_option, "With grant option")
+        widgets::checkbox(ui, &mut set.grant_option, "With grant option")
             .on_hover_text("WITH GRANT OPTION: may grant these to others");
     });
 }

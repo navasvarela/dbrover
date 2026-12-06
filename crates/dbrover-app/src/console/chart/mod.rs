@@ -488,13 +488,15 @@ pub fn controls(ui: &mut Ui, tab: &mut ChartTab, source: &Source<'_>) -> Option<
     // Ticked and greyed for an area, which says in the one place a reader looks that the
     // stacking isn't theirs to turn off.
     let mut stacked = choice.stack || always;
-    ui.add_enabled(stackable, egui::Checkbox::new(&mut stacked, "Stacked"))
-        .on_hover_text("Stack the series' bars, a bar per X")
-        .on_disabled_hover_text(if always {
-            "An area always stacks: its bands are the parts of each point's total"
-        } else {
-            "Bars of several series stack: pick Bars or Hbars, and a series or two Ys"
-        });
+    widgets::with_square_checkboxes(ui, |ui| {
+        ui.add_enabled(stackable, egui::Checkbox::new(&mut stacked, "Stacked"))
+    })
+    .on_hover_text("Stack the series' bars, a bar per X")
+    .on_disabled_hover_text(if always {
+        "An area always stacks: its bands are the parts of each point's total"
+    } else {
+        "Bars of several series stack: pick Bars or Hbars, and a series or two Ys"
+    });
     if stackable {
         choice.stack = stacked;
     }
@@ -560,7 +562,7 @@ fn summarise_menu(
             }
         }
         ui.separator();
-        ui.checkbox(copies, "Copy the SQL instead")
+        widgets::checkbox(ui, copies, "Copy the SQL instead")
             .on_hover_text("Put the statement on the clipboard rather than in the query");
     })
     .response
@@ -652,7 +654,7 @@ fn y_menu(ui: &mut Ui, choice: &mut Choice, columns: &[Column], roles: &[Role]) 
         for index in numbers {
             let mut ticked = choice.ys.contains(&index);
             let name = column_name(columns, index);
-            if ui.checkbox(&mut ticked, name).changed() {
+            if widgets::checkbox(ui, &mut ticked, name).changed() {
                 choice.toggle_y(index);
             }
         }

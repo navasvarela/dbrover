@@ -6,6 +6,8 @@ use dbrover_sql::{
 };
 use egui::{Grid, TextEdit, Ui};
 
+use crate::widgets;
+
 use super::fields::sql_editor;
 use super::{Destruction, FormContext, ObjectForm, object_name};
 
@@ -74,7 +76,8 @@ impl QueryFields {
         let label = ui.label("Query");
         sql_editor(ui, &mut self.query, dialect, "view_query").labelled_by(label.id);
         if self.kind == ViewKind::Materialized {
-            ui.checkbox(
+            widgets::checkbox(
+                ui,
                 &mut self.with_data,
                 "Fill it now; unticked, it stays empty until refreshed (WITH NO DATA)",
             );
@@ -153,7 +156,8 @@ impl ObjectForm for NewView {
                 .loaded_children(&self.folder)
                 .is_some_and(|views| views.iter().any(|view| view.label == name));
         if self.taken {
-            ui.checkbox(
+            widgets::checkbox(
+                ui,
                 &mut self.replace,
                 format!(
                     "Replace the {} \u{201c}{name}\u{201d}, which exists",
@@ -389,13 +393,15 @@ impl ObjectForm for RefreshView {
         if !has_unique_index {
             self.concurrently = false;
         }
-        ui.add_enabled(
-            has_unique_index,
-            egui::Checkbox::new(
-                &mut self.concurrently,
-                "Keep the old rows readable meanwhile (CONCURRENTLY)",
-            ),
-        )
+        widgets::with_square_checkboxes(ui, |ui| {
+            ui.add_enabled(
+                has_unique_index,
+                egui::Checkbox::new(
+                    &mut self.concurrently,
+                    "Keep the old rows readable meanwhile (CONCURRENTLY)",
+                ),
+            )
+        })
         .on_disabled_hover_text("Needs a unique index on the materialized view");
     }
 
@@ -437,7 +443,11 @@ impl ObjectForm for DropView {
 
     fn show(&mut self, ui: &mut Ui, context: &FormContext<'_>) {
         if context.target.dialect.capabilities().drop_cascade {
-            ui.checkbox(&mut self.cascade, "Also drop what depends on it (CASCADE)");
+            widgets::checkbox(
+                ui,
+                &mut self.cascade,
+                "Also drop what depends on it (CASCADE)",
+            );
         }
     }
 

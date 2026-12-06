@@ -33,8 +33,7 @@ pub(super) fn show(
     side_errors(ui, tab);
     if tab.left_rules(candidates).is_some() {
         let mut ignore = tab.ignore_ruled.unwrap_or(true);
-        if ui
-            .checkbox(&mut ignore, "Ignore the columns the left side's rules leave out")
+        if widgets::checkbox(ui, &mut ignore, "Ignore the columns the left side's rules leave out")
             .on_hover_text("Leave out of both sides the columns the left data source's DDL rules leave out, and what names them")
             .changed()
         {
@@ -344,7 +343,7 @@ fn differences(ui: &mut Ui, tab: &mut CompareTab) {
     ui.horizontal(|ui| {
         for kind in KINDS {
             let mut shown = !tab.hidden.contains(&kind);
-            if ui.checkbox(&mut shown, kind.plural()).changed() {
+            if widgets::checkbox(ui, &mut shown, kind.plural()).changed() {
                 if shown {
                     tab.hidden.remove(&kind);
                 } else {

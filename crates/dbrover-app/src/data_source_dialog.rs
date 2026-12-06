@@ -618,8 +618,7 @@ fn dynamodb_rows(ui: &mut Ui, fields: &mut DynamoDbFields) {
     }
     ui.label("Cost guard");
     let mut asks = fields.cost_guard.whole_table == ScanGuard::AskBeforeScans;
-    let checkbox = ui
-        .checkbox(&mut asks, "Ask before reading a whole table")
+    let checkbox = widgets::checkbox(ui, &mut asks, "Ask before reading a whole table")
         .on_hover_text(
             "A SELECT without = or IN on the partition key reads every item, and DynamoDB \
              bills each one. Run to file and MCP clients are refused one instead.",
@@ -994,7 +993,7 @@ fn snowflake_secret_rows(ui: &mut Ui, fields: &mut SnowflakeFields) {
     }
     if oauth {
         ui.label("");
-        ui.checkbox(&mut fields.token_from_command, "Token from a command")
+        widgets::checkbox(ui, &mut fields.token_from_command, "Token from a command")
             .on_hover_text(
                 "For an identity provider's CLI: DbRover runs the command on every connection, \
                  and what it prints is the OAuth token",
@@ -1155,7 +1154,7 @@ fn redshift_rows(ui: &mut Ui, fields: &mut RedshiftFields, host: &str) -> &'stat
     if database_user {
         text_row(ui, "Groups", &mut fields.groups, "none");
         ui.label("");
-        ui.checkbox(&mut fields.create_user, "Create the user")
+        widgets::checkbox(ui, &mut fields.create_user, "Create the user")
             .on_hover_text("Redshift creates the database user when it doesn't exist yet");
         ui.end_row();
     }
@@ -1252,11 +1251,15 @@ fn secret_rows(ui: &mut Ui, fields: &mut ServerFields, name: &str, password_hint
         ui.end_row();
     }
     ui.label("");
-    ui.checkbox(&mut fields.password_from_command, "Password from a command")
-        .on_hover_text(
-            "For short-lived tokens and secret stores (aws, gcloud, az, op, vault): DbRover runs \
+    widgets::checkbox(
+        ui,
+        &mut fields.password_from_command,
+        "Password from a command",
+    )
+    .on_hover_text(
+        "For short-lived tokens and secret stores (aws, gcloud, az, op, vault): DbRover runs \
              the command on every connection, and what it prints is the password",
-        );
+    );
     ui.end_row();
 }
 
@@ -1287,7 +1290,7 @@ fn password_command_row(ui: &mut Ui, command: &mut String) {
 /// Whether to connect through an SSH server and, if so, where it is and how to sign in.
 fn ssh_rows(ui: &mut Ui, fields: &mut SshFields, secret_hint: &str) {
     let label = ui.label("SSH");
-    ui.checkbox(&mut fields.enabled, "Connect through an SSH server")
+    widgets::checkbox(ui, &mut fields.enabled, "Connect through an SSH server")
         .labelled_by(label.id)
         .on_hover_text(
             "For a database only a jump host can reach: DbRover opens an SSH tunnel and \
@@ -1528,7 +1531,7 @@ fn file_rows(
         .inner;
     ui.end_row();
     ui.label("");
-    ui.checkbox(read_only, "Read-only");
+    widgets::checkbox(ui, read_only, "Read-only");
     ui.end_row();
     new_database
 }
@@ -1628,11 +1631,10 @@ fn duckdb_rows(
 /// signs in. `secret` is the data source's password, an access key's secret here.
 fn bucket_rows(ui: &mut Ui, bucket: &mut BucketFields, secret: &mut String, password_hint: &str) {
     ui.label("Bucket");
-    ui.checkbox(&mut bucket.enabled, "Read from a bucket")
-        .on_hover_text(
-            "DuckDB is given the bucket's credentials, and the explorer lists its folders and \
+    widgets::checkbox(ui, &mut bucket.enabled, "Read from a bucket").on_hover_text(
+        "DuckDB is given the bucket's credentials, and the explorer lists its folders and \
              files",
-        );
+    );
     ui.end_row();
     if !bucket.enabled {
         return;

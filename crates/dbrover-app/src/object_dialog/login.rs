@@ -401,7 +401,7 @@ fn ticks(ui: &mut Ui, salt: &str, chosen: &mut BTreeSet<String>, options: Vec<St
         ui.horizontal_wrapped(|ui| {
             for name in all {
                 let mut on = chosen.contains(&name);
-                if ui.checkbox(&mut on, &name).changed() {
+                if widgets::checkbox(ui, &mut on, &name).changed() {
                     if on {
                         chosen.insert(name);
                     } else {
@@ -471,7 +471,7 @@ fn permission_ticks(
             ui.weak("Untick one to revoke it; new ones are granted from a console.");
             for grant in permissions {
                 let mut kept = !revoked.contains(grant);
-                if ui.checkbox(&mut kept, permission_label(grant)).changed() {
+                if widgets::checkbox(ui, &mut kept, permission_label(grant)).changed() {
                     if kept {
                         revoked.remove(grant);
                     } else {
@@ -640,14 +640,14 @@ impl ObjectForm for NewLogin {
             }
         });
         if self.kind == NewLoginKind::Sql {
-            ui.checkbox(&mut self.policy.check_policy, "Enforce password policy")
+            widgets::checkbox(ui, &mut self.policy.check_policy, "Enforce password policy")
                 .on_hover_text("CHECK_POLICY: Windows's password policy applies; the password is then sent as typed");
-            ui.checkbox(&mut self.policy.check_expiration, "Enforce expiration")
+            widgets::checkbox(ui, &mut self.policy.check_expiration, "Enforce expiration")
                 .on_hover_text("CHECK_EXPIRATION");
-            ui.checkbox(&mut self.must_change, "Must change at next login")
+            widgets::checkbox(ui, &mut self.must_change, "Must change at next login")
                 .on_hover_text("MUST_CHANGE: needs the policy and expiration enforced");
         }
-        ui.checkbox(&mut self.enabled, "Enabled");
+        widgets::checkbox(ui, &mut self.enabled, "Enabled");
         CollapsingHeader::new("Server roles").show(ui, |ui| {
             ticks(
                 ui,
@@ -880,15 +880,16 @@ impl ObjectForm for EditLogin {
             ui.end_row();
         });
         if let Some(policy) = &mut self.after.policy {
-            ui.checkbox(&mut policy.check_policy, "Enforce password policy");
-            ui.checkbox(&mut policy.check_expiration, "Enforce expiration");
-            ui.checkbox(
+            widgets::checkbox(ui, &mut policy.check_policy, "Enforce password policy");
+            widgets::checkbox(ui, &mut policy.check_expiration, "Enforce expiration");
+            widgets::checkbox(
+                ui,
                 &mut self.must_change,
                 "Must change at next login (with a new password)",
             );
-            ui.checkbox(&mut self.unlock, "Unlock (with a new password)");
+            widgets::checkbox(ui, &mut self.unlock, "Unlock (with a new password)");
         }
-        ui.checkbox(&mut self.after.enabled, "Enabled");
+        widgets::checkbox(ui, &mut self.after.enabled, "Enabled");
         CollapsingHeader::new(format!("Server roles ({})", self.after.server_roles.len()))
             .id_salt("server roles")
             .show(ui, |ui| {
@@ -1791,7 +1792,8 @@ impl ObjectForm for DropPrincipal {
         }
         match self.described.ready() {
             Some(PrincipalDescription::Login(login)) if !login.users.is_empty() => {
-                ui.checkbox(
+                widgets::checkbox(
+                    ui,
                     &mut self.drop_users,
                     "Drop its users too, rather than leave them orphaned",
                 );

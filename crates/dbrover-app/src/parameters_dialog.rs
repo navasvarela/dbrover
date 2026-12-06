@@ -10,6 +10,7 @@ use crate::console::SubmittedRun;
 use crate::dialog::{self, DialogSize};
 use crate::form;
 use crate::icons;
+use crate::widgets;
 
 /// Room for a date and time, or a short sentence, in each value field.
 const VALUE_WIDTH: f32 = 260.0;
@@ -108,7 +109,7 @@ impl ParametersDialog {
                         if index == 0 && std::mem::take(&mut self.focus_first) {
                             edit.request_focus();
                         }
-                        ui.checkbox(&mut field.null, "NULL");
+                        widgets::checkbox(ui, &mut field.null, "NULL");
                         ui.end_row();
                     }
                 });

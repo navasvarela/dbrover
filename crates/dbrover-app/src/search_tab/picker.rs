@@ -8,6 +8,7 @@ use egui::{Id, ScrollArea, TextEdit};
 
 use super::{SearchAction, SearchTab, SearchView};
 use crate::dialog::{self, DialogSize};
+use crate::widgets;
 use crate::{form, icons};
 
 const LIST_HEIGHT: f32 = 320.0;
@@ -96,7 +97,7 @@ pub(super) fn show(
                         continue;
                     }
                     let mut on = picker.ticked.contains(&table.path);
-                    if ui.checkbox(&mut on, &label).changed() {
+                    if widgets::checkbox(ui, &mut on, &label).changed() {
                         if on {
                             picker.ticked.insert(table.path.clone());
                         } else {

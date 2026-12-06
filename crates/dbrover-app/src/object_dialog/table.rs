@@ -4,6 +4,8 @@ use dbrover_core::{CatalogPath, NodeKind};
 use dbrover_sql::{DdlError, DdlOperation, Dialect, ObjectName};
 use egui::{TextEdit, Ui};
 
+use crate::widgets;
+
 use super::{Destruction, FormContext, ObjectForm, object_name};
 
 /// The table at a catalog path, as both the builder and the user see it.
@@ -141,7 +143,11 @@ impl ObjectForm for DropTable {
 
     fn show(&mut self, ui: &mut Ui, context: &FormContext<'_>) {
         if context.target.dialect.capabilities().drop_cascade {
-            ui.checkbox(&mut self.cascade, "Also drop what depends on it (CASCADE)");
+            widgets::checkbox(
+                ui,
+                &mut self.cascade,
+                "Also drop what depends on it (CASCADE)",
+            );
         }
     }
 

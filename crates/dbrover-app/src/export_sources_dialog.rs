@@ -160,7 +160,7 @@ impl ExportSourcesDialog {
         let partly = some && !all;
         let checkbox = egui::Checkbox::new(&mut all, label).indeterminate(partly);
         if widgets::name(
-            ui.add(checkbox),
+            widgets::with_square_checkboxes(ui, |ui| ui.add(checkbox)),
             egui::WidgetType::Checkbox,
             &project.name,
             all,
@@ -180,7 +180,7 @@ impl ExportSourcesDialog {
 
     fn data_source_checkbox(&mut self, ui: &mut Ui, data_source: &DataSource) {
         let mut chosen = self.data_sources.contains(&data_source.id);
-        if ui.checkbox(&mut chosen, &data_source.name).changed() {
+        if widgets::checkbox(ui, &mut chosen, &data_source.name).changed() {
             self.set(data_source.id, chosen);
         }
     }

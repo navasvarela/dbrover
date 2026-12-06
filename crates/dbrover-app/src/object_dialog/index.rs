@@ -83,7 +83,7 @@ impl ObjectForm for NewIndex {
             }
             ui.end_row();
             ui.label("");
-            ui.checkbox(&mut self.unique, "Unique");
+            widgets::checkbox(ui, &mut self.unique, "Unique");
             ui.end_row();
             if !methods.is_empty() {
                 ui.label("Method");

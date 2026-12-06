@@ -223,7 +223,7 @@ impl CsvImportDialog {
         let (header, separator) = (self.header, self.separator);
         ui.add_enabled_ui(choosing, |ui| {
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.header, "First line is a header");
+                widgets::checkbox(ui, &mut self.header, "First line is a header");
                 ui.label("Separator");
                 let selected = SEPARATORS
                     .iter()

@@ -10,6 +10,7 @@ use egui::{Id, TextEdit};
 use crate::dialog::{self, DialogSize};
 use crate::form;
 use crate::icons;
+use crate::widgets;
 
 const FIELD_WIDTH: f32 = 260.0;
 
@@ -123,7 +124,7 @@ impl PasswordPrompt {
                 field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
             })
             .inner;
-        ui.checkbox(&mut self.save, "Save to keychain")
+        widgets::checkbox(ui, &mut self.save, "Save to keychain")
             .on_hover_text("Otherwise the password is kept only until DbRover quits");
         let (connect, cancel) = form::footer(ui, |ui| {
             let connect = form::primary_button(ui, "Connect", !self.submitted).clicked();

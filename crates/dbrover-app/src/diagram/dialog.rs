@@ -12,6 +12,7 @@ use crate::dialog::{self, DialogSize};
 use crate::form;
 use crate::icons;
 use crate::theme::Palette;
+use crate::widgets;
 
 /// Past this many tables the dialog asks to narrow the choice before opening: a diagram that
 /// big is hard to read at any zoom that shows it whole, and slow to load from a distant
@@ -95,7 +96,11 @@ impl DiagramDialog {
         });
         ui.add_space(4.0);
         let tables = self.list(ui, catalog, &palette);
-        ui.checkbox(&mut self.add_referenced, "Add the tables these reference");
+        widgets::checkbox(
+            ui,
+            &mut self.add_referenced,
+            "Add the tables these reference",
+        );
         let chosen: Vec<String> = tables
             .into_iter()
             .filter(|table| !self.unticked.contains(table))
@@ -198,7 +203,7 @@ impl DiagramDialog {
     fn checkboxes(&mut self, ui: &mut Ui, tables: &[String]) {
         for table in self.matching(tables) {
             let mut ticked = !self.unticked.contains(table);
-            if ui.checkbox(&mut ticked, table).changed() {
+            if widgets::checkbox(ui, &mut ticked, table).changed() {
                 if ticked {
                     self.unticked.remove(table);
                 } else {

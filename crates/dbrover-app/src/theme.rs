@@ -20,6 +20,9 @@ use crate::database_brand;
 const ISLAND_GAP: f32 = 6.0;
 const ISLAND_RADIUS: u8 = 10;
 const WIDGET_RADIUS: u8 = 6;
+/// A checkbox's box. egui draws it with `WIDGET_RADIUS`, which on its 14-point box is nearly a
+/// circle, an unpicked radio button's shape; 3 points keeps it a square with soft corners.
+pub const CHECKBOX_RADIUS: u8 = 3;
 const TAB_BAR_HEIGHT: f32 = 30.0;
 /// How strongly the active tab is tinted with the primary colour.
 const ACTIVE_TAB_TINT: f32 = 0.14;

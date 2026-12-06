@@ -60,7 +60,7 @@ pub(super) fn show(tab: &mut SearchTab, ui: &mut Ui, view: &SearchView<'_>) -> V
         ui.radio_value(&mut tab.matching, MatchKind::WholeValue, "Whole value")
             .on_hover_text("A text column holding exactly the value");
         let mut matches_case = tab.case == CaseMatch::Match;
-        if ui.checkbox(&mut matches_case, "Case").changed() {
+        if widgets::checkbox(ui, &mut matches_case, "Case").changed() {
             tab.case = if matches_case {
                 CaseMatch::Match
             } else {
@@ -68,8 +68,7 @@ pub(super) fn show(tab: &mut SearchTab, ui: &mut Ui, view: &SearchView<'_>) -> V
             };
         }
         let mut views = tab.views == Relations::TablesAndViews;
-        if ui
-            .checkbox(&mut views, "Views")
+        if widgets::checkbox(ui, &mut views, "Views")
             .on_hover_text("Views read their tables again, often with joins")
             .changed()
         {

@@ -87,7 +87,7 @@ fn item(ui: &mut Ui, command: &AppCommand, state: &CommandState, keymap: &Keymap
 
 /// A setting turned on or off from the menu, such as Vim mode.
 fn toggle(ui: &mut Ui, command: &AppCommand, mut checked: bool) -> bool {
-    let clicked = ui.checkbox(&mut checked, command.label()).clicked();
+    let clicked = widgets::checkbox(ui, &mut checked, command.label()).clicked();
     if clicked {
         ui.close();
     }

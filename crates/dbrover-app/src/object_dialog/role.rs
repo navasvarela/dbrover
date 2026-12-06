@@ -172,7 +172,7 @@ impl RoleFields {
         ui.label("Connections");
         ui.horizontal(|ui| {
             let mut limited = self.connection_limit.is_some();
-            if ui.checkbox(&mut limited, "Limit to").changed() {
+            if widgets::checkbox(ui, &mut limited, "Limit to").changed() {
                 self.connection_limit = limited.then_some(DEFAULT_CONNECTION_LIMIT);
             }
             if let Some(limit) = &mut self.connection_limit {
@@ -198,13 +198,10 @@ impl RoleFields {
         ui.horizontal_wrapped(|ui| {
             for attribute in RoleAttribute::ALL {
                 let mut on = self.attributes.contains(&attribute);
-                let checkbox = ui
-                    .checkbox(&mut on, attribute_label(attribute))
-                    .on_hover_text(format!(
-                        "{}: {}",
-                        attribute.keyword(),
-                        attribute.description()
-                    ));
+                let checkbox =
+                    widgets::checkbox(ui, &mut on, attribute_label(attribute)).on_hover_text(
+                        format!("{}: {}", attribute.keyword(), attribute.description()),
+                    );
                 if checkbox.changed() {
                     if on {
                         self.attributes.insert(attribute);
@@ -241,7 +238,7 @@ fn membership_picker(ui: &mut Ui, chosen: &mut BTreeSet<String>, roles: &[String
         }
         for role in roles {
             let mut ticked = chosen.contains(role);
-            if ui.checkbox(&mut ticked, role).changed() {
+            if widgets::checkbox(ui, &mut ticked, role).changed() {
                 if ticked {
                     chosen.insert(role.clone());
                 } else {
@@ -377,7 +374,7 @@ impl ObjectForm for EditRole {
             self.password
                 .show(ui, "New password", !self.remove_password);
             ui.label("");
-            ui.checkbox(&mut self.remove_password, "Remove password")
+            widgets::checkbox(ui, &mut self.remove_password, "Remove password")
                 .on_hover_text("PASSWORD NULL: password logins fail until a new one is set");
             ui.end_row();
             self.fields.show_rows(ui, context.catalog, &self.name);

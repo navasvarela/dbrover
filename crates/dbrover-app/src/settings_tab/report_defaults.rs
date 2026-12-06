@@ -12,6 +12,8 @@ use dbrover_report::{LimitDefaults, grouped};
 use dbrover_store::{DEFAULT_RUNS_KEPT, ReportSettings};
 use egui::Ui;
 
+use crate::widgets;
+
 const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
 const MINUTE: u64 = 60;
@@ -249,7 +251,7 @@ impl ReportDefault {
             }
             Self::KeepAwake => {
                 let mut on = settings.keep_awake.unwrap_or(true);
-                if ui.checkbox(&mut on, "During long runs").changed() {
+                if widgets::checkbox(ui, &mut on, "During long runs").changed() {
                     // Unset is the default, on.
                     settings.keep_awake = (!on).then_some(false);
                 }

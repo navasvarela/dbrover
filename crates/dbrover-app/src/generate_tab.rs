@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::code_editor::highlight::{self, Marks};
 use crate::form;
+use crate::widgets;
 
 /// A Generate DDL tab's key in the dock, unique while the app runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -330,7 +331,7 @@ impl GenerateTab {
                             let mut kept =
                                 matches!(standing, Standing::Kept | Standing::KeptAgainst(_));
                             ui.horizontal(|ui| {
-                                if ui.checkbox(&mut kept, &column).changed() {
+                                if widgets::checkbox(ui, &mut kept, &column).changed() {
                                     self.tick(key, &standing, kept);
                                 }
                                 match &standing {
@@ -380,21 +381,18 @@ impl GenerateTab {
         let parts = &mut self.options.parts;
         ui.horizontal_wrapped(|ui| {
             ui.label("Parts:");
-            ui.checkbox(&mut parts.constraints, "Constraints");
-            ui.checkbox(&mut parts.indexes, "Indexes");
-            ui.checkbox(&mut parts.comments, "Comments");
-            ui.checkbox(&mut parts.partitioning, "Partitioning");
-            ui.checkbox(&mut parts.storage, "Storage options");
-            ui.checkbox(&mut parts.sequences, "Sequences the columns use");
-            ui.checkbox(&mut parts.drop_first, "DROP first");
+            widgets::checkbox(ui, &mut parts.constraints, "Constraints");
+            widgets::checkbox(ui, &mut parts.indexes, "Indexes");
+            widgets::checkbox(ui, &mut parts.comments, "Comments");
+            widgets::checkbox(ui, &mut parts.partitioning, "Partitioning");
+            widgets::checkbox(ui, &mut parts.storage, "Storage options");
+            widgets::checkbox(ui, &mut parts.sequences, "Sequences the columns use");
+            widgets::checkbox(ui, &mut parts.drop_first, "DROP first");
         });
         ui.horizontal_wrapped(|ui| {
             ui.label("Style:");
             let mut qualified = self.options.naming != Naming::Bare;
-            if ui
-                .checkbox(&mut qualified, "Schema-qualified names")
-                .changed()
-            {
+            if widgets::checkbox(ui, &mut qualified, "Schema-qualified names").changed() {
                 self.options.naming = if qualified {
                     Naming::Qualified
                 } else {
@@ -403,7 +401,7 @@ impl GenerateTab {
             }
             let has = has_if_not_exists(scope.dialect);
             ui.add_enabled_ui(has, |ui| {
-                ui.checkbox(&mut self.options.if_not_exists, "IF NOT EXISTS")
+                widgets::checkbox(ui, &mut self.options.if_not_exists, "IF NOT EXISTS")
             })
             .response
             .on_disabled_hover_text("SQL Server has no CREATE TABLE \u{2026} IF NOT EXISTS");

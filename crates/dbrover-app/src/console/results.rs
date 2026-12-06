@@ -418,13 +418,14 @@ fn database_switch(
         allowed => allowed,
     };
     let mut on = statement.grid.is_in_database();
-    let switch = ui
-        .add_enabled(
+    let switch = widgets::with_square_checkboxes(ui, |ui| {
+        ui.add_enabled(
             allowed.is_ok(),
             egui::Checkbox::new(&mut on, "In the database"),
         )
-        .on_hover_text("Sort and filter every row in the database, by running the statement again")
-        .on_disabled_hover_text(allowed.err().unwrap_or_default());
+    })
+    .on_hover_text("Sort and filter every row in the database, by running the statement again")
+    .on_disabled_hover_text(allowed.err().unwrap_or_default());
     if !switch.changed() {
         return false;
     }

@@ -7,6 +7,7 @@ use egui::{Id, TextEdit, Ui};
 use crate::dialog::{self, DialogSize};
 use crate::form;
 use crate::icons;
+use crate::widgets;
 
 const FIELD_WIDTH: f32 = 320.0;
 
@@ -105,7 +106,7 @@ impl DdlRulesDialog {
         ui.label("Leave out columns that are:");
         for kind in ColumnKind::ALL {
             let mut on = self.kinds.contains(&kind);
-            if ui.checkbox(&mut on, kind.label()).changed() {
+            if widgets::checkbox(ui, &mut on, kind.label()).changed() {
                 if on {
                     self.kinds.insert(kind);
                 } else {

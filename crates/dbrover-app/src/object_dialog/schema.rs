@@ -7,6 +7,7 @@ use egui::{Grid, TextEdit, Ui};
 
 use super::{Destruction, FormContext, ObjectForm};
 use crate::catalog_tree::CatalogTree;
+use crate::widgets;
 
 const NAME_WIDTH: f32 = 260.0;
 
@@ -190,7 +191,11 @@ impl ObjectForm for DropSchema {
     fn show(&mut self, ui: &mut Ui, context: &FormContext<'_>) {
         self.count(context.catalog);
         if context.target.dialect.capabilities().drop_schema_cascade {
-            ui.checkbox(&mut self.cascade, "Also drop everything in it (CASCADE)");
+            widgets::checkbox(
+                ui,
+                &mut self.cascade,
+                "Also drop everything in it (CASCADE)",
+            );
         }
     }
 

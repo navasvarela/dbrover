@@ -30,9 +30,9 @@ pub(super) fn show(tab: &mut ActivityTab, ui: &mut Ui) {
             tab.refresh.read_now();
         }
         ui.separator();
-        ui.checkbox(&mut tab.show_idle, "Idle")
+        widgets::checkbox(ui, &mut tab.show_idle, "Idle")
             .on_hover_text("Sessions doing nothing, with no transaction open");
-        ui.checkbox(&mut tab.show_background, "Background")
+        widgets::checkbox(ui, &mut tab.show_background, "Background")
             .on_hover_text("The server's own processes");
         ui.add(
             TextEdit::singleline(&mut tab.filter)
