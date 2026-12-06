@@ -607,7 +607,7 @@ impl DbRoverApp {
         self.reports_to_run.extend(applied.run);
         match event {
             Event::ProjectsLoaded(projects) => self.mcp_defaults.follow(&projects.mcp_defaults),
-            Event::McpDefaultsSaved(defaults) => self.mcp_defaults.follow(defaults),
+            Event::McpDefaultsSaved(defaults) => self.mcp_defaults.saved(defaults),
             Event::McpDefaultsSaveFailed { error } => self.mcp_defaults.failed(error),
             Event::CatalogSearched { id, search, result } => {
                 self.quick_open.searched(*id, search, result);
@@ -5788,15 +5788,13 @@ mod tests {
             harness.query_by_label_contains("No MCP login").is_none(),
             "reading needs no warning"
         );
-        harness.get_by_label("Write").click();
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Write")
+            .click();
         harness.run();
         harness.get_by_label_contains("No MCP login on warehouse.");
-        // Below the page's fold with the roomier rows, as a user would find it.
-        harness.get_by_label("Save project settings").scroll_to_me();
-        harness.run();
-        harness.get_by_label("Save project settings").click();
-        // Waits for the app to hear of the save, not just for the file: the page drops its
-        // draft when it does, which would undo a reset made in between.
+        // Each change is saved as it is made, with no button to click. Waits for the app to
+        // hear of the save, not just for the file, as a user would see it.
         step_until(&mut harness, "the project being saved", |harness| {
             harness
                 .state()
@@ -5804,21 +5802,27 @@ mod tests {
                 .projects
                 .projects()
                 .iter()
-                .any(|project| project.mcp_enabled)
+                .any(|project| project.mcp.write == Some(true))
         });
         let saved = saved_project(dir.path());
+        assert!(saved.mcp_enabled);
         assert_eq!(saved.mcp.write, Some(true));
         assert_eq!(
             saved.mcp.schema, None,
             "untouched settings stay at the default"
         );
 
+        harness.get_by_label("Reset Write").scroll_to_me();
+        harness.run();
         harness.get_by_label("Reset Write").click();
         harness.run();
-        harness.get_by_label("Save project settings").click();
         step_until(&mut harness, "the reset being saved", |_| {
             saved_project(dir.path()).mcp.write.is_none()
         });
+        assert!(
+            harness.query_by_label("Reset Write").is_none(),
+            "back at the default, so nothing to reset"
+        );
     }
 
     #[test]
@@ -5835,9 +5839,24 @@ mod tests {
         harness.run();
         harness.get_by_label("MCP").click();
         harness.run();
-        harness.get_by_label("Schema").click();
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Schema")
+            .click();
         harness.run();
-        harness.get_by_label("Only").click();
+        // Saved as soon as it is switched on.
+        step_until(&mut harness, "the switch being saved", |_| {
+            ProjectFile::new(dir.path().join("projects.toml"))
+                .load()
+                .is_ok_and(|projects| projects.mcp_defaults.schema)
+        });
+        // Below the permissions' rows, as a user would scroll to it.
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Only")
+            .scroll_to_me();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Only")
+            .click();
         harness.run();
         harness
             .get_by_role_and_label(Role::TextInput, "Allowed schemas")
@@ -5847,11 +5866,23 @@ mod tests {
             .get_by_role_and_label(Role::TextInput, "Allowed schemas")
             .type_text("public, reports");
         harness.run();
-        harness.get_by_label("Save MCP defaults").click();
-        step_until(&mut harness, "the defaults being saved", |_| {
+        assert_eq!(
             ProjectFile::new(dir.path().join("projects.toml"))
                 .load()
-                .is_ok_and(|projects| projects.mcp_defaults.schema)
+                .unwrap()
+                .mcp_defaults
+                .schemas,
+            dbrover_store::SchemaScope::All,
+            "a list is saved once typed, not at every key"
+        );
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        step_until(&mut harness, "the list being saved", |_| {
+            ProjectFile::new(dir.path().join("projects.toml"))
+                .load()
+                .is_ok_and(|projects| {
+                    projects.mcp_defaults.schemas != dbrover_store::SchemaScope::All
+                })
         });
         let defaults = ProjectFile::new(dir.path().join("projects.toml"))
             .load()

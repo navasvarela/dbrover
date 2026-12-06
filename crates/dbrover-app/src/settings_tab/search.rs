@@ -6,7 +6,7 @@ use dbrover_export::CustomFormat;
 use dbrover_store::{CustomAction, Project};
 
 use super::keymap_page::Shortcut;
-use super::setting::Setting;
+use super::setting::{SavedIn, Setting};
 use super::{Page, actions_page, exports_page, project_page};
 
 /// One thing a search can find, with the page it belongs to.
@@ -48,6 +48,14 @@ impl Found<'_> {
             Self::Setting(_) | Self::Shortcut(_) | Self::Action(_) | Self::Export(_) => {
                 format!("{} › {}", self.page().title(), self.section())
             }
+        }
+    }
+
+    /// The file a setting is written to; `None` for what is listed from other files.
+    pub fn saved_in(&self) -> Option<SavedIn> {
+        match self {
+            Self::Setting(setting) => Some(setting.saved_in()),
+            Self::Shortcut(_) | Self::Action(_) | Self::Export(_) | Self::Project(_) => None,
         }
     }
 

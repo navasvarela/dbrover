@@ -261,7 +261,7 @@ fn is_on(harness: &Harness<'_, DbRoverApp>, toggle: &str) -> bool {
 /// Each project has a page in the sidebar, which a search finds by the project's name. Its
 /// unsaved changes stay while another page is shown, until they are discarded.
 #[test]
-fn lists_each_project_and_keeps_its_unsaved_changes() {
+fn lists_each_project_and_saves_its_changes_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let project = dbrover_store::Project::new(
         dbrover_core::ProjectId::generate(),
@@ -300,19 +300,42 @@ fn lists_each_project_and_keeps_its_unsaved_changes() {
         .click();
     harness.run();
     assert!(is_on(&harness, allow), "the change is kept");
-
-    // Below the permissions' rows, which can be taller than the window.
-    harness.get_by_label("Discard").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Discard").click();
-    harness.run();
-    assert!(!is_on(&harness, allow));
-    assert!(
-        !ProjectFile::new(dir.path().join("projects.toml"))
+    let saved = |dir: &std::path::Path| {
+        ProjectFile::new(dir.join("projects.toml"))
             .load()
-            .unwrap()
-            .projects[0]
-            .mcp_enabled,
-        "nothing was saved"
+            .is_ok_and(|projects| projects.projects[0].mcp_enabled)
+    };
+    step_until(&mut harness, "the switch being saved", |_| {
+        saved(dir.path())
+    });
+    assert!(
+        harness.query_by_label("Discard").is_none(),
+        "nothing waits to be saved, so there is nothing to discard"
+    );
+}
+
+/// In a window half a laptop screen wide, the page fits beside the sidebar: its cards once
+/// took their full width whatever the tab had, and the controls at their right were cut off.
+#[test]
+fn fits_the_page_into_a_narrow_window() {
+    const NARROW: egui::Vec2 = egui::vec2(860.0, 640.0);
+    let dir = tempfile::tempdir().unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let config = engine_config(dir.path());
+    let mut harness = Harness::builder()
+        .with_size(NARROW)
+        .with_max_steps(crate::test_support::MAX_STEPS)
+        .build_eframe(|cc| DbRoverApp::new(cc, feed, config).unwrap());
+    crate::test_support::wait_for_startup(&mut harness);
+    open_settings(&mut harness);
+
+    let dark = harness
+        .get_by_role_and_label(Role::RadioButton, "Dark")
+        .rect();
+    assert!(
+        dark.max.x <= NARROW.x,
+        "the theme's last choice ends at {} in a window {} wide",
+        dark.max.x,
+        NARROW.x
     );
 }

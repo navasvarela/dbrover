@@ -21,8 +21,8 @@ sent. Each project can allow more; see [Permissions](#permissions).
 
 Right-click the project's header in the explorer and choose **Project settings…**: the
 [Settings](settings.md) tab opens on the project's page, which is also under **Projects** in its
-sidebar. Switch on **Allow MCP clients to use this project** and click **Save project
-settings**. New projects start with this off, so nothing is ever exposed by accident.
+sidebar. Switch on **Allow MCP clients to use this project**; the change is saved at once. New
+projects start with this off, so nothing is ever exposed by accident.
 
 ![A project's page in Settings, with writing allowed and a warning about a missing MCP login](images/project-settings.png)
 

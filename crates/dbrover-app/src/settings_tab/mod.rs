@@ -1,9 +1,10 @@
 //! The Settings tab, opened by View › Settings… in the dock beside the consoles: a sidebar of
 //! pages under a search field, and the chosen page, or everything the search finds. The
-//! settings' pages save `settings.toml` at once; the MCP defaults go to `projects.toml` with
-//! their own button, and the theme is egui's, kept with the window layout. The Keymap and
-//! Custom actions pages list `keymap.toml` and `actions.toml`, which are edited by hand, and
-//! each project has a page of its own, saved to `projects.toml` with its own button.
+//! settings' pages save every change at once: to `settings.toml`, the MCP defaults to
+//! `projects.toml`, and the theme to egui's memory, kept with the window layout. The Keymap,
+//! Custom actions and Exports pages list `keymap.toml`, `actions.toml` and `exports.toml`,
+//! which are edited by hand, and each project has a page of its own, saved to `projects.toml`
+//! at once too.
 
 mod actions_page;
 mod controls;
@@ -25,9 +26,9 @@ use egui::{
 };
 
 use self::controls::Draft;
-use self::project_page::{ProjectDrafts, ProjectView};
+use self::project_page::{ProjectEditors, ProjectView};
 use self::search::Found;
-use self::setting::{Category, Setting};
+use self::setting::{Category, SavedIn, Setting};
 use crate::command_runs::CommandRuns;
 use crate::custom_files::{self, CustomFiles, RELOAD_HINT};
 use crate::folder_switch::{FolderInUse, FolderRequest};
@@ -47,8 +48,8 @@ const PAGE_MARGIN: Margin = Margin::symmetric(24, 18);
 const SIDEBAR_MARGIN: Margin = Margin::symmetric(10, 12);
 const NAV_ITEM_HEIGHT: f32 = 26.0;
 const PAGE_TITLE_SIZE: f32 = 18.0;
-/// After a project's name in the sidebar while it has changes to save.
-const UNSAVED_MARK: &str = "●";
+/// Where projects and the MCP defaults are saved, beside `settings.toml`.
+const PROJECTS_FILE: &str = "projects.toml";
 
 /// What the user asked of the tab this frame, for the app to do.
 pub enum SettingsAction {
@@ -185,12 +186,12 @@ impl Page {
 }
 
 /// The tab's own state: the page shown, what is typed in the search field, and the projects'
-/// unsaved changes. Not saved: the tab opens on Appearance.
+/// pages. Not saved: the tab opens on Appearance.
 #[derive(Debug, Default)]
 pub struct SettingsTab {
     page: Page,
     query: String,
-    projects: ProjectDrafts,
+    projects: ProjectEditors,
 }
 
 impl SettingsTab {
@@ -218,7 +219,9 @@ impl SettingsTab {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
-                        ui.set_max_width(PAGE_MAX_WIDTH);
+                        // `set_max_width` sets the width rather than capping it: given more
+                        // than the tab has, the cards ran past its edge in a narrow window.
+                        ui.set_max_width(ui.available_width().min(PAGE_MAX_WIDTH));
                         if self.searching() {
                             self.results(ui, &found, view, actions);
                         } else {
@@ -292,19 +295,11 @@ impl SettingsTab {
             });
     }
 
-    /// `page`'s entry in the sidebar, named `text`: chosen, with what the search finds on it, or
-    /// with a dot while it has changes to save.
+    /// `page`'s entry in the sidebar, named `text`: chosen, or with what the search finds on
+    /// it.
     fn nav_item(&mut self, ui: &mut Ui, page: Page, text: &str, found: &[Found<'_>]) {
         let count = found.iter().filter(|found| found.page() == page).count();
-        let unsaved = match page {
-            Page::Project(id) => self.projects.changed(id),
-            Page::Settings(_) | Page::Keymap | Page::Actions | Page::Exports => false,
-        };
-        let badge = if self.searching() {
-            Some(count.to_string())
-        } else {
-            unsaved.then(|| UNSAVED_MARK.to_owned())
-        };
+        let badge = self.searching().then(|| count.to_string());
         let item = NavItem {
             selected: !self.searching() && self.page == page,
             dimmed: self.searching() && count == 0,
@@ -435,12 +430,19 @@ fn settings_page(
 ) -> Option<Page> {
     let palette = Palette::for_visuals(ui.visuals());
     file_status(ui, view.settings, &palette, actions);
+    let saved_in = |file: SavedIn| found.iter().any(|found| found.saved_in() == Some(file));
+    let shows_mcp = saved_in(SavedIn::Projects);
+    if shows_mcp && let Some(error) = view.mcp.error() {
+        let error = format!("Could not save the MCP defaults: {error}");
+        widgets::status(ui, icons::X_CIRCLE, palette.error, &error);
+        ui.add_space(8.0);
+    }
     let theme = ui.ctx().options(|options| options.theme_preference);
     let mut draft = Draft {
         settings: view.settings.settings().clone(),
         theme,
-        mcp: view.mcp,
-        mcp_to_save: None,
+        mcp: view.mcp.shown().clone(),
+        mcp_schemas: view.mcp.schemas(),
         folder: view.folder,
         folder_request: None,
     };
@@ -474,29 +476,44 @@ fn settings_page(
             });
         });
     }
-    let about = view
-        .settings
-        .path()
-        .map(|path| format!("Saved in {}", path.display()));
-    file_line(ui, about.as_deref(), |ui| {
-        if ui
-            .link("Reload")
-            .on_hover_text("Read the file again, after editing it by hand")
-            .clicked()
-        {
-            actions.push(SettingsAction::Reload);
-        }
-    });
-    if draft.theme != theme {
-        actions.push(SettingsAction::Theme(draft.theme));
+    let Draft {
+        settings,
+        theme: chosen_theme,
+        mcp,
+        folder_request,
+        ..
+    } = draft;
+    let path = view.settings.path();
+    if saved_in(SavedIn::Settings) {
+        let about = path.map(|path| format!("Saved in {}", path.display()));
+        file_line(ui, about.as_deref(), |ui| {
+            if ui
+                .link("Reload")
+                .on_hover_text("Read the file again, after editing it by hand")
+                .clicked()
+            {
+                actions.push(SettingsAction::Reload);
+            }
+        });
     }
-    if &draft.settings != view.settings.settings() {
-        actions.push(SettingsAction::Save(Box::new(draft.settings)));
+    if shows_mcp {
+        // projects.toml sits beside settings.toml, and DbRover reads it again by itself when
+        // another program changes it, so it has no Reload.
+        let projects = path
+            .and_then(Path::parent)
+            .map(|folder| format!("Saved in {}", folder.join(PROJECTS_FILE).display()));
+        file_line(ui, projects.as_deref(), |_| {});
     }
-    if let Some(defaults) = draft.mcp_to_save {
+    if chosen_theme != theme {
+        actions.push(SettingsAction::Theme(chosen_theme));
+    }
+    if &settings != view.settings.settings() {
+        actions.push(SettingsAction::Save(Box::new(settings)));
+    }
+    if let Some(defaults) = view.mcp.change(mcp) {
         actions.push(SettingsAction::SaveMcpDefaults(defaults));
     }
-    if let Some(request) = draft.folder_request {
+    if let Some(request) = folder_request {
         actions.push(SettingsAction::SettingsFolder(request));
     }
     opened
@@ -624,8 +641,8 @@ fn source_line(ui: &mut Ui, path: Option<&Path>, add_links: impl FnOnce(&mut Ui)
     });
 }
 
-/// A sidebar entry: an icon and a name, highlighted when chosen, with a badge at the right: a
-/// count while searching, or a mark of unsaved changes.
+/// A sidebar entry: an icon and a name, highlighted when chosen, with what the search finds on
+/// its page counted at the right.
 struct NavItem<'a> {
     glyph: &'a str,
     text: &'a str,

@@ -10,6 +10,7 @@ use dbrover_dump::Program;
 
 use super::report_defaults::ReportDefault;
 use crate::icons;
+use crate::mcp_settings::{self, Permission};
 
 /// A page of the tab made of settings' rows, listed in the sidebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -100,11 +101,27 @@ impl Category {
                 "The limits every report runs under unless its file sets its own, and the runs \
                  kept."
             }
-            Self::Mcp => "What MCP clients may do in a project that doesn't say otherwise.",
+            Self::Mcp => {
+                "What MCP clients may do in a project that doesn't say otherwise. Servers \
+                 already running keep what they started with."
+            }
             Self::Updates => "Whether DbRover looks for a new release.",
             Self::Files => "Where DbRover keeps your settings.",
         }
     }
+}
+
+/// Where a setting is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedIn {
+    /// `settings.toml`, which Reload reads again after editing it by hand.
+    Settings,
+    /// `projects.toml`, which DbRover reads again by itself when it changes.
+    Projects,
+    /// egui's own memory, with the window's layout: the theme.
+    WindowLayout,
+    /// The data folder, as DbRover quits: the settings folder's choice.
+    DataFolder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +153,11 @@ pub enum Setting {
     DumpProgram(Program),
     Report(ReportDefault),
     CheckForUpdates,
-    McpDefaults,
+    /// What MCP clients may do in a project that doesn't say otherwise.
+    McpPermission(Permission),
+    McpRowLimit,
+    McpTimeout,
+    McpSchemas,
     SettingsFolder,
 }
 
@@ -166,12 +187,27 @@ impl Setting {
         ]);
         settings.extend(Program::ALL.into_iter().map(Self::DumpProgram));
         settings.extend(ReportDefault::ALL.into_iter().map(Self::Report));
+        settings.extend(Permission::ALL.into_iter().map(Self::McpPermission));
         settings.extend([
-            Self::McpDefaults,
+            Self::McpRowLimit,
+            Self::McpTimeout,
+            Self::McpSchemas,
             Self::CheckForUpdates,
             Self::SettingsFolder,
         ]);
         settings
+    }
+
+    /// Where a change to it is written, which the page names at its foot.
+    pub fn saved_in(self) -> SavedIn {
+        match self {
+            Self::Theme => SavedIn::WindowLayout,
+            Self::McpPermission(_) | Self::McpRowLimit | Self::McpTimeout | Self::McpSchemas => {
+                SavedIn::Projects
+            }
+            Self::SettingsFolder => SavedIn::DataFolder,
+            _ => SavedIn::Settings,
+        }
     }
 
     pub fn category(self) -> Category {
@@ -191,7 +227,9 @@ impl Setting {
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => Category::DataSearch,
             Self::DumpProgram(_) => Category::Dumps,
             Self::Report(_) => Category::Reports,
-            Self::McpDefaults => Category::Mcp,
+            Self::McpPermission(_) | Self::McpRowLimit | Self::McpTimeout | Self::McpSchemas => {
+                Category::Mcp
+            }
             Self::CheckForUpdates => Category::Updates,
             Self::SettingsFolder => Category::Files,
         }
@@ -200,7 +238,7 @@ impl Setting {
     /// The caption of the card it is in: settings with the same one share a card.
     pub fn section(self) -> &'static str {
         match self {
-            Self::Theme => "Theme",
+            Self::Theme => "Colours",
             Self::Vim | Self::VimSystemClipboard => "Vim mode",
             Self::RelativeLineNumbers => "Line numbers",
             Self::KeywordCase | Self::IndentWidth => "SQL formatting",
@@ -212,9 +250,10 @@ impl Setting {
             Self::SearchTimeLimit | Self::SearchRows | Self::SearchViews => "Each table",
             Self::DumpProgram(_) => "Programs",
             Self::Report(default) => default.section(),
-            Self::McpDefaults => "Defaults for every project",
+            Self::McpPermission(_) => "What MCP clients may do",
+            Self::McpRowLimit | Self::McpTimeout | Self::McpSchemas => "Limits",
             Self::CheckForUpdates => "New releases",
-            Self::SettingsFolder => "Settings folder",
+            Self::SettingsFolder => "Location",
         }
     }
 
@@ -240,7 +279,10 @@ impl Setting {
             Self::DumpProgram(program) => program.name().into(),
             Self::Report(default) => default.title().into(),
             Self::CheckForUpdates => "Check for a new release when DbRover starts".into(),
-            Self::McpDefaults => "What MCP clients may do".into(),
+            Self::McpPermission(permission) => permission.title().into(),
+            Self::McpRowLimit => "Row limit".into(),
+            Self::McpTimeout => "Statement timeout".into(),
+            Self::McpSchemas => "Schemas".into(),
             Self::SettingsFolder => "Settings folder".into(),
         }
     }
@@ -304,7 +346,10 @@ impl Setting {
             Self::CheckForUpdates => {
                 "Asks GitHub once per start. Help › Check for updates works either way.".into()
             }
-            Self::McpDefaults => "Servers already running keep what they started with.".into(),
+            Self::McpPermission(permission) => permission.meaning().into(),
+            Self::McpRowLimit => mcp_settings::ROW_LIMIT_MEANING.into(),
+            Self::McpTimeout => mcp_settings::TIMEOUT_MEANING.into(),
+            Self::McpSchemas => mcp_settings::SCHEMAS_MEANING.into(),
             Self::SettingsFolder => {
                 "Your data sources, projects, consoles and own files. A change applies when \
                  DbRover restarts."
@@ -360,17 +405,10 @@ impl Setting {
             ],
             Self::Report(_) => &["report", "limit", "default", "guardrail"],
             Self::CheckForUpdates => &["update", "release", "version"],
-            Self::McpDefaults => &[
-                "read",
-                "write",
-                "schema",
-                "admin",
-                "reports",
-                "row limit",
-                "timeout",
-                "permissions",
-                "agent",
-            ],
+            Self::McpPermission(_) => &["mcp", "agent", "assistant", "permissions", "allow"],
+            Self::McpRowLimit => &["mcp", "agent", "assistant", "rows", "max_rows"],
+            Self::McpTimeout => &["mcp", "agent", "assistant", "statement_timeout"],
+            Self::McpSchemas => &["mcp", "agent", "assistant", "allow", "list"],
             Self::SettingsFolder => &["folder", "config", "directory", "sync", "dotfiles"],
         }
     }
@@ -432,7 +470,7 @@ mod tests {
                 Setting::Report(ReportDefault::CombineTimeout),
                 Setting::Report(ReportDefault::RunTimeout),
                 Setting::Report(ReportDefault::StallTimeout),
-                Setting::McpDefaults
+                Setting::McpTimeout
             ]
         );
         assert_eq!(

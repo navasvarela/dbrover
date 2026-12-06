@@ -60,10 +60,10 @@ in the sidebar to leave the search.
   change at once in `settings.toml` (see [Where DbRover keeps its files](files.md)), except the
   theme, which is kept with the window's layout. After editing `settings.toml` by hand, click **Reload** at the
   bottom of the page.
-- **MCP** and **a project's page** wait for their own button, **Save MCP defaults** or **Save
-  project settings**, and write `projects.toml`; **Discard** drops the changes. A project's
-  changes are kept while you look at other pages, and its name in the sidebar has a dot until
-  they are saved or discarded.
+- **MCP** and **a project's page** also save every change at once, in `projects.toml`. On a
+  project's page, a setting the project changes has **Reset** beside it, which goes back to the
+  default from the MCP page; the others say *Default*. A list of schemas is saved when you
+  leave its field or pick **Only**. MCP servers already running keep what they started with.
 - **Files** changes nothing until you confirm a new folder with **Restart DbRover**; DbRover
   writes the choice as it quits, in the data folder. **Add a .gitignore** is the exception: it
   writes the file at once. While `--config-dir` or `DBROVER_CONFIG_DIR` chooses the folder,

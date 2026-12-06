@@ -2337,6 +2337,9 @@ fn project_settings(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixtur
     } else {
         "Web shop"
     };
+    // The page is taller than the room the log console leaves, and the picture is about
+    // both the Write row and the warning at the bottom.
+    harness.state_mut().close_log_console();
     harness.get_by_label(project).click_secondary();
     harness.run_ok();
     harness.get_by_label("Project settings…").click();
@@ -2345,7 +2348,9 @@ fn project_settings(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixtur
         .get_by_role_and_label(Role::CheckBox, "Allow MCP clients to use this project")
         .click();
     harness.run_ok();
-    harness.get_by_label("Write").click();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Write")
+        .click();
     harness.run_ok();
     // The warning is below the page's fold.
     if let Some(warning) = harness.query_by_label_contains("No MCP login") {

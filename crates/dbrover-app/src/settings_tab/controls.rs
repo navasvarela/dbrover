@@ -12,17 +12,17 @@ use egui::{Button, RichText, ThemePreference, Ui};
 use super::setting::Setting;
 use crate::folder_switch::{FolderInUse, FolderRequest};
 use crate::form::{self, Rows, Segment};
-use crate::mcp_settings::McpDefaultsEditor;
+use crate::mcp_settings::{self, SchemasField};
 use crate::settings::INDENT_WIDTHS;
 
-/// What the controls change this frame: a copy of the settings and theme, compared with the
-/// originals afterwards, and the MCP defaults' own editor, saved with its own button.
+/// What the controls change this frame: a copy of the settings, the theme and the MCP
+/// defaults, compared with the originals afterwards.
 pub struct Draft<'a> {
     pub settings: Settings,
     pub theme: ThemePreference,
-    pub mcp: &'a mut McpDefaultsEditor,
-    /// The MCP defaults to save, once their Save button is clicked.
-    pub mcp_to_save: Option<McpPermissions>,
+    pub mcp: McpPermissions,
+    /// The MCP schema list as typed, kept between frames until it is saved.
+    pub mcp_schemas: &'a mut SchemasField,
     /// The settings folder in use; unknown in tests that don't give one.
     pub folder: Option<&'a FolderInUse>,
     pub folder_request: Option<FolderRequest>,
@@ -32,18 +32,6 @@ pub struct Draft<'a> {
 pub fn row(rows: &mut Rows<'_>, setting: Setting, draft: &mut Draft<'_>) {
     if setting == Setting::SettingsFolder {
         rows.full(|ui| draft.folder_request = settings_folder(ui, setting, draft.folder));
-        return;
-    }
-    if setting == Setting::McpDefaults {
-        let title = setting.title();
-        rows.full(|ui| {
-            ui.label(title.as_ref());
-            if let Some(description) = setting.description() {
-                form::description_label(ui, &description);
-            }
-            ui.add_space(ui.spacing().item_spacing.y);
-            draft.mcp_to_save = draft.mcp.show(ui);
-        });
         return;
     }
     let title = setting.title();
@@ -110,8 +98,22 @@ fn control(ui: &mut Ui, setting: Setting, title: &str, draft: &mut Draft<'_>) {
         Setting::CheckForUpdates => {
             form::toggle(ui, &mut settings.updates.check_on_start, title);
         }
+        Setting::McpPermission(permission) => {
+            form::toggle(ui, permission.allowed_mut(&mut draft.mcp), title);
+        }
+        Setting::McpRowLimit => {
+            mcp_settings::row_limit(ui, "defaults", &mut draft.mcp.max_rows);
+        }
+        Setting::McpTimeout => {
+            mcp_settings::statement_timeout(ui, "defaults", &mut draft.mcp.statement_timeout);
+        }
+        Setting::McpSchemas => {
+            if let Some(scope) = draft.mcp_schemas.show(ui) {
+                draft.mcp.schemas = scope;
+            }
+        }
         // Drawn across the whole card by `row`.
-        Setting::McpDefaults | Setting::SettingsFolder => {}
+        Setting::SettingsFolder => {}
     }
 }
 

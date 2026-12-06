@@ -1,6 +1,6 @@
-//! Settings › a project: whether MCP clients may use it, and what they may do there. Changes
-//! are a draft, kept across pages until saved or discarded, since a row limit typed digit by
-//! digit shouldn't rewrite `projects.toml` at every keystroke.
+//! Settings › a project: whether MCP clients may use it, and what they may do there, each
+//! choice either the project's own or the default it starts from. Every change is saved at
+//! once, as on the other pages; see `mcp_settings` for why that is safe for the limits.
 
 use std::collections::BTreeMap;
 
@@ -9,13 +9,17 @@ use dbrover_engine::Event;
 use dbrover_engine::read_only::McpServing;
 use dbrover_engine::read_write;
 use dbrover_store::{McpOverrides, McpPermissions, Project};
-use egui::{Label, RichText, Ui};
+use egui::{Align, Label, Layout, RichText, Ui, WidgetType, vec2};
 
 use super::{SettingsAction, search};
 use crate::form::{self, Rows};
-use crate::mcp_settings::{self, SchemasField};
+use crate::mcp_settings::{self, Permission, SchemasField};
 use crate::theme::Palette;
 use crate::{icons, widgets};
+
+/// The column at the right of each row that says "Default" or offers Reset, wide enough for
+/// either word, so the controls beside it line up.
+const DEFAULT_COLUMN_WIDTH: f32 = 60.0;
 
 /// What a project's page edits: the two things `Command::SaveProjectMcp` saves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,78 +37,83 @@ impl McpChoice {
     }
 }
 
-/// A project's page as edited: what was saved when it started, and the changes.
+/// A project's page as shown. A change is shown at once and sent to be saved; until the
+/// engine answers, the page keeps showing it, so a second change builds on the first.
 #[derive(Debug)]
-struct ProjectDraft {
-    saved: McpChoice,
-    draft: McpChoice,
+struct ProjectEditor {
+    shown: McpChoice,
+    /// Saves sent that the engine hasn't answered yet.
+    in_flight: usize,
     schemas: SchemasField,
-    saving: bool,
     error: Option<String>,
 }
 
-impl ProjectDraft {
+impl ProjectEditor {
     fn new(project: &Project, defaults: &McpPermissions) -> Self {
-        let schemas = project.mcp.schemas.as_ref().unwrap_or(&defaults.schemas);
         Self {
-            saved: McpChoice::of(project),
-            draft: McpChoice::of(project),
-            schemas: SchemasField::new(schemas),
-            saving: false,
+            shown: McpChoice::of(project),
+            in_flight: 0,
+            schemas: SchemasField::new(&schemas_of(&project.mcp, defaults)),
             error: None,
         }
     }
 
-    fn changed(&self) -> bool {
-        self.draft != self.saved
-    }
-
-    /// Follows the project as `projects.toml` now has it. A draft without changes starts again
-    /// from it; one with changes keeps them.
+    /// Follows the project as the app knows it, once no save is on its way: after a save, a
+    /// failed one, or another program's change to `projects.toml`.
     fn follow(&mut self, project: &Project, defaults: &McpPermissions) {
-        let saved = McpChoice::of(project);
-        if saved == self.saved {
+        let on_disk = McpChoice::of(project);
+        if self.in_flight > 0 || self.shown == on_disk {
             return;
         }
-        if self.changed() {
-            self.saved = saved;
-        } else {
-            *self = Self::new(project, defaults);
+        // A list being typed stays, unless the saved list is a different one.
+        let schemas = schemas_of(&on_disk.overrides, defaults);
+        if schemas_of(&self.shown.overrides, defaults) != schemas {
+            self.schemas = SchemasField::new(&schemas);
         }
+        self.shown = on_disk;
+    }
+
+    /// Takes in the choice as the page's controls left it. Returns it to save when it differs
+    /// from what the page showed.
+    fn change(&mut self, choice: McpChoice) -> Option<McpChoice> {
+        if choice == self.shown {
+            return None;
+        }
+        self.shown = choice.clone();
+        self.in_flight += 1;
+        self.error = None;
+        Some(choice)
     }
 }
 
-/// Every project's draft, by id, kept while the tab shows other pages or is closed.
+/// The schemas a project allows: its own, or the default.
+fn schemas_of(overrides: &McpOverrides, defaults: &McpPermissions) -> dbrover_store::SchemaScope {
+    overrides
+        .schemas
+        .clone()
+        .unwrap_or_else(|| defaults.schemas.clone())
+}
+
+/// Every project's page, by id, kept while the tab shows other pages or is closed.
 #[derive(Debug, Default)]
-pub struct ProjectDrafts {
-    drafts: BTreeMap<ProjectId, ProjectDraft>,
+pub struct ProjectEditors {
+    editors: BTreeMap<ProjectId, ProjectEditor>,
 }
 
-impl ProjectDrafts {
-    /// Whether `project` has changes not saved yet, for the sidebar's dot.
-    pub fn changed(&self, project: ProjectId) -> bool {
-        self.drafts.get(&project).is_some_and(ProjectDraft::changed)
-    }
-
+impl ProjectEditors {
     /// Takes in a save's result.
     pub fn apply(&mut self, event: &Event) {
-        match event {
-            Event::ProjectSaved(project) => {
-                if self
-                    .drafts
-                    .get(&project.id)
-                    .is_some_and(|draft| draft.saving)
-                {
-                    self.drafts.remove(&project.id);
-                }
+        let (id, error) = match event {
+            Event::ProjectSaved(project) => (project.id, None),
+            Event::ProjectSaveFailed { id, error } => (*id, Some(error)),
+            _ => return,
+        };
+        if let Some(editor) = self.editors.get_mut(&id) {
+            // A rename is saved the same way, with no save of the page's on its way.
+            editor.in_flight = editor.in_flight.saturating_sub(1);
+            if let Some(error) = error {
+                editor.error = Some(error.clone());
             }
-            Event::ProjectSaveFailed { id, error } => {
-                if let Some(draft) = self.drafts.get_mut(id) {
-                    draft.saving = false;
-                    draft.error = Some(error.clone());
-                }
-            }
-            _ => {}
         }
     }
 }
@@ -164,81 +173,147 @@ pub fn found_row(rows: &mut Rows<'_>, project: &Project, defaults: &McpPermissio
     })
 }
 
-impl ProjectDrafts {
+impl ProjectEditors {
     /// Draws the project's page below its title.
     pub fn show(&mut self, ui: &mut Ui, view: &ProjectView<'_>, actions: &mut Vec<SettingsAction>) {
         let project = view.project;
-        let draft = self
-            .drafts
+        let defaults = view.defaults;
+        let editor = self
+            .editors
             .entry(project.id)
-            .or_insert_with(|| ProjectDraft::new(project, view.defaults));
-        draft.follow(project, view.defaults);
+            .or_insert_with(|| ProjectEditor::new(project, defaults));
+        editor.follow(project, defaults);
+        if let Some(error) = &editor.error {
+            let palette = Palette::for_visuals(ui.visuals());
+            let error = format!("Could not save: {error}");
+            widgets::status(ui, icons::X_CIRCLE, palette.error, &error);
+            ui.add_space(8.0);
+        }
+        let mut choice = editor.shown.clone();
         form::section(ui, "MCP clients", |ui| {
             form::card(ui, |rows| {
-                clients(rows, project, &mut draft.draft.enabled, actions);
+                clients(rows, project, &mut choice.enabled, actions)
             });
         });
-        form::section(ui, "What MCP clients may do", |ui| {
-            form::card(ui, |rows| {
-                rows.full(|ui| {
-                    ui.add_enabled_ui(draft.draft.enabled, |ui| {
-                        mcp_settings::edit_overrides(
-                            ui,
-                            &mut draft.draft.overrides,
-                            view.defaults,
-                            &mut draft.schemas,
-                        );
-                    });
-                    if draft.draft.enabled {
-                        let permissions = draft.draft.overrides.apply_to(view.defaults);
-                        warnings(ui, &permissions, &view.members);
+        let overrides = &mut choice.overrides;
+        ui.add_enabled_ui(choice.enabled, |ui| {
+            form::section(ui, "What MCP clients may do", |ui| {
+                form::card(ui, |rows| {
+                    for permission in Permission::ALL {
+                        permission_row(rows, permission, overrides, defaults);
                     }
                 });
             });
+            form::section(ui, "Limits", |ui| {
+                form::card(ui, |rows| {
+                    limit_rows(
+                        rows,
+                        project.slug.as_str(),
+                        overrides,
+                        defaults,
+                        &mut editor.schemas,
+                    );
+                });
+            });
         });
-        if let Some(error) = &draft.error {
-            let palette = Palette::for_visuals(ui.visuals());
-            widgets::status(
-                ui,
-                icons::X_CIRCLE,
-                palette.error,
-                &format!("Could not save: {error}"),
-            );
+        if choice.enabled {
+            warnings(ui, &choice.overrides.apply_to(defaults), &view.members);
         }
-        let changed = draft.changed();
-        let valid = draft.schemas.scope().is_some();
-        let save = ui
-            .horizontal(|ui| {
-                let save = form::primary_button(
-                    ui,
-                    "Save project settings",
-                    changed && valid && !draft.saving,
-                )
-                .on_disabled_hover_text(if valid {
-                    "Nothing changed yet"
-                } else {
-                    "Name at least one schema, or allow them all"
-                })
-                .clicked();
-                if ui
-                    .add_enabled(changed && !draft.saving, egui::Button::new("Discard"))
-                    .clicked()
-                {
-                    *draft = ProjectDraft::new(project, view.defaults);
-                }
-                save
-            })
-            .inner;
-        if save {
-            draft.saving = true;
-            draft.error = None;
+        if let Some(choice) = editor.change(choice) {
             actions.push(SettingsAction::SaveProject {
                 id: project.id,
-                mcp_enabled: draft.draft.enabled,
-                overrides: draft.draft.overrides.clone(),
+                mcp_enabled: choice.enabled,
+                overrides: choice.overrides,
             });
         }
     }
+}
+
+/// A permission's switch, starting at the default.
+fn permission_row(
+    rows: &mut Rows<'_>,
+    permission: Permission,
+    overrides: &mut McpOverrides,
+    defaults: &McpPermissions,
+) {
+    let title = permission.title();
+    let default = permission.allowed(defaults);
+    let value = permission.overridden_mut(overrides);
+    rows.row(title, Some(permission.meaning()), |ui| {
+        default_or_reset(ui, title, value, on_off(default));
+        let mut allowed = value.unwrap_or(default);
+        if form::toggle(ui, &mut allowed, title).changed() {
+            *value = Some(allowed);
+        }
+    });
+}
+
+/// The row limit, the statement timeout and the schemas, each starting at the default.
+fn limit_rows(
+    rows: &mut Rows<'_>,
+    slug: &str,
+    overrides: &mut McpOverrides,
+    defaults: &McpPermissions,
+    schemas: &mut SchemasField,
+) {
+    let title = "Row limit";
+    rows.row(title, Some(mcp_settings::ROW_LIMIT_MEANING), |ui| {
+        let default = defaults.max_rows;
+        default_or_reset(ui, title, &mut overrides.max_rows, default.to_string());
+        let mut max_rows = overrides.max_rows.unwrap_or(default);
+        if mcp_settings::row_limit(ui, slug, &mut max_rows) {
+            overrides.max_rows = Some(max_rows);
+        }
+    });
+    let title = "Statement timeout";
+    rows.row(title, Some(mcp_settings::TIMEOUT_MEANING), |ui| {
+        let default = defaults.statement_timeout;
+        let value = &mut overrides.statement_timeout;
+        default_or_reset(ui, title, value, default.to_string());
+        let mut timeout = value.unwrap_or(default);
+        if mcp_settings::statement_timeout(ui, slug, &mut timeout) {
+            *value = Some(timeout);
+        }
+    });
+    let title = "Schemas";
+    rows.row(title, Some(mcp_settings::SCHEMAS_MEANING), |ui| {
+        let default = &defaults.schemas;
+        let described = mcp_settings::describe_schemas(default);
+        if default_or_reset(ui, title, &mut overrides.schemas, described) {
+            *schemas = SchemasField::new(default);
+        }
+        if let Some(scope) = schemas.show(ui) {
+            overrides.schemas = Some(scope);
+        }
+    });
+}
+
+/// At a row's right: "Default" while the project takes the default, or Reset once it has a
+/// choice of its own. Returns whether it was reset.
+fn default_or_reset<T>(ui: &mut Ui, name: &str, value: &mut Option<T>, default: String) -> bool {
+    let size = vec2(DEFAULT_COLUMN_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_width(DEFAULT_COLUMN_WIDTH);
+        if value.is_none() {
+            let palette = Palette::for_visuals(ui.visuals());
+            ui.label(RichText::new("Default").small().color(palette.text_weak))
+                .on_hover_text(format!("The default from Settings › MCP: {default}"));
+            return false;
+        }
+        let reset = ui
+            .link("Reset")
+            .on_hover_text(format!("Back to the default: {default}"));
+        let reset = widgets::name(reset, WidgetType::Button, &format!("Reset {name}"), true);
+        if reset.clicked() {
+            *value = None;
+        }
+        reset.clicked()
+    })
+    .inner
+}
+
+fn on_off(allowed: bool) -> String {
+    if allowed { "on" } else { "off" }.to_owned()
 }
 
 /// The switch, the command an MCP client runs, and Copy MCP configuration.

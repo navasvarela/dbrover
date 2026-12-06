@@ -1,28 +1,172 @@
-//! Editing what MCP clients may do: a project's overrides in Project settings, and the
-//! defaults in View › Settings. Both show the same rows, so a project's settings read like
-//! the defaults they start from.
+//! What MCP clients may do, edited in two places from the same controls: the defaults on
+//! Settings › MCP, and a project's own choices on its page. Both save every change at once,
+//! as the rest of the Settings tab does. A limit is picked from a menu rather than typed, so
+//! nothing is saved half typed; the one field, the schema list, is saved when it loses focus.
 
 use std::num::{NonZeroU32, NonZeroU64};
 
 use dbrover_store::{McpOverrides, McpPermissions, SchemaScope, StatementTimeout};
-use egui::{DragValue, Grid, TextEdit, Ui, WidgetType};
+use egui::{ComboBox, TextEdit, Ui, WidgetType};
 
-use crate::{form, widgets};
+use crate::form::{self, Segment};
+use crate::widgets;
 
-/// What each permission allows, as the plan's table puts it (`docs/mcp-server.md`).
-const READ: &str = "Browse the catalog, SELECT, EXPLAIN, SHOW";
-const WRITE: &str = "INSERT, UPDATE, DELETE, MERGE, TRUNCATE";
-const SCHEMA: &str = "CREATE, ALTER, DROP, COMMENT ON and other DDL";
-const ADMIN: &str = "Grants, roles, databases, settings, files, sessions, procedures";
-const REPORTS: &str = "Run the reports whose data sources are all in the project";
-const ACTIVITY: &str = "List the server's sessions and their statements; with Admin, stop them";
+/// Something MCP clients may or may not do, one switch each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Permission {
+    Read,
+    Write,
+    Schema,
+    Admin,
+    Reports,
+    Activity,
+}
 
-/// A row limit nobody would page through, and a timeout of an hour: enough for any real
-/// call, low enough that a typo doesn't turn the limits off.
-const MAX_ROWS_LIMIT: u32 = 100_000;
-const MAX_TIMEOUT_SECONDS: u64 = 60 * 60;
+impl Permission {
+    pub const ALL: [Self; 6] = [
+        Self::Read,
+        Self::Write,
+        Self::Schema,
+        Self::Admin,
+        Self::Reports,
+        Self::Activity,
+    ];
 
-/// The schema allow-list as typed: "All schemas", or a comma-separated list.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Read => "Read",
+            Self::Write => "Write",
+            Self::Schema => "Schema",
+            Self::Admin => "Admin",
+            Self::Reports => "Run reports",
+            Self::Activity => "Server activity",
+        }
+    }
+
+    /// What it allows, as the plan's table puts it (`docs/mcp-server.md`).
+    pub fn meaning(self) -> &'static str {
+        match self {
+            Self::Read => "Browse the catalog, SELECT, EXPLAIN, SHOW",
+            Self::Write => "INSERT, UPDATE, DELETE, MERGE, TRUNCATE",
+            Self::Schema => "CREATE, ALTER, DROP, COMMENT ON and other DDL",
+            Self::Admin => "Grants, roles, databases, settings, files, sessions, procedures",
+            Self::Reports => "Run the reports whose data sources are all in the project",
+            Self::Activity => {
+                "List the server's sessions and their statements; with Admin, stop them"
+            }
+        }
+    }
+
+    pub fn allowed(self, permissions: &McpPermissions) -> bool {
+        match self {
+            Self::Read => permissions.read,
+            Self::Write => permissions.write,
+            Self::Schema => permissions.schema,
+            Self::Admin => permissions.admin,
+            Self::Reports => permissions.reports,
+            Self::Activity => permissions.activity,
+        }
+    }
+
+    pub fn allowed_mut(self, permissions: &mut McpPermissions) -> &mut bool {
+        match self {
+            Self::Read => &mut permissions.read,
+            Self::Write => &mut permissions.write,
+            Self::Schema => &mut permissions.schema,
+            Self::Admin => &mut permissions.admin,
+            Self::Reports => &mut permissions.reports,
+            Self::Activity => &mut permissions.activity,
+        }
+    }
+
+    /// The project's own choice, or `None` for the default.
+    pub fn overridden_mut(self, overrides: &mut McpOverrides) -> &mut Option<bool> {
+        match self {
+            Self::Read => &mut overrides.read,
+            Self::Write => &mut overrides.write,
+            Self::Schema => &mut overrides.schema,
+            Self::Admin => &mut overrides.admin,
+            Self::Reports => &mut overrides.reports,
+            Self::Activity => &mut overrides.activity,
+        }
+    }
+}
+
+/// What each limit does, under its title on both pages.
+pub const ROW_LIMIT_MEANING: &str =
+    "The most rows one call returns; the reply says when there were more.";
+pub const TIMEOUT_MEANING: &str = "How long one statement may run before it is cancelled.";
+pub const SCHEMAS_MEANING: &str = "The schemas the catalog tools show and statements may name.";
+
+/// The row limits offered, from a glance at a table to the most a client may ask for. The
+/// default, 500, is among them; a limit set by hand in `projects.toml` shows as it is.
+const ROW_LIMITS: [(u32, &str); 6] = [
+    (100, "100 rows"),
+    (500, "500 rows"),
+    (1_000, "1,000 rows"),
+    (5_000, "5,000 rows"),
+    (10_000, "10,000 rows"),
+    (100_000, "100,000 rows"),
+];
+
+/// The statement timeouts offered, in seconds: the default, 30, and up to an hour, enough
+/// for any real call and low enough that a mistake doesn't turn the limit off.
+const TIMEOUTS: [(u64, &str); 7] = [
+    (5, "5 s"),
+    (10, "10 s"),
+    (30, "30 s"),
+    (60, "1 min"),
+    (300, "5 min"),
+    (900, "15 min"),
+    (3_600, "1 hour"),
+];
+
+/// A menu of row limits. Returns whether the choice changed.
+pub fn row_limit(ui: &mut Ui, id_salt: &str, limit: &mut NonZeroU32) -> bool {
+    let label = |rows: NonZeroU32| {
+        ROW_LIMITS
+            .iter()
+            .find(|(choice, _)| *choice == rows.get())
+            .map_or_else(|| format!("{rows} rows"), |(_, label)| (*label).to_owned())
+    };
+    let before = *limit;
+    ComboBox::from_id_salt(("mcp_row_limit", id_salt))
+        .selected_text(label(*limit))
+        .show_ui(ui, |ui| {
+            for (rows, text) in ROW_LIMITS {
+                if let Some(rows) = NonZeroU32::new(rows) {
+                    ui.selectable_value(limit, rows, text);
+                }
+            }
+        });
+    *limit != before
+}
+
+/// A menu of statement timeouts. Returns whether the choice changed.
+pub fn statement_timeout(ui: &mut Ui, id_salt: &str, timeout: &mut StatementTimeout) -> bool {
+    let seconds = timeout.duration().as_secs();
+    let label = TIMEOUTS
+        .iter()
+        .find(|(choice, _)| *choice == seconds)
+        .map_or_else(|| timeout.to_string(), |(_, label)| (*label).to_owned());
+    let mut chosen = seconds;
+    ComboBox::from_id_salt(("mcp_statement_timeout", id_salt))
+        .selected_text(label)
+        .show_ui(ui, |ui| {
+            for (choice, text) in TIMEOUTS {
+                ui.selectable_value(&mut chosen, choice, text);
+            }
+        });
+    match NonZeroU64::new(chosen).filter(|_| chosen != seconds) {
+        Some(chosen) => {
+            *timeout = StatementTimeout::from_secs(chosen);
+            true
+        }
+        None => false,
+    }
+}
+
+/// The schema allow-list as typed: all schemas, or a comma-separated list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemasField {
     only: bool,
@@ -43,7 +187,7 @@ impl SchemasField {
         }
     }
 
-    /// The scope typed, or `None` while "Only these" names no schema.
+    /// The scope typed, or `None` while "Only" names no schema.
     pub fn scope(&self) -> Option<SchemaScope> {
         if !self.only {
             return Some(SchemaScope::All);
@@ -58,30 +202,52 @@ impl SchemasField {
         (!schemas.is_empty()).then_some(SchemaScope::Only(schemas))
     }
 
-    fn show(&mut self, ui: &mut Ui) -> bool {
-        ui.horizontal(|ui| {
-            let mut changed = ui.radio_value(&mut self.only, false, "All").changed();
-            changed |= ui.radio_value(&mut self.only, true, "Only").changed();
-            let field = ui.add_enabled(
-                self.only,
-                TextEdit::singleline(&mut self.text)
-                    .hint_text("public, analytics")
-                    .desired_width(180.0),
-            );
-            let field = widgets::name(field, WidgetType::TextEdit, "Allowed schemas", self.only);
-            changed | field.changed()
-        })
-        .inner
+    /// Draws the choice and the list, for a card row's right-to-left layout. Returns the scope
+    /// to save: once All or Only is picked, or once the list loses focus, and only when it
+    /// names a schema.
+    pub fn show(&mut self, ui: &mut Ui) -> Option<SchemaScope> {
+        let field = ui.add_enabled(
+            self.only,
+            TextEdit::singleline(&mut self.text)
+                .hint_text("public, analytics")
+                .desired_width(SCHEMAS_FIELD_WIDTH),
+        );
+        let field = widgets::name(field, WidgetType::TextEdit, "Allowed schemas", self.only);
+        let picked = form::segmented(
+            ui,
+            &mut self.only,
+            &[
+                Segment::new(false, "All"),
+                Segment::new(true, "Only").hint("Only the schemas listed"),
+            ],
+        );
+        (picked || field.lost_focus())
+            .then(|| self.scope())
+            .flatten()
     }
 }
 
-/// View › Settings › MCP: a draft of the defaults, saved with its own button, since a row
-/// limit typed digit by digit shouldn't rewrite `projects.toml` at every keystroke.
+/// Wide enough for two or three schema names.
+const SCHEMAS_FIELD_WIDTH: f32 = 180.0;
+
+/// The scope in a few words, for a project's "Default" hint.
+pub fn describe_schemas(scope: &SchemaScope) -> String {
+    match scope {
+        SchemaScope::All => "all".to_owned(),
+        SchemaScope::Only(schemas) => schemas.join(", "),
+    }
+}
+
+/// Settings › MCP: the defaults as the page shows them. A change is shown at once and sent to
+/// be saved; until the engine answers, the page keeps showing it, so a second change made in
+/// between builds on the first rather than on what the file held before.
 pub struct McpDefaultsEditor {
+    /// What `projects.toml` holds, to go back to when a save fails.
     saved: McpPermissions,
-    draft: McpPermissions,
+    shown: McpPermissions,
+    /// Saves sent that the engine hasn't answered yet.
+    in_flight: usize,
     schemas: SchemasField,
-    saving: bool,
     error: Option<String>,
 }
 
@@ -89,234 +255,67 @@ impl McpDefaultsEditor {
     pub fn new(saved: &McpPermissions) -> Self {
         Self {
             saved: saved.clone(),
-            draft: saved.clone(),
+            shown: saved.clone(),
+            in_flight: 0,
             schemas: SchemasField::new(&saved.schemas),
-            saving: false,
             error: None,
         }
     }
 
-    /// Follows the defaults as saved: after a save, or when `projects.toml` is read. A draft
-    /// with unsaved changes is kept, unless it is the one just saved.
-    pub fn follow(&mut self, saved: &McpPermissions) {
-        if self.draft == self.saved || self.saving {
-            *self = Self::new(saved);
-        } else {
-            self.saved = saved.clone();
+    pub fn shown(&self) -> &McpPermissions {
+        &self.shown
+    }
+
+    pub fn schemas(&mut self) -> &mut SchemasField {
+        &mut self.schemas
+    }
+
+    /// Why the last save failed, until the next one.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Takes in the defaults as the page's controls left them. Returns them to save when they
+    /// differ from what the page showed.
+    pub fn change(&mut self, defaults: McpPermissions) -> Option<McpPermissions> {
+        if defaults == self.shown {
+            return None;
         }
+        self.shown = defaults.clone();
+        self.in_flight += 1;
+        self.error = None;
+        Some(defaults)
+    }
+
+    /// Follows `projects.toml` as read, when another program changed it. A change still on
+    /// its way stays shown.
+    pub fn follow(&mut self, saved: &McpPermissions) {
+        self.saved = saved.clone();
+        if self.in_flight == 0 {
+            self.show_saved();
+        }
+    }
+
+    /// Takes in the engine's answer to a save.
+    pub fn saved(&mut self, saved: &McpPermissions) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        self.follow(saved);
     }
 
     pub fn failed(&mut self, error: &str) {
-        self.saving = false;
+        self.in_flight = self.in_flight.saturating_sub(1);
         self.error = Some(error.to_owned());
-    }
-
-    /// Draws the section. Returns the defaults to save when Save is clicked.
-    pub fn show(&mut self, ui: &mut Ui) -> Option<McpPermissions> {
-        edit_defaults(ui, &mut self.draft, &mut self.schemas);
-        if let Some(error) = &self.error {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                format!("Could not save: {error}"),
-            );
+        if self.in_flight == 0 {
+            self.show_saved();
         }
-        let changed = self.draft != self.saved;
-        let valid = self.schemas.scope().is_some();
-        let save = ui.horizontal(|ui| {
-            let save =
-                form::primary_button(ui, "Save MCP defaults", changed && valid && !self.saving)
-                    .clicked();
-            if ui
-                .add_enabled(changed && !self.saving, egui::Button::new("Discard"))
-                .clicked()
-            {
-                *self = Self::new(&self.saved);
-            }
-            save
-        });
-        if !save.inner {
-            return None;
+    }
+
+    fn show_saved(&mut self) {
+        // A list being typed stays, unless the saved list is a different one.
+        if self.shown.schemas != self.saved.schemas {
+            self.schemas = SchemasField::new(&self.saved.schemas);
         }
-        self.saving = true;
-        self.error = None;
-        Some(self.draft.clone())
-    }
-}
-
-/// The defaults' rows, each value edited directly.
-fn edit_defaults(ui: &mut Ui, defaults: &mut McpPermissions, schemas: &mut SchemasField) {
-    Grid::new("mcp_defaults")
-        .num_columns(2)
-        .spacing([16.0, 6.0])
-        .show(ui, |ui| {
-            for (name, value, meaning) in [
-                ("Read", &mut defaults.read, READ),
-                ("Write", &mut defaults.write, WRITE),
-                ("Schema", &mut defaults.schema, SCHEMA),
-                ("Admin", &mut defaults.admin, ADMIN),
-                ("Run reports", &mut defaults.reports, REPORTS),
-                ("Server activity", &mut defaults.activity, ACTIVITY),
-            ] {
-                ui.checkbox(value, name);
-                ui.weak(meaning);
-                ui.end_row();
-            }
-            ui.label("Row limit");
-            edit_max_rows(ui, &mut defaults.max_rows);
-            ui.end_row();
-            ui.label("Statement timeout");
-            edit_timeout(ui, &mut defaults.statement_timeout);
-            ui.end_row();
-            ui.label("Schemas");
-            schemas.show(ui);
-            ui.end_row();
-        });
-    if let Some(scope) = schemas.scope() {
-        defaults.schemas = scope;
-    }
-}
-
-/// A project's rows: each starts at the default, and once changed, can be reset to it.
-pub fn edit_overrides(
-    ui: &mut Ui,
-    overrides: &mut McpOverrides,
-    defaults: &McpPermissions,
-    schemas: &mut SchemasField,
-) {
-    Grid::new("mcp_overrides")
-        .num_columns(3)
-        .spacing([16.0, 6.0])
-        .show(ui, |ui| {
-            for (name, value, default, meaning) in [
-                ("Read", &mut overrides.read, defaults.read, READ),
-                ("Write", &mut overrides.write, defaults.write, WRITE),
-                ("Schema", &mut overrides.schema, defaults.schema, SCHEMA),
-                ("Admin", &mut overrides.admin, defaults.admin, ADMIN),
-                (
-                    "Run reports",
-                    &mut overrides.reports,
-                    defaults.reports,
-                    REPORTS,
-                ),
-                (
-                    "Server activity",
-                    &mut overrides.activity,
-                    defaults.activity,
-                    ACTIVITY,
-                ),
-            ] {
-                let mut allowed = value.unwrap_or(default);
-                if ui
-                    .checkbox(&mut allowed, name)
-                    .on_hover_text(meaning)
-                    .changed()
-                {
-                    *value = Some(allowed);
-                }
-                ui.weak(meaning);
-                reset_or_default(ui, name, value, on_off(default));
-                ui.end_row();
-            }
-            ui.label("Row limit");
-            let mut max_rows = overrides.max_rows.unwrap_or(defaults.max_rows);
-            if edit_max_rows(ui, &mut max_rows) {
-                overrides.max_rows = Some(max_rows);
-            }
-            reset_or_default(
-                ui,
-                "Row limit",
-                &mut overrides.max_rows,
-                defaults.max_rows.to_string(),
-            );
-            ui.end_row();
-            ui.label("Statement timeout");
-            let mut timeout = overrides
-                .statement_timeout
-                .unwrap_or(defaults.statement_timeout);
-            if edit_timeout(ui, &mut timeout) {
-                overrides.statement_timeout = Some(timeout);
-            }
-            reset_or_default(
-                ui,
-                "Statement timeout",
-                &mut overrides.statement_timeout,
-                defaults.statement_timeout.to_string(),
-            );
-            ui.end_row();
-            ui.label("Schemas");
-            if schemas.show(ui)
-                && let Some(scope) = schemas.scope()
-            {
-                overrides.schemas = Some(scope);
-            }
-            let reset = reset_or_default(
-                ui,
-                "Schemas",
-                &mut overrides.schemas,
-                describe_schemas(&defaults.schemas),
-            );
-            if reset {
-                *schemas = SchemasField::new(&defaults.schemas);
-            }
-            ui.end_row();
-        });
-}
-
-/// "Reset" for a value the project sets, or a weak "default" for one it doesn't. Returns
-/// whether it was reset.
-fn reset_or_default<T>(ui: &mut Ui, name: &str, value: &mut Option<T>, default: String) -> bool {
-    if value.is_none() {
-        ui.weak("default");
-        return false;
-    }
-    let button = ui
-        .small_button("Reset")
-        .on_hover_text(format!("Back to the default: {default}"));
-    let button = widgets::name(button, WidgetType::Button, &format!("Reset {name}"), true);
-    if button.clicked() {
-        *value = None;
-    }
-    button.clicked()
-}
-
-fn edit_max_rows(ui: &mut Ui, max_rows: &mut NonZeroU32) -> bool {
-    let mut rows = max_rows.get();
-    let changed = ui
-        .add(
-            DragValue::new(&mut rows)
-                .range(1..=MAX_ROWS_LIMIT)
-                .suffix(" rows"),
-        )
-        .changed();
-    if let Some(rows) = NonZeroU32::new(rows) {
-        *max_rows = rows;
-    }
-    changed
-}
-
-fn edit_timeout(ui: &mut Ui, timeout: &mut StatementTimeout) -> bool {
-    let mut seconds = timeout.duration().as_secs().max(1);
-    let changed = ui
-        .add(
-            DragValue::new(&mut seconds)
-                .range(1..=MAX_TIMEOUT_SECONDS)
-                .suffix(" s"),
-        )
-        .changed();
-    if changed && let Some(seconds) = NonZeroU64::new(seconds) {
-        *timeout = StatementTimeout::from_secs(seconds);
-    }
-    changed
-}
-
-fn on_off(allowed: bool) -> String {
-    if allowed { "on" } else { "off" }.to_owned()
-}
-
-fn describe_schemas(scope: &SchemaScope) -> String {
-    match scope {
-        SchemaScope::All => "all".to_owned(),
-        SchemaScope::Only(schemas) => schemas.join(", "),
+        self.shown = self.saved.clone();
     }
 }
 
@@ -343,5 +342,53 @@ mod tests {
             SchemasField::new(&field.scope().unwrap()).text,
             "public, Reporting"
         );
+    }
+
+    #[test]
+    fn keeps_showing_a_change_until_the_engine_answers_it() {
+        let saved = McpPermissions::default();
+        let mut editor = McpDefaultsEditor::new(&saved);
+        let write = McpPermissions {
+            write: true,
+            ..saved.clone()
+        };
+        assert_eq!(editor.change(saved.clone()), None, "nothing changed");
+        assert_eq!(editor.change(write.clone()), Some(write.clone()));
+        let schema = McpPermissions {
+            schema: true,
+            ..write.clone()
+        };
+        assert_eq!(editor.change(schema.clone()), Some(schema.clone()));
+
+        // The file is read again before either save is answered.
+        editor.follow(&saved);
+        assert_eq!(
+            editor.shown(),
+            &schema,
+            "the changes on their way stay shown"
+        );
+        editor.saved(&write);
+        assert_eq!(
+            editor.shown(),
+            &schema,
+            "the second save is still on its way"
+        );
+        editor.saved(&schema);
+        assert_eq!(editor.shown(), &schema);
+    }
+
+    #[test]
+    fn shows_the_saved_defaults_again_when_a_save_fails() {
+        let saved = McpPermissions::default();
+        let mut editor = McpDefaultsEditor::new(&saved);
+        let only = McpPermissions {
+            schemas: SchemaScope::Only(vec!["public".to_owned()]),
+            ..saved.clone()
+        };
+        editor.change(only);
+        editor.failed("projects.toml is read-only");
+        assert_eq!(editor.shown(), &saved);
+        assert_eq!(editor.error(), Some("projects.toml is read-only"));
+        assert_eq!(editor.schemas().scope(), Some(SchemaScope::All));
     }
 }
