@@ -516,6 +516,17 @@ Most scenes show the whole window; a `region` crops to the part the picture is a
 `Scene::window` gives the scenes cropped to a chart (the Charts chapter's gallery) a window of
 their own, large enough that the chart reads and its toolbar fits on one row.
 
+For a design review, `screenshots::review::design_review_screenshots` renders the manual's
+scenes and the screens the manual has no picture of (each settings page, the menus, About), in
+both themes, in the scene's window and in a narrow one of 860 × 640 points, into
+`target/design-review`. It takes `DBROVER_SCREENSHOTS_DIR` and `DBROVER_SCREENSHOTS_ONLY` too,
+and reports a scene that fails (a button it clicks doesn't fit the narrow window) rather than
+stopping:
+
+```bash
+cargo test -p dbrover-app design_review_screenshots -- --ignored
+```
+
 ### Website pictures and clips
 
 The front page's pictures and its hero clip come from the same machinery. A sibling ignored

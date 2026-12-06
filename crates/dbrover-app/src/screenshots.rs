@@ -37,6 +37,7 @@ use crate::log_console::{self, LogConsoleLayer};
 use crate::telemetry;
 use crate::test_support::{MemorySecrets, start_app, step_until, step_until_visible};
 
+mod review;
 mod site;
 
 /// A typical laptop window; wide enough for the explorer, a console and its results.
@@ -2754,6 +2755,10 @@ fn open_settings_page(harness: &mut Harness<'static, DbRoverApp>, category: &str
     harness.get_by_label("View").click();
     harness.run_ok();
     harness.get_by_label_contains("Settings…").click();
+    harness.run_ok();
+    // The last pages are below the sidebar's edge in the manual's window, where a click
+    // misses them.
+    harness.get_by_label(category).scroll_to_me();
     harness.run_ok();
     harness.get_by_label(category).click();
     harness.run_ok();
