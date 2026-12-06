@@ -2,7 +2,7 @@
 //! opened in the middle of the app's window. What goes inside is `form`'s: a
 //! [`Header`](crate::form::Header), cards, and a [`footer`](crate::form::footer) of actions.
 
-use egui::{Align2, Frame, Id, Modal, ModalResponse, Panel, Ui, Vec2, Window};
+use egui::{Align2, Frame, Id, Modal, ModalResponse, Panel, ScrollArea, Ui, Vec2, Window};
 
 use crate::form;
 
@@ -14,6 +14,10 @@ pub const TALL_LIST_HEIGHT: f32 = 380.0;
 /// From the app window's top right corner to a floating window's: below the title bar or menu
 /// bar (28 points at most) and the dock's tab bar, with the window margin's room at the right.
 const WINDOW_INSET: Vec2 = Vec2::new(-16.0, 64.0);
+
+/// Between a modal and the app window's top and bottom edges when the modal is as tall as the
+/// window allows, so its frame and shadow still show.
+const MODAL_EDGE_GAP: f32 = 16.0;
 
 /// How wide a dialog or a floating window is, by what it holds, so popups of a kind are the
 /// same width and none picks its own.
@@ -60,15 +64,32 @@ pub fn modal(ctx: &egui::Context, id: Id, size: DialogSize) -> Dialog {
 }
 
 impl Dialog {
+    /// Shows the dialog, scrolling what it holds when that is taller than the app's window:
+    /// egui doesn't stop a modal at the window's edge, so a long one had its title under the
+    /// menu bar and its buttons out of reach below the bottom edge.
     pub fn show<R>(
         self,
         ctx: &egui::Context,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> ModalResponse<R> {
         let width = self.size.width();
+        let margin = ctx.global_style().spacing.window_margin;
+        let tallest = ctx.content_rect().height()
+            - 2.0 * MODAL_EDGE_GAP
+            - f32::from(margin.top)
+            - f32::from(margin.bottom);
         self.modal.show(ctx, |ui| {
-            ui.set_width(width);
-            add_contents(ui)
+            let tallest = tallest.max(0.0);
+            // A modal's area starts with little room below it, which a scroll area would take
+            // as its height; `min_scrolled_height` lets it grow to the window's.
+            ScrollArea::vertical()
+                .max_height(tallest)
+                .min_scrolled_height(tallest)
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    add_contents(ui)
+                })
+                .inner
         })
     }
 }
@@ -131,6 +152,28 @@ mod tests {
             let width = frame.map(|frame| frame.width() - edges);
             assert_eq!(width, Some(size.width()), "{size:?}");
         }
+    }
+
+    #[test]
+    fn a_dialog_taller_than_the_window_stops_at_its_edges() {
+        let id = Id::new("tall");
+        let window = egui::vec2(1000.0, 400.0);
+        let mut harness = Harness::builder().with_size(window).build_ui(|ui| {
+            modal(ui.ctx(), id, DialogSize::Form).show(ui.ctx(), |ui| {
+                for line in 0..60 {
+                    ui.label(format!("Line {line}"));
+                }
+            });
+        });
+        harness.run();
+
+        let frame = harness
+            .ctx
+            .memory(|memory| memory.area_rect(id))
+            .expect("the dialog is shown");
+        assert!(frame.top() >= 0.0, "top at {}", frame.top());
+        assert!(frame.bottom() <= window.y, "bottom at {}", frame.bottom());
+        harness.get_by_label("Line 0");
     }
 
     #[test]
