@@ -517,6 +517,7 @@ impl TableForm {
         ui.add_space(4.0);
         ui.label("Convert the values of retyped columns (USING, optional):");
         Grid::new("table_conversions")
+            .striped(true)
             .num_columns(2)
             .show(ui, |ui| {
                 for index in retyped {
@@ -537,6 +538,7 @@ impl TableForm {
         let columns = self.column_names();
         let mut removed = None;
         Grid::new("table_unique_keys")
+            .striped(true)
             .num_columns(3)
             .show(ui, |ui| {
                 for heading in ["Name (optional)", "Columns", ""] {
@@ -645,31 +647,34 @@ impl TableForm {
 
     fn checks_tab(&mut self, ui: &mut Ui) {
         let mut removed = None;
-        Grid::new("table_checks").num_columns(3).show(ui, |ui| {
-            for heading in ["Name (optional)", "Condition", ""] {
-                ui.strong(heading);
-            }
-            ui.end_row();
-            for (index, check) in self.checks.iter_mut().enumerate() {
-                let row = index + 1;
-                text_cell(
-                    ui,
-                    &mut check.name,
-                    NAME_WIDTH,
-                    &format!("Check {row} name"),
-                );
-                text_cell(
-                    ui,
-                    &mut check.expression,
-                    EXPRESSION_WIDTH,
-                    &format!("Check {row} condition"),
-                );
-                if remove_button(ui, &format!("Remove check {row}")).clicked() {
-                    removed = Some(index);
+        Grid::new("table_checks")
+            .num_columns(3)
+            .striped(true)
+            .show(ui, |ui| {
+                for heading in ["Name (optional)", "Condition", ""] {
+                    ui.strong(heading);
                 }
                 ui.end_row();
-            }
-        });
+                for (index, check) in self.checks.iter_mut().enumerate() {
+                    let row = index + 1;
+                    text_cell(
+                        ui,
+                        &mut check.name,
+                        NAME_WIDTH,
+                        &format!("Check {row} name"),
+                    );
+                    text_cell(
+                        ui,
+                        &mut check.expression,
+                        EXPRESSION_WIDTH,
+                        &format!("Check {row} condition"),
+                    );
+                    if remove_button(ui, &format!("Remove check {row}")).clicked() {
+                        removed = Some(index);
+                    }
+                    ui.end_row();
+                }
+            });
         if let Some(index) = removed {
             self.checks.remove(index);
         }

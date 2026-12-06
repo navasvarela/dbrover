@@ -1232,6 +1232,7 @@ fn steps(ui: &mut Ui, palette: &Palette, record: &RunRecord) {
     let running = record.end.is_none();
     ui.add_space(4.0);
     Grid::new("report_steps")
+        .striped(true)
         .num_columns(3)
         .spacing([10.0, 4.0])
         .show(ui, |ui| {
@@ -1366,6 +1367,7 @@ fn table(ui: &mut Ui, step: &StepRecord) {
         .id_salt(("report_table", step_name(step)))
         .show(ui, |ui| {
             Grid::new(("report_table_columns", step_name(step)))
+                .striped(true)
                 .spacing([12.0, 2.0])
                 .show(ui, |ui| {
                     for column in &step.table {

@@ -113,6 +113,7 @@ fn draw_funnel(ui: &mut Ui, funnel: &Funnel) {
     );
     ui.add_space(4.0);
     Grid::new("report_profile_funnel")
+        .striped(true)
         .num_columns(4)
         .spacing(vec2(24.0, 4.0))
         .show(ui, |ui| {
@@ -248,6 +249,7 @@ fn lane_label(lane: &Lane) -> String {
 fn draw(ui: &mut Ui, palette: &Palette, timeline: &Timeline) {
     let width = (ui.available_width() - LABELS_WIDTH).max(MIN_TIMELINE_WIDTH);
     Grid::new("report_profile_lanes")
+        .striped(true)
         .num_columns(2)
         .spacing([12.0, 0.0])
         .show(ui, |ui| {

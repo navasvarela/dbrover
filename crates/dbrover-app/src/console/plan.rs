@@ -222,6 +222,7 @@ fn tree(ui: &mut Ui, read: &mut ReadPlan, palette: &Palette) {
     let mut toggled = None;
     let mut table = TableBuilder::new(ui)
         .id_salt("plan_tree")
+        .striped(true)
         .max_scroll_height(tree_height)
         .auto_shrink([false, true])
         .column(Column::remainder().at_least(220.0).clip(true))

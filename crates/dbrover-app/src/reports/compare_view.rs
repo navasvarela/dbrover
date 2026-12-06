@@ -170,6 +170,7 @@ fn change_row(ui: &mut Ui, palette: &Palette, change: &Change) {
 
 fn settings(ui: &mut Ui, id: &str, differs: &[Differs]) {
     Grid::new(("report_compare_settings", id))
+        .striped(true)
         .num_columns(3)
         .spacing([16.0, 4.0])
         .show(ui, |ui| {

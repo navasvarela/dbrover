@@ -467,7 +467,10 @@ fn visuals(palette: &Palette, theme: Theme, focus: Focus) -> Visuals {
     // Every install goes through here (the palettes, theme.toml, the accent colour), so a
     // reload can't turn it back on.
     visuals.text_cursor.blink = !cfg!(test);
-    visuals.striped = true;
+    // Stripes are for tables of rows, which ask for them. On by default they also striped every
+    // form laid out in a `Grid` (the data source dialog, the object dialogs), where a stripe ends
+    // at the widest row rather than the card's edge and a two-field form reads as a table.
+    visuals.striped = false;
     visuals.widgets = widgets(palette, focus);
     visuals
 }
