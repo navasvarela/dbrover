@@ -91,7 +91,8 @@ not time or money. It is kept as `stop_after_seconds = 600`, beside the server's
 
 ### AI assistants
 
-[`dbrover mcp`](mcp.md) runs an assistant's statements read-only, as on PostgreSQL. A Redshift
+[`dbrover mcp`](mcp.md) runs an assistant's reads in a read-only transaction, and its changes
+only as far as its project's [permissions](mcp.md#permissions) allow, as on PostgreSQL. A Redshift
 data source signed in with AWS IAM has an **MCP profile** instead of an MCP login: another AWS
 profile for assistants to sign in as, which Redshift gives a database user of its own, so they
 get only that identity's grants.

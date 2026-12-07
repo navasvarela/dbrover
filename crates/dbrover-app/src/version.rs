@@ -40,9 +40,11 @@ Usage: dbrover [--config-dir <folder>] [--version | --help] [FILE.sql …]
 Starts the DbRover desktop app, opening each FILE.sql given in a console. With --version (-V),
 prints the version and exits.
 
-`dbrover mcp --project <slug>` runs an MCP server for the project with that slug, read-only,
-over standard input and output, without opening a window. An MCP client starts it; see
-\"Connecting an AI assistant\" in the manual.
+`dbrover mcp --project <slug>` runs an MCP server for the project with that slug, over
+standard input and output, without opening a window. An assistant may read, and change only
+what the project's MCP permissions allow (reading alone by default), never on a data source
+that is Read-only in DbRover. An MCP client starts it; see \"Connecting an AI assistant\" in
+the manual.
 
 `dbrover report run` runs a report from the command line, for cron and CI, and exits with a
 code that says how it ended; `dbrover report run --help` says more.
@@ -320,6 +322,20 @@ mod tests {
             let parsed = CliRequest::parse(args.iter().map(|arg| (*arg).to_owned()));
             assert_eq!(parsed, expected, "{args:?}");
         }
+    }
+
+    /// The server ran read-only once (MCP1); since MCP2 a project may allow changes, and the
+    /// help said "read-only" until December 2026.
+    #[test]
+    fn the_help_says_the_mcp_server_does_what_the_project_allows() {
+        let usage = CliRequest::usage();
+
+        assert!(
+            usage.contains("what the project's MCP permissions allow (reading alone by default)"),
+            "{usage}"
+        );
+        assert!(usage.contains("Read-only in DbRover"), "{usage}");
+        assert!(!usage.contains("slug, read-only"), "{usage}");
     }
 
     #[test]

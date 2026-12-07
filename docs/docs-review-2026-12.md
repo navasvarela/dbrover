@@ -250,7 +250,10 @@ outputs are files.
 Two smaller things the review found in the code, not the docs:
 
 - `dbrover --help` says the MCP server runs "read-only" (`crates/dbrover-app/src/version.rs`),
-  which is out of date now that projects can allow writing.
+  which is out of date now that projects can allow writing. *Fixed in
+  `fix/help-mcp-permissions`:* the help says an assistant reads, and changes only what the
+  project's MCP permissions allow, never on a Read-only data source; aws.md's Redshift section
+  said the same "read-only" and is fixed too.
 - Explain on Redshift sends `EXPLAIN (FORMAT JSON)`, which Redshift doesn't accept; no Redshift
   case was found in `dbrover-sql/src/dialect/mod.rs`. Not tried against a cluster.
 
