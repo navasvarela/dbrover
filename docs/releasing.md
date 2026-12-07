@@ -124,13 +124,20 @@ or computed, together with the constraints and indexes that need them, and choos
 write, such as constraints, indexes, comments, partitioning and `DROP` first, with a preview; **Copy
 DDL** and schema compare follow the same rules, the generated, computed, period and hidden columns
 of PostgreSQL, MySQL, MariaDB, SQL Server, DuckDB and ClickHouse are written as what they are, and
-the DDL can be generated over MCP) and
+the DDL can be generated over MCP),
 v0.44.0 (editor ergonomics: ⌘/ toggles line comments in consoles and report files, the grid's
 selection moves and extends with the arrow keys, **Quick open** on ⌘P goes to tabs, files, data
 sources, tables, views and routines by name, with commands after `>`, the consoles' area splits
 into panes from the keyboard, an optional Vim mode in the code editors covers the everyday modes,
 motions, operators, registers, search and `:` commands, checked against Vim itself, and the manual
-lists every fixed key).
+lists every fixed key) and
+v0.45.0 (polish before the launch: every settings page, MCP and project settings included, is
+built from the same rows, forms lose their zebra stripes, checkboxes are square and dialogs never
+grow taller than the window; the manual gains a first-query walk-through, a page on how DbRover
+fits together, a glossary, worked examples on the sample shop in the feature chapters, recipes to
+load a CSV file, fix rows by hand and check a migration, and troubleshooting for the failures
+readers meet most; and dbrover.org has a blog, written in Markdown, with a tour of DbRover and a
+post on how it is built).
 R3's update notice is built, ahead of R2 (see [R3](#r3--updates)).
 Decisions settled on 2026-10-23 (see [Decisions](#decisions)).
 
