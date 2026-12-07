@@ -17,7 +17,7 @@ pub use capabilities::{
     Capabilities, ForeignKeySwitch, SchemaCreation, TableChange, UserModel, ViewReplacement,
 };
 
-use dbrover_core::{BareNames, QuoteEscape, Quoting, ServerInfo};
+use dbrover_core::{BareNames, ManagedService, QuoteEscape, Quoting, ServerInfo};
 use dbrover_plan::PlanFormat;
 use sqlparser::dialect::{
     BigQueryDialect, ClickHouseDialect, DatabricksDialect, DuckDbDialect, GenericDialect,
@@ -675,7 +675,8 @@ impl Dialect {
     /// How to ask the database for a plan DbRover draws as a tree, for a console connected to
     /// `server` (`None` before it has connected):
     ///
-    /// - PostgreSQL: `EXPLAIN (FORMAT JSON)`, with `ANALYZE` when analysed.
+    /// - PostgreSQL: `EXPLAIN (FORMAT JSON)`, with `ANALYZE` when analysed. Not Redshift,
+    ///   which is reached through PostgreSQL's driver but explains only as text.
     /// - SQL Server: no prefix; [`explain_setting`](Self::explain_setting) has it answer with
     ///   its XML showplan, estimated or actual.
     /// - MySQL and MariaDB: `EXPLAIN FORMAT=JSON`. Analysed, `EXPLAIN ANALYZE FORMAT=JSON` on
@@ -692,6 +693,7 @@ impl Dialect {
         server: Option<&ServerInfo>,
     ) -> Option<PlanRequest> {
         let prefix = match (self, depth) {
+            (Self::Postgres, _) if server.is_some_and(is_redshift) => return None,
             (Self::Postgres, ExplainDepth::Estimated) => "EXPLAIN (FORMAT JSON) ",
             (Self::Postgres, ExplainDepth::Analysed) => "EXPLAIN (ANALYZE, FORMAT JSON) ",
             (Self::Mysql, ExplainDepth::Estimated) => "EXPLAIN FORMAT=JSON ",
@@ -1272,6 +1274,16 @@ pub(crate) const CQL_SYSTEM_KEYSPACES: &[&str] = &[
     "audit",
 ];
 
+/// Redshift's `EXPLAIN` takes no options but `VERBOSE`, so it refuses PostgreSQL's
+/// `(FORMAT JSON)` and `ANALYZE`, and answers a text plan, a row per step: "EXPLAIN [ VERBOSE ]
+/// query", in the Amazon Redshift Database Developer Guide's EXPLAIN page,
+/// <https://docs.aws.amazon.com/redshift/latest/dg/r_EXPLAIN.html>. A console then explains
+/// with [`Dialect::explain_prefix`]'s plain `EXPLAIN` and shows the plan's rows, as on DuckDB.
+/// A console that hasn't connected yet can't tell Redshift from PostgreSQL.
+fn is_redshift(server: &ServerInfo) -> bool {
+    server.service == Some(ManagedService::Redshift)
+}
+
 /// `EXPLAIN FORMAT=TREE` arrived in MySQL 8.0.16; MariaDB has never had it.
 fn has_tree_explain(server: &ServerInfo) -> bool {
     server.product == "MySQL" && version(server) >= (8, 0, 16)
@@ -1464,6 +1476,37 @@ mod tests {
         assert!(Dialect::Snowflake.import_refusal().is_some());
         assert_eq!(Dialect::Snowflake.edits_savepoint(), None);
         assert!(!Dialect::Snowflake.writes_ddl());
+    }
+
+    /// Redshift, reached through PostgreSQL's driver, refuses `EXPLAIN (FORMAT JSON)` and
+    /// `ANALYZE`: it is explained with plain `EXPLAIN`, as rows of text, and not analysed.
+    /// PostgreSQL itself, and a console not connected yet, still ask for a plan to draw.
+    #[test]
+    fn redshift_explains_as_rows_of_text() {
+        let redshift =
+            ServerInfo::new("Redshift", "1.0.123456").on_service(Some(ManagedService::Redshift));
+        let postgres = ServerInfo::new("PostgreSQL", "17.6");
+
+        for depth in [ExplainDepth::Estimated, ExplainDepth::Analysed] {
+            assert_eq!(
+                Dialect::Postgres.plan_request(depth, Some(&redshift)),
+                None,
+                "{depth:?}"
+            );
+        }
+        assert_eq!(
+            Dialect::Postgres.explain_prefix(Some(&redshift)),
+            "EXPLAIN "
+        );
+        for server in [Some(&postgres), None] {
+            assert_eq!(
+                Dialect::Postgres
+                    .plan_request(ExplainDepth::Estimated, server)
+                    .map(|request| request.prefix),
+                Some("EXPLAIN (FORMAT JSON) "),
+                "{server:?}"
+            );
+        }
     }
 
     /// Databricks explains as rows, and has no transaction a console could keep open, for the

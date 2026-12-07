@@ -83,6 +83,9 @@ PostgreSQL's own `EXPLAIN` is, whichever database it came from. **Tree** goes ba
   (whose plan is the `"profile": true` answer) keep their plan as the database writes it, in the
   grid (see [Query consoles](consoles.md#running-sql)). Their plans don't estimate costs to
   compare, and they have no Explain analyse.
+- **Redshift** is reached through PostgreSQL's driver, but its `EXPLAIN` takes no format, so
+  its plan comes as Redshift writes it, a step per row in the grid, with each step's cost in
+  Redshift's own units. It has no Explain analyse either.
 - **Cassandra and ScyllaDB, BigQuery, DynamoDB and Redis** have no Explain: the button isn't
   shown. BigQuery says what a query would scan before it runs instead (see
   [BigQuery](bigquery.md#what-a-query-costs)).

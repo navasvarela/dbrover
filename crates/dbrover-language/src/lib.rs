@@ -814,6 +814,28 @@ mod tests {
         assert_eq!(kinds, [Ok(StatementKind::Write), Ok(StatementKind::Read)]);
     }
 
+    /// A Redshift console explains with plain `EXPLAIN`, whose text plan comes back as rows
+    /// rather than a plan to draw, and offers no analysed plan.
+    #[test]
+    fn redshift_is_explained_as_text() {
+        let redshift = dbrover_core::ServerInfo::new("Redshift", "1.0.123456")
+            .on_service(Some(dbrover_core::ManagedService::Redshift));
+        let sql = QueryLanguage::Sql(Dialect::Postgres);
+
+        let explained = sql.explain("SELECT 1", Some(&redshift), ExplainDepth::Estimated);
+
+        assert_eq!(
+            explained,
+            Some(Explained {
+                text: "EXPLAIN SELECT 1".to_owned(),
+                prefix_len: "EXPLAIN ".len(),
+                plan: None,
+            })
+        );
+        assert!(sql.can_explain(ExplainDepth::Estimated, Some(&redshift)));
+        assert!(!sql.can_explain(ExplainDepth::Analysed, Some(&redshift)));
+    }
+
     #[test]
     fn the_test_language_has_no_dialect() {
         assert_eq!(QueryLanguage::Test.dialect(), None);

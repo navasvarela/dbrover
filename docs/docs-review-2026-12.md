@@ -255,7 +255,11 @@ Two smaller things the review found in the code, not the docs:
   project's MCP permissions allow, never on a Read-only data source; aws.md's Redshift section
   said the same "read-only" and is fixed too.
 - Explain on Redshift sends `EXPLAIN (FORMAT JSON)`, which Redshift doesn't accept; no Redshift
-  case was found in `dbrover-sql/src/dialect/mod.rs`. Not tried against a cluster.
+  case was found in `dbrover-sql/src/dialect/mod.rs`. Not tried against a cluster. *Fixed in
+  `fix/redshift-text-explain`:* a console connected to Redshift explains with plain `EXPLAIN`
+  (the only option Redshift's documents is `VERBOSE`) and shows the plan's rows, as on
+  Athena, and offers no Explain analyse. Still not tried against a cluster; a console that
+  hasn't connected yet can't tell Redshift from PostgreSQL.
 
 ## Follow-ups
 
