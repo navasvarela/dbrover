@@ -30,7 +30,7 @@ use crate::catalog::{self, NodeJson, PathStep};
 use crate::chart::{self as charts, ChartArgs};
 use crate::connections::Connections;
 use crate::execute::ExecuteArgs;
-use crate::project::{Permission, ServedProject};
+use crate::project::{Changeable, Permission, ServedProject};
 use crate::report_history::{CompareReportRunsArgs, ReportProfileArgs, ReportRunsArgs};
 use crate::reports::{ExplainReportArgs, ReportRunner, RunReportArgs};
 use crate::scope::Scope;
@@ -311,6 +311,10 @@ impl DbRoverMcp {
                     "id": data_source.id.to_string(),
                     "engine": data_source.config.driver().display_name(),
                     "color": data_source.color.map(|color| color.display_name()),
+                    // Whether execute may change it: not when the project only reads, nor
+                    // when the user made the data source Read-only in DbRover.
+                    "read_only": !project.changes.any()
+                        || project.changes_on(data_source).is_err(),
                     "server": self
                         .inner
                         .connections
@@ -419,8 +423,10 @@ impl DbRoverMcp {
     /// committed only if they all succeed (on MySQL and MariaDB, DDL commits on its own).
     /// Each statement must be one the project's permissions allow: write for INSERT, UPDATE,
     /// DELETE, MERGE and TRUNCATE; schema for CREATE, ALTER, DROP and other DDL; admin for
-    /// grants, settings and anything the parser can't read. Returns rows affected per
-    /// statement, and the rows of any that return some (up to the row limit).
+    /// grants, settings and anything the parser can't read. Refused on a data source that is
+    /// Read-only in DbRover (list_data_sources marks it read_only), whatever the project
+    /// allows. Returns rows affected per statement, and the rows of any that return some (up
+    /// to the row limit).
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = true,
@@ -459,8 +465,8 @@ impl DbRoverMcp {
     /// Stops one session server_activity lists: "cancel" stops its running statement and
     /// keeps the session; "kill" ends the session, and the server rolls back its open
     /// transaction. The session is read again first and stopped only if it is still the one
-    /// listed. Refused on a read-only data source and for this server's own session. Recorded
-    /// in DbRover's query history.
+    /// listed. Refused on a data source that is Read-only in DbRover and for this server's own
+    /// session. Recorded in DbRover's query history.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = true,
@@ -562,6 +568,20 @@ impl DbRoverMcp {
     /// The project's allow-list as `data_source` applies it; `None` when all are allowed.
     pub(crate) fn scope(&self, data_source: &DataSource) -> Option<Scope> {
         Scope::new(&self.inner.project.schemas, &data_source.config)
+    }
+
+    /// Leave to change `data_source`, through [`ServedProject::changes_on`]: refused, and
+    /// logged, when the data source is Read-only in DbRover. Every tool that changes
+    /// something starts here.
+    pub(crate) fn changeable(
+        &self,
+        tool: &str,
+        data_source: &DataSource,
+    ) -> Result<Changeable, ToolError> {
+        self.inner
+            .project
+            .changes_on(data_source)
+            .map_err(|read_only| self.refuse(tool, data_source, read_only.to_string()))
     }
 
     /// Refuses a call before it reaches the database, and logs why.
@@ -763,15 +783,19 @@ impl DbRoverMcp {
             self.inner.audit.call(tool, Some(&data_source.name), kind);
         }
         if let Some(refusal) = refusal {
-            let reason = match refusal {
-                Refusal::Changes(_) if self.inner.project.changes.any() => format!(
+            let project = &self.inner.project;
+            let reason = match (&refusal, project.changes_on(data_source)) {
+                (Refusal::Changes(_), Err(read_only)) => {
+                    format!("{}, and {read_only}", refusal.reason())
+                }
+                (Refusal::Changes(_), Ok(_)) if project.changes.any() => format!(
                     "{}, and {tool} only runs statements that read; use execute",
                     refusal.reason()
                 ),
-                Refusal::Changes(_) => {
+                (Refusal::Changes(_), Ok(_)) => {
                     format!("{}, and this project only allows reading", refusal.reason())
                 }
-                Refusal::Unknown(_) => refusal.reason(),
+                (Refusal::Unknown(_), _) => refusal.reason(),
             };
             return Err(self.refuse(tool, data_source, reason));
         }
@@ -902,7 +926,7 @@ impl DbRoverMcp {
         work: impl for<'c> FnOnce(&'c mut dyn Connection, Watchdog) -> Work<'c, T>,
     ) -> Result<T, RunError> {
         let driver = data_source.config.driver();
-        let writable = self.inner.project.changes.open_writable(driver);
+        let writable = self.inner.project.opens_writable(data_source);
         // `ServedProject` leaves out data sources that can't be read safely, so only changes
         // on an engine without a read-write mode, which `execute` refuses first, end here.
         let Some(mode) = transaction::mode(&data_source.config, access, writable) else {
@@ -1085,6 +1109,19 @@ impl ServerHandler for DbRoverMcp {
                  project allows {} beyond reading, and refuses the rest.",
                 allowed.join(", ")
             ));
+            let read_only: Vec<&str> = project
+                .data_sources
+                .iter()
+                .filter(|data_source| project.changes_on(data_source).is_err())
+                .map(|data_source| data_source.name.as_str())
+                .collect();
+            if !read_only.is_empty() {
+                instructions.push_str(&format!(
+                    " These data sources are Read-only in DbRover, so execute refuses them \
+                     whatever the project allows: {}.",
+                    read_only.join(", ")
+                ));
+            }
         }
         if let SchemaScope::Only(schemas) = &project.schemas {
             instructions.push_str(&format!(

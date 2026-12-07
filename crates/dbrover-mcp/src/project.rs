@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dbrover_core::{DataSource, DriverKind};
+use dbrover_core::{DataSource, DriverKind, SafetyLevel};
 use dbrover_engine::read_only::McpServing;
 use dbrover_engine::read_write;
 use dbrover_store::{
@@ -107,6 +107,34 @@ impl Changes {
     }
 }
 
+/// Leave to change one data source, with the project's permissions for each kind of change.
+///
+/// Only [`ServedProject::changes_on`] makes one (its field is private to this module), and a
+/// transaction that runs changes needs one (`transaction::Access::Write`), so no tool can
+/// change a data source without passing the data source's safety level first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Changeable {
+    changes: Changes,
+}
+
+impl Changeable {
+    pub(crate) fn allows(self, permission: Permission) -> bool {
+        self.changes.allows(permission)
+    }
+}
+
+/// Why an MCP client may change nothing on a data source: the user made it Read-only in
+/// DbRover, which no project permission overrides.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "\u{201c}{name}\u{201d} is Read-only in DbRover, so MCP clients can't change it, whatever \
+     this project's permissions allow; reading it still works. Only a person using DbRover can \
+     change that, with Edit\u{2026} on the data source and its Safety setting."
+)]
+pub(crate) struct ReadOnlyDataSource {
+    name: String,
+}
+
 /// A project resolved for serving: its data sources, as MCP may use them, and its limits.
 #[derive(Debug, Clone)]
 pub struct ServedProject {
@@ -170,7 +198,7 @@ impl ServedProject {
             .map(|data_source| {
                 // Opening SQLite files read-only is stronger than the `query_only` each read
                 // sets on a file opened to run changes too.
-                if changes.open_writable(data_source.config.driver()) {
+                if opens_writable(changes, &data_source) {
                     data_source
                 } else {
                     dbrover_engine::read_only::connection_config(data_source)
@@ -191,6 +219,37 @@ impl ServedProject {
         })
     }
 
+    /// The one check before an MCP client changes anything on `data_source`: a data source
+    /// that is Read-only in DbRover refuses every change, as it does in the app; any other
+    /// takes the project's permissions.
+    ///
+    /// A Careful data source takes them as they are. Careful asks a person before each
+    /// change, and nobody is there to ask during an MCP call, so the project's permissions are
+    /// what the user decided an assistant may do.
+    ///
+    /// # Errors
+    ///
+    /// [`ReadOnlyDataSource`], which says who can lift it, for a Read-only data source.
+    pub(crate) fn changes_on(
+        &self,
+        data_source: &DataSource,
+    ) -> Result<Changeable, ReadOnlyDataSource> {
+        match data_source.safety {
+            SafetyLevel::ReadOnly => Err(ReadOnlyDataSource {
+                name: data_source.name.clone(),
+            }),
+            SafetyLevel::Normal | SafetyLevel::Careful => Ok(Changeable {
+                changes: self.changes,
+            }),
+        }
+    }
+
+    /// Whether `data_source`'s connection is opened to run changes too, rather than in the
+    /// engine's read-only mode.
+    pub(crate) fn opens_writable(&self, data_source: &DataSource) -> bool {
+        opens_writable(self.changes, data_source)
+    }
+
     pub fn slug(&self) -> &str {
         self.project.slug.as_str()
     }
@@ -206,6 +265,13 @@ impl ServedProject {
                     .find(|data_source| data_source.id.to_string() == name_or_id)
             })
     }
+}
+
+/// A Read-only data source is opened in the engine's read-only mode whatever the project
+/// allows, so the database refuses a change too, as the app's consoles of it do.
+fn opens_writable(changes: Changes, data_source: &DataSource) -> bool {
+    data_source.safety != SafetyLevel::ReadOnly
+        && changes.open_writable(data_source.config.driver())
 }
 
 /// A data source is served only where the database refuses what the check can't see, such as
@@ -350,6 +416,90 @@ mod tests {
 
         assert_eq!(served.data_source("guarded"), Some(&guarded));
         assert!(served.data_source("unguarded").is_none());
+    }
+
+    fn with_safety(name: &str, project: ProjectId, safety: SafetyLevel) -> DataSource {
+        DataSource {
+            safety,
+            ..sqlite(name, Some(project))
+        }
+    }
+
+    /// A project that allows every change, over one SQLite file of each safety level.
+    fn every_change_on_each_level() -> ServedProject {
+        let mut shop = project("Shop", true);
+        shop.mcp.write = Some(true);
+        shop.mcp.schema = Some(true);
+        shop.mcp.admin = Some(true);
+        let data_sources = SafetyLevel::ALL
+            .map(|safety| with_safety(&safety.display_name().to_lowercase(), shop.id, safety));
+        let files = files(vec![shop], &data_sources);
+        ServedProject::load(&files.projects, &files.data_sources, "shop").unwrap()
+    }
+
+    #[test]
+    fn a_read_only_data_source_refuses_changes_whatever_the_project_allows() {
+        let served = every_change_on_each_level();
+        let permissions = [Permission::Write, Permission::Schema, Permission::Admin];
+
+        for (name, changeable) in [("normal", true), ("careful", true), ("read-only", false)] {
+            let data_source = served.data_source(name).unwrap();
+            let changes = served.changes_on(data_source);
+            assert_eq!(changes.is_ok(), changeable, "{name}");
+            for permission in permissions {
+                assert_eq!(
+                    changes.as_ref().is_ok_and(|leave| leave.allows(permission)),
+                    changeable,
+                    "{name}: {}",
+                    permission.name()
+                );
+            }
+            assert_eq!(served.opens_writable(data_source), changeable, "{name}");
+            assert!(
+                matches!(
+                    &data_source.config,
+                    ConnectionConfig::Sqlite(SqliteConfig { read_only, .. })
+                        if *read_only != changeable
+                ),
+                "{name} is opened read-only exactly when it can't be changed"
+            );
+        }
+    }
+
+    #[test]
+    fn says_which_data_source_is_read_only_and_who_can_change_that() {
+        let served = every_change_on_each_level();
+
+        let refusal = served
+            .changes_on(served.data_source("read-only").unwrap())
+            .unwrap_err()
+            .to_string();
+
+        for part in [
+            "\u{201c}read-only\u{201d}",
+            "Read-only in DbRover",
+            "whatever this project's permissions allow",
+            "reading it still works",
+            "Only a person using DbRover can change that",
+            "Safety",
+        ] {
+            assert!(refusal.contains(part), "{part:?} in {refusal}");
+        }
+    }
+
+    #[test]
+    fn a_read_only_data_source_of_a_project_that_only_reads_is_read_only_too() {
+        let shop = project("Shop", true);
+        let files = files(
+            vec![shop.clone()],
+            &[with_safety("archive", shop.id, SafetyLevel::ReadOnly)],
+        );
+
+        let served = ServedProject::load(&files.projects, &files.data_sources, "shop").unwrap();
+
+        let archive = served.data_source("archive").unwrap();
+        assert!(served.changes_on(archive).is_err());
+        assert!(!served.opens_writable(archive));
     }
 
     #[test]

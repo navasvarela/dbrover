@@ -8,7 +8,9 @@ it, it can also change data or the schema.
 
 By default an assistant can **only read**. Every read runs in the database's own read-only mode
 and is rolled back, and anything that would change data or the schema is refused before it is
-sent. Each project can allow more; see [Permissions](#permissions).
+sent. Each project can allow more; see [Permissions](#permissions). A data source that is
+**Read-only** in DbRover stays read-only for assistants whatever its project allows; see
+[Safety levels and assistants](#safety-levels-and-assistants).
 
 > **Data leaves your machine.** Whatever a query returns goes to the assistant, and from there
 > to the company that runs its model. Only allow projects whose data you are happy to share
@@ -95,7 +97,7 @@ Each statement it runs shows up in the data source's **History**, marked **MCP**
 
 | Tool | What it does |
 | --- | --- |
-| `list_data_sources` | The project's data sources: name, engine, colour, and the server version once connected. Also the limits and what the project allows. |
+| `list_data_sources` | The project's data sources: name, engine, colour, `read_only` when `execute` can't change it, and the server version once connected. Also the limits and what the project allows. |
 | `list_objects` | One level of a data source's catalog, as the explorer shows it. Each object comes with the `path` that lists its children. A large level, such as a Redis database's keys or a schema of thousands of tables, comes 1,000 objects at a time, with a `next` to ask for the rest; a `filter` keeps the objects whose name contains it, searched by the database. |
 | `describe_table` | A table's columns with their types, its primary key, indexes and constraints. |
 | `get_definition` | The source of a view, function, trigger or index. |
@@ -103,9 +105,9 @@ Each statement it runs shows up in the data source's **History**, marked **MCP**
 | `query` | Runs one statement that only reads (on Redis, one command, such as `HGETALL`; on MongoDB, one shell command, such as `db.orders.find({status: "open"})`, whose documents come as canonical Extended JSON; on Elasticsearch and OpenSearch, one request, such as a search, whose hits come as documents, or a `_sql` query; on Cassandra and ScyllaDB, one CQL `SELECT`, whose collections come as JSON; on DynamoDB, one PartiQL `SELECT`, refused if it would read a whole table while the data source's guard is on), and returns its rows as text: as JSON, or with `format` set to `csv`, `markdown` or `jsonl`, as that text, ready to save or paste. |
 | `explain` | Shows how the database would run one read statement, without running it. |
 | `chart` | Draws one statement that only reads as a chart, bars, lines or a scatter, as the **Chart** tab draws it, and returns it as a PNG the assistant shows you, or with `format` set to `svg`, as SVG text. `chart` takes [a chart's keys](charts.md#the-keys) as a JSON object, such as `{"kind": "bars", "x": "category", "y": "net"}`; a key left out takes the value **Chart** starts with. The statement runs as `query` runs it, under the same row limit: when the limit cuts the rows, the chart draws those it read, and both the picture's last line and the reply say so. |
-| `execute` | Runs statements that change something, in one transaction. Only offered when the project allows `write`, `schema` or `admin`. |
+| `execute` | Runs statements that change something, in one transaction. Only offered when the project allows `write`, `schema` or `admin`, and refused on a data source that is [Read-only in DbRover](#safety-levels-and-assistants). |
 | `server_activity` | A data source's sessions as its login may see them, in blocking order: a session waiting on a lock comes after the one holding it, with what it waits for; and what the login can't see. Only offered when the project allows **Server activity**. |
-| `stop_session` | Cancels a session's statement, or kills the session, as [Server activity](server-activity.md#cancel-query-and-kill) does, after reading it again so a session that has ended isn't confused with one that took its id. Refused on a read-only data source; recorded in the history. Only offered when the project allows **Server activity** and **Admin**. |
+| `stop_session` | Cancels a session's statement, or kills the session, as [Server activity](server-activity.md#cancel-query-and-kill) does, after reading it again so a session that has ended isn't confused with one that took its id. Refused on a data source that is [Read-only in DbRover](#safety-levels-and-assistants); recorded in the history. Only offered when the project allows **Server activity** and **Admin**. |
 | `search_data` | Finds the rows that hold a value across a data source's tables, as [Search data](data-search.md) does: each table in a read-only transaction of its own under the time limit, narrowed by the project's schemas and the call's `schemas` and `tables`, the row limit capping the rows over every table. Returns each table that matched with its key, columns and rows, then the tables with no match, that timed out or failed, and that have no column that can hold the value. Refused on BigQuery, Athena, Snowflake, Databricks and Trino; recorded in the history. |
 | `list_reports` | The [reports](reports.md) whose data sources are all in the project: each one's name, title, parameters with their types, its data sources, `can_run`, and what keeps it from running; and `may_run`, whether the project lets the assistant run reports at all. Reports that read another project's data sources aren't listed. |
 | `report_runs` | The runs a report has kept, newest first: each one's id, when it started, how long it took, how it ended, its parameters, where it was run from, the step that took the longest share of it, and any step that took far longer than its median over the runs kept. `limit` asks for fewer or more than the ten it answers by default, up to a hundred. Also the step that dominates every finished run, where they agree, and the hints the report silences. |
@@ -150,6 +152,22 @@ project lacks, the whole call is refused, and the log says which permission was 
 Otherwise the statements run in one transaction, committed only if they all succeed. The
 exception is MySQL and MariaDB, which commit DDL on their own; there the reply says the call
 wasn't atomic. `query` still only reads, whatever the project allows.
+
+### Safety levels and assistants
+
+A data source's [safety level](data-sources.md#safety-levels) applies to assistants too, as
+far as an assistant can be held to it:
+
+| Level | For an assistant |
+| --- | --- |
+| **Normal** | The project's permissions decide. |
+| **Careful** | The project's permissions decide, as for Normal. Careful asks you before each change in the app, but nobody is there to answer during an assistant's call, so DbRover can't ask. To have an assistant ask, leave the project reading only, or let your client ask before each `execute` (it is marked destructive). |
+| **Read-only** | Every change is refused, whatever the project allows: `execute` and `stop_session` answer that the data source is Read-only in DbRover and that only you can change that. Its connection opens in the database's own read-only mode, as for a project that only reads. Reading works as usual, and `list_data_sources` marks it `"read_only": true`. |
+
+So one project can hold a production database you keep Read-only beside a development one an
+assistant may change. Its page in Settings lists the data sources that stay read-only when the
+project allows changes. A Read-only level is yours to lift: an assistant can't change it, and
+the server reads it when it starts.
 
 A run from `run_report` is kept with the report's [runs](reports.md#runs), marked *from MCP*.
 **Run reports** is saved as `reports = true` in `projects.toml`, and **Server activity** as
@@ -203,6 +221,10 @@ DuckDB's lock error. A DuckDB database in memory can't be opened read-only, so i
 
 All of these are served for reading only: `execute` is refused on them, whatever the project
 allows, since DbRover has no transaction to run changes in there.
+
+A data source whose safety level is **Read-only** is served the same way, in the database's
+own read-only mode, whatever the project allows (see
+[Safety levels and assistants](#safety-levels-and-assistants)).
 
 ## The MCP login
 
@@ -332,6 +354,10 @@ The client's log for the server shows what DbRover said when it stopped:
   [from a command](data-sources.md#password-from-a-command), which the server only runs once
   you have trusted it in DbRover. Connect to the data source in DbRover once, choose
   **Run and connect**, then restart the server.
+- **"… is Read-only in DbRover, so MCP clients can't change it"**: the data source's
+  [safety level](data-sources.md#safety-levels) is Read-only. That is the reply to `execute`
+  or `stop_session`, not a reason the server stops. Change the level with **Edit…** on the data
+  source, then restart the server, if an assistant should change it.
 - **"unknown argument"**: the client's `args` have a typo; each one is checked.
 - **"the settings folder chosen in Settings, …, isn't there"**: the folder you chose is on a
   drive that isn't connected, or was moved. Connect it, or choose another in **Settings ›

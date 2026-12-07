@@ -156,10 +156,12 @@ pub enum SafetyLevel {
     #[default]
     Normal,
     /// Every change asks first, naming the data source: statements that change data or the
-    /// schema, and grid edits. New consoles start in manual commit mode.
+    /// schema, and grid edits. New consoles start in manual commit mode. MCP clients aren't
+    /// asked, since nobody is there to answer: their project's permissions decide.
     Careful,
     /// Changes are refused: statements are classified before they are sent, and run in the
-    /// database's read-only mode, as the MCP server's read-only projects are.
+    /// database's read-only mode, as the MCP server's read-only projects are. MCP clients are
+    /// refused every change too, whatever their project allows.
     ReadOnly,
 }
 
@@ -183,9 +185,11 @@ impl SafetyLevel {
             Self::Normal => "Changes run when asked. UPDATE or DELETE without WHERE asks first.",
             Self::Careful => {
                 "Every change asks first: statements and grid edits. Consoles start in manual \
-                 commit mode."
+                 commit mode. AI assistants aren't asked: their project's permissions decide."
             }
-            Self::ReadOnly => "Changes are refused, by DbRover and by the database.",
+            Self::ReadOnly => {
+                "Changes are refused, by DbRover and by the database, AI assistants' included."
+            }
         }
     }
 

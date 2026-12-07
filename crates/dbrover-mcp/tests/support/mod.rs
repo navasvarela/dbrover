@@ -244,6 +244,7 @@ impl dbrover_mcp::RunningReport for Scripted {
 }
 
 /// One engine under test: its data source and how its fixture is spelt.
+#[derive(Clone)]
 pub struct Engine {
     pub data_source: DataSource,
     pub password: Option<Password>,

@@ -61,7 +61,11 @@ can't see, inside a function, is refused by PostgreSQL with *permission denied*.
 - **The colour alone:** keep a red data source Normal if you want only the warning colour;
   the level is its own setting.
 - **For AI assistants:** a data source's [MCP login](../mcp.md#the-mcp-login) gives an assistant
-  a login of its own, such as `shop_reader`, whatever you sign in as.
+  a login of its own, such as `shop_reader`, whatever you sign in as. **shop-production
+  (reports)** stays read-only for an assistant whatever its project allows, while
+  **shop-production** follows the project's permissions, since nobody is there to answer
+  Careful's question during an assistant's call (see
+  [Safety levels and assistants](../mcp.md#safety-levels-and-assistants)).
 
 ## See also
 

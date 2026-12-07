@@ -217,13 +217,35 @@ now covered by the walk-through and the *Try it on the shop* sections.
 ## A question for the owner
 
 **An assistant's writes ignore a data source's own safety level.** The MCP server's `execute`
-checks the project's permissions and schemas, and never the data source's **Safety** setting
-(`crates/dbrover-mcp/src/execute.rs`); the only safety check in the crate is `stop_session`'s, on
-a Read-only data source (`dbrover-mcp/src/activity.rs`). So a project that allows **Write** can
+checked the project's permissions and schemas, and never the data source's **Safety** setting
+(`crates/dbrover-mcp/src/execute.rs`); the only safety check in the crate was `stop_session`'s, on
+a Read-only data source (`dbrover-mcp/src/activity.rs`). So a project that allows **Write** could
 change a data source that is Read-only in the app, and data-sources.md links the two ideas.
 Either the manual should say that the safety level governs consoles and the project's
 permissions govern assistants, or `execute` should refuse on a Read-only data source and ask
-nothing different on a Careful one. The manual is unchanged on this until it is decided.
+nothing different on a Careful one.
+
+*Answered 2026-12-07:* **Read-only means the same everywhere.** A Read-only data source refuses
+an assistant every change, whatever the project allows; a Careful one keeps the project's
+permissions, since nobody is there to confirm during an assistant's call. Fixed in
+`fix/mcp-read-only-safety`:
+- `ServedProject::changes_on` (`dbrover-mcp/src/project.rs`) is the one check. `execute` and
+  `stop_session` go through it, and the transaction that runs changes can't be opened without
+  the leave it hands back, so a new tool that writes can't skip it.
+- A Read-only data source's connection opens in the engine's read-only mode, as a project that
+  only reads does, so the database refuses a change the parser misses.
+- The refusal names the data source, says it is Read-only in DbRover and that only a person
+  using DbRover can change that; `query` says the same, rather than "use execute".
+  `list_data_sources` marks such a data source `read_only`, and the server's instructions name
+  them.
+- The project's page in Settings lists them when the project allows changes, and no longer
+  asks them for an MCP login. The Safety buttons' tooltips say what each level means for
+  assistants.
+- The manual: mcp.md's new "Safety levels and assistants", and data-sources.md's safety
+  levels, server-activity.md and the careful-production recipe link to it.
+
+`run_report` and `explain_report` needed no change: a report's sources only ever read, and its
+outputs are files.
 
 Two smaller things the review found in the code, not the docs:
 

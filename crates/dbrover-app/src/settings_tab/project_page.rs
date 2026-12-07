@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use dbrover_core::{DataSource, ProjectId};
+use dbrover_core::{DataSource, ProjectId, SafetyLevel};
 use dbrover_engine::Event;
 use dbrover_engine::read_only::McpServing;
 use dbrover_engine::read_write;
@@ -343,14 +343,19 @@ fn clients(
 }
 
 /// What the plan asks the settings to say plainly: beyond reading, only a dedicated login's
-/// grants are airtight, and some data sources aren't served at all yet.
+/// grants are airtight, a Read-only data source stays so whatever the project allows, and
+/// some data sources aren't served at all yet.
 fn warnings(ui: &mut Ui, permissions: &McpPermissions, members: &[&DataSource]) {
     let palette = &Palette::for_visuals(ui.visuals());
     let changes = permissions.write || permissions.schema || permissions.admin;
     let served = |data_source: &&&DataSource| McpServing::of(data_source) == McpServing::Served;
+    let read_only = |data_source: &&&DataSource| data_source.safety == SafetyLevel::ReadOnly;
+    // A Read-only data source is opened read-only for MCP clients too, so a shared login
+    // risks nothing there.
+    let changeable = |data_source: &&&DataSource| served(data_source) && !read_only(data_source);
     let without_login: Vec<&str> = members
         .iter()
-        .filter(served)
+        .filter(changeable)
         .filter(|data_source| {
             data_source.config.driver().uses_password() && data_source.mcp_login.is_none()
         })
@@ -370,12 +375,25 @@ fn warnings(ui: &mut Ui, permissions: &McpPermissions, members: &[&DataSource]) 
         });
     }
     // DuckDB files have no logins either, but the MCP server runs no changes on them.
-    let without_logins = members.iter().filter(served).any(|data_source| {
+    let without_logins = members.iter().filter(changeable).any(|data_source| {
         let driver = data_source.config.driver();
         !driver.uses_password() && read_write::mode(driver).is_some()
     });
     if changes && without_logins {
         ui.weak("SQLite files have no logins: for them, DbRover's own checks are all there is.");
+    }
+    let kept_read_only: Vec<&str> = members
+        .iter()
+        .filter(served)
+        .filter(read_only)
+        .map(|data_source| data_source.name.as_str())
+        .collect();
+    if changes && !kept_read_only.is_empty() {
+        ui.weak(format!(
+            "MCP clients can't change data sources that are Read-only in DbRover, whatever \
+             this project allows: {}.",
+            kept_read_only.join(", ")
+        ));
     }
     let unserved = |serving: McpServing| -> Vec<&str> {
         members

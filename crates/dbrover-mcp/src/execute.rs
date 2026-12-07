@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::audit::Ran;
-use crate::project::Permission;
+use crate::project::{Changeable, Permission};
 use crate::server::{DbRoverMcp, ToolError};
 use crate::transaction::{self, Access, Rows, RunError};
 
@@ -91,9 +91,11 @@ impl DbRoverMcp {
                 .map(|analysis| analysis.kind)
                 .max(),
         );
-        self.check_allowed(tool, data_source, &planned)?;
+        let changeable = self.changeable(tool, data_source)?;
+        self.check_allowed(tool, data_source, changeable, &planned)?;
         let driver = data_source.config.driver();
-        if transaction::mode(&data_source.config, Access::Write, true).is_none() {
+        let access = Access::Write(changeable);
+        if transaction::mode(&data_source.config, access, true).is_none() {
             let reason = format!(
                 "DbRover can't run changes on {} for MCP clients yet: this data source is \
                  served for reading only",
@@ -118,7 +120,7 @@ impl DbRoverMcp {
         let started = Timestamp::now();
         let clock = Instant::now();
         let outcome = self
-            .run_call(data_source, Access::Write, move |connection, watchdog| {
+            .run_call(data_source, access, move |connection, watchdog| {
                 Box::pin(async move {
                     let mut results = Vec::with_capacity(texts.len());
                     for text in &texts {
@@ -169,9 +171,9 @@ impl DbRoverMcp {
         &self,
         tool: &str,
         data_source: &DataSource,
+        changeable: Changeable,
         planned: &[Planned<'_>],
     ) -> Result<(), ToolError> {
-        let changes = self.inner.project.changes;
         let several = planned.len() > 1;
         for (index, statement) in planned.iter().enumerate() {
             let which = if several {
@@ -181,7 +183,7 @@ impl DbRoverMcp {
             };
             match statement.needs() {
                 Err(reason) => return Err(self.refuse(tool, data_source, reason.to_owned())),
-                Ok(Some(permission)) if !changes.allows(permission) => {
+                Ok(Some(permission)) if !changeable.allows(permission) => {
                     let reason = format!(
                         "{which}{}, which needs the project's {} permission",
                         statement.describe(),

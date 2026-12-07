@@ -368,6 +368,12 @@ source can stay Normal, and a careful one can be any colour.
 
 The cookbook has a worked example: [Make production hard to change by accident](cookbook/careful-production.md).
 
+The level holds for AI assistants as far as it can (see
+[Safety levels and assistants](mcp.md#safety-levels-and-assistants)). **Read-only** refuses
+an assistant every change, whatever its project allows. **Careful** can't ask, since nobody is
+there to answer during an assistant's call, so the project's permissions decide, as for
+**Normal**.
+
 Read-only uses the same checks as an AI assistant's read-only projects (see
 [Connecting an AI assistant](mcp.md)):
 

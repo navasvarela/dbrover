@@ -10,6 +10,8 @@
 //!
 //! and around them: a failed statement rolls back the ones before it, `query` still only
 //! reads, transaction control is refused, and the `schemas` allow-list holds for `execute`.
+//! A data source that is Read-only in DbRover refuses every change, in a project that allows
+//! them all, and still reads.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -17,7 +19,7 @@ mod support;
 
 use std::path::Path;
 
-use dbrover_core::{DataSource, DriverKind, McpLogin, Password, ProjectId};
+use dbrover_core::{DataSource, DriverKind, McpLogin, Password, ProjectId, SafetyLevel};
 use dbrover_store::{McpOverrides, Project, ProjectSlug, Projects, SchemaScope};
 use serde_json::{Value, json};
 use support::{
@@ -231,6 +233,9 @@ async fn checks_each_permission() {
         "{log}"
     );
 
+    println!("permissions: every change, on read-only data sources");
+    check_read_only_data_sources(dir.path(), &engines, id).await;
+
     if let Some(postgres) = engines
         .iter()
         .find(|engine| engine.data_source.config.driver() == DriverKind::Postgres)
@@ -251,6 +256,84 @@ async fn checks_each_permission() {
         )
         .unwrap();
     assert!(executed >= 1, "execute's statements are in the history");
+}
+
+/// The engines' data sources made Read-only in DbRover, in a project that allows every
+/// change: `execute` refuses each of them, saying why and who can lift it, and `query`
+/// refuses a change the same way; reading still works, and nothing changed.
+async fn check_read_only_data_sources(dir: &Path, engines: &[Engine], id: ProjectId) {
+    let read_only: Vec<Engine> = engines
+        .iter()
+        .map(|engine| {
+            let mut engine = engine.clone();
+            engine.data_source.safety = SafetyLevel::ReadOnly;
+            engine
+        })
+        .collect();
+    write_project(
+        dir,
+        &read_only,
+        project(
+            id,
+            McpOverrides {
+                write: Some(true),
+                schema: Some(true),
+                admin: Some(true),
+                ..McpOverrides::default()
+            },
+        ),
+    );
+    let server = Server::start(dir).await;
+    let client = &server.client;
+    assert!(server.tools().await.contains(&"execute".to_owned()));
+    let listed = ok(client, "list_data_sources", json!({})).await;
+    for data_source in listed["data_sources"].as_array().unwrap() {
+        assert_eq!(data_source["read_only"], true, "{data_source}");
+    }
+
+    // Counted through the engines as they were, so the counts don't depend on the level.
+    for (engine, as_it_was) in read_only.iter().zip(engines) {
+        let name = &engine.data_source.name;
+        println!("permissions: read-only {name}");
+        let table = &engine.table;
+        let before = count(as_it_was).await;
+        let changes = [
+            format!("INSERT INTO {table} (id, name) VALUES (6, 'six')"),
+            format!("CREATE TABLE mcp_refused_{} (id INTEGER)", suffix()),
+            "GRANT SELECT ON t TO someone".to_owned(),
+            format!("SELECT count(*) FROM {table}"),
+        ];
+        for sql in &changes {
+            let message = refused(client, "execute", engine, sql).await;
+            assert!(
+                message.starts_with(&format!("\u{201c}{name}\u{201d} is Read-only in DbRover")),
+                "{sql}: {message}"
+            );
+            assert!(
+                message.contains("Only a person using DbRover can change that"),
+                "{message}"
+            );
+        }
+        let message = refused(client, "query", engine, &format!("DELETE FROM {table}")).await;
+        assert!(message.contains("is Read-only in DbRover"), "{message}");
+        assert!(!message.contains("use execute"), "{message}");
+
+        let read = ok(
+            client,
+            "query",
+            json!({ "data_source": name, "sql": format!("SELECT count(*) FROM {table}") }),
+        )
+        .await;
+        assert_eq!(read["rows"], json!([[before.as_str()]]), "{read}");
+        ok(client, "list_objects", json!({ "data_source": name })).await;
+        assert_eq!(count(as_it_was).await, before, "nothing changed on {name}");
+    }
+    let log = server.stop().await;
+    assert!(log.contains("is Read-only in DbRover"), "{log}");
+    assert!(
+        !log.contains("only a dedicated login's grants are airtight"),
+        "read-only data sources need no warning: {log}"
+    );
 }
 
 /// A role that may only read, used as the data source's MCP login, in a project that

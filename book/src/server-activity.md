@@ -148,8 +148,8 @@ Database the view is one database's.
 An assistant can read the same list, and stop sessions, through
 [`dbrover mcp`](mcp.md#permissions): `server_activity` needs the project's
 **Server activity** permission, off by default, since other people's statements can hold
-anything they typed; `stop_session` needs **Admin** as well, and is refused on a read-only
-data source.
+anything they typed; `stop_session` needs **Admin** as well, and is refused on a data source
+that is [Read-only in DbRover](mcp.md#safety-levels-and-assistants).
 
 ## Try it on the shop
 

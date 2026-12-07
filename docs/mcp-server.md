@@ -98,6 +98,13 @@ Each project has these, each falling back to `mcp_defaults`:
 Overrides per data source, inside a project, are left for later (see the end of this plan).
 Until then, a production database that needs tighter rules goes in its own project.
 
+*Update 2026-12-07* (`docs/docs-review-2026-12.md`, "A question for the owner"): a data source's
+own safety level is one such override, in one direction. A data source that is Read-only in
+DbRover refuses every change to MCP clients, whatever the project allows, and its connection
+opens in the engine's read-only mode. `ServedProject::changes_on` is the one check, and the
+transaction that runs changes needs the leave it gives. A Careful data source takes the
+project's permissions as they are: Careful asks a person, and nobody is there to answer.
+
 ### How a permission is enforced
 
 Checking the text of a statement is not enough on its own. A `SELECT` can call a function that

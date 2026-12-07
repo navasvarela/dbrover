@@ -10,7 +10,9 @@
 //! own read-only transaction, which catches what the parser can't see, such as a function
 //! that writes. Changes go through the `execute` tool only, each statement allowed by the
 //! project's permission for its kind; beyond reading, only the grants of a data source's MCP
-//! login are airtight.
+//! login are airtight. A data source the user made Read-only in DbRover refuses every change,
+//! whatever the project allows, and is opened in the engine's read-only mode: every tool that
+//! changes something asks `ServedProject::changes_on` first.
 
 mod activity;
 mod audit;
@@ -71,7 +73,11 @@ pub enum ServeError {
 /// Beyond reading, DbRover's own checks can be fooled (a function can do anything), so only a
 /// login whose grants the database enforces makes the permissions airtight.
 fn warn_about_shared_logins(project: &ServedProject) {
-    for data_source in &project.data_sources {
+    let changeable = project
+        .data_sources
+        .iter()
+        .filter(|data_source| project.changes_on(data_source).is_ok());
+    for data_source in changeable {
         if data_source.mcp_login.is_none() && data_source.config.driver().has_logins() {
             tracing::warn!(
                 project = project.slug(),

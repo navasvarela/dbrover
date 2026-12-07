@@ -23,6 +23,8 @@ use dbrover_core::{
 use dbrover_engine::read_only::{self, Guard, ReadOnlyMode, Storage};
 use dbrover_engine::read_write::{self, WriteMode};
 
+use crate::project::Changeable;
+
 /// How long a cancelled statement gets to give up before its connection is given up on.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
 
@@ -103,8 +105,9 @@ pub(crate) struct Rows {
 pub(crate) enum Access {
     /// In the database's own read-only mode, then rolled back.
     Read,
-    /// In an ordinary transaction, committed if every statement succeeds.
-    Write,
+    /// In an ordinary transaction, committed if every statement succeeds. Only with the
+    /// data source's leave to change it, so its safety level has been checked.
+    Write(Changeable),
 }
 
 /// The engine's transaction for one call: the engine module that opens and ends it.
@@ -120,7 +123,7 @@ pub(crate) enum CallMode {
 
 /// How a call with `access` runs on a data source connected with `config`, or `None` when its
 /// database has no such mode. `writable` says whether the connection was opened to run
-/// changes too (`Changes::open_writable`).
+/// changes too (`ServedProject::opens_writable`).
 pub(crate) fn mode(config: &ConnectionConfig, access: Access, writable: bool) -> Option<CallMode> {
     let driver = config.driver();
     match access {
@@ -132,7 +135,7 @@ pub(crate) fn mode(config: &ConnectionConfig, access: Access, writable: bool) ->
             Guard::Login => Some(CallMode::ReadAsLogin),
             Guard::CheckOnly => None,
         },
-        Access::Write => read_write::mode(driver).map(CallMode::Write),
+        Access::Write(_) => read_write::mode(driver).map(CallMode::Write),
     }
 }
 

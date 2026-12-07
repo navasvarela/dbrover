@@ -157,6 +157,11 @@ async fn lists_and_stops_sessions_as_the_project_allows() {
     )
     .await;
     assert_eq!(refused["kind"], "refused", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("\u{201c}archive\u{201d} is Read-only in DbRover"),
+        "{message}"
+    );
     let killed = ok(
         &admin.client,
         "stop_session",

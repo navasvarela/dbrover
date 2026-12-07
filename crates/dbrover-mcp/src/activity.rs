@@ -9,8 +9,8 @@
 use std::time::Instant;
 
 use dbrover_core::{
-    Connection, DataSource, DriverError, SafetyLevel, ServerActivity, ServerSession, SessionId,
-    StopKind, StopOutcome, blocking_order, describe_error,
+    Connection, DataSource, DriverError, ServerActivity, ServerSession, SessionId, StopKind,
+    StopOutcome, blocking_order, describe_error,
 };
 use dbrover_store::{HistoryOutcome, redact_secrets};
 use jiff::Timestamp;
@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::audit::Ran;
+use crate::project::Permission;
 use crate::server::{DbRoverMcp, ToolError};
 use crate::transaction::RunError;
 
@@ -78,11 +79,13 @@ impl DbRoverMcp {
         let tool = "stop_session";
         let data_source = self.data_source(tool, &args.data_source)?;
         self.inner.audit.call(tool, Some(&data_source.name), None);
-        if data_source.safety == SafetyLevel::ReadOnly {
-            let reason = format!(
-                "\u{201c}{}\u{201d} is read-only, so its sessions aren't stopped",
-                data_source.name
-            );
+        // Routing offers stop_session only with admin, but the leave is asked for here too,
+        // so a Read-only data source refuses it as execute does.
+        if !self
+            .changeable(tool, data_source)?
+            .allows(Permission::Admin)
+        {
+            let reason = "stopping a session needs the project's admin permission".to_owned();
             return Err(self.refuse(tool, data_source, reason));
         }
         let wanted = session_id(&args.session);

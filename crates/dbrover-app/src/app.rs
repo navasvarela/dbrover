@@ -5768,8 +5768,15 @@ mod tests {
             }),
             ..shop.clone()
         };
+        // Opened read-only for MCP clients too, so it needs no MCP login of its own.
+        let archive = dbrover_core::DataSource {
+            id: DataSourceId::generate(),
+            name: "archive".to_owned(),
+            safety: dbrover_core::SafetyLevel::ReadOnly,
+            ..warehouse.clone()
+        };
         DataSourceFile::new(dir.path().join("data_sources.toml"))
-            .save(&[shop, warehouse])
+            .save(&[shop, warehouse, archive])
             .unwrap();
         let (_layer, feed) = log_console::pipeline();
         let mut harness = start_app(dir.path(), feed);
@@ -5793,6 +5800,10 @@ mod tests {
             .click();
         harness.run();
         harness.get_by_label_contains("No MCP login on warehouse.");
+        harness.get_by_label_contains(
+            "MCP clients can't change data sources that are Read-only in DbRover, whatever this \
+             project allows: archive.",
+        );
         // Each change is saved as it is made, with no button to click. Waits for the app to
         // hear of the save, not just for the file, as a user would see it.
         step_until(&mut harness, "the project being saved", |harness| {
