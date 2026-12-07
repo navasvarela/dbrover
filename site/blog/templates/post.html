@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}} — DbRover blog</title>
+  <meta name="description" content="{{summary}}">
+  <meta name="author" content="{{author}}">
+  <meta name="color-scheme" content="dark light">
+  <link rel="canonical" href="{{url}}">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="DbRover">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{summary}}">
+  <meta property="og:image" content="{{image_url}}">
+  <meta property="og:image:width" content="{{image_width}}">
+  <meta property="og:image:height" content="{{image_height}}">
+  <meta property="og:image:alt" content="{{image_alt}}">
+  <meta property="og:url" content="{{url}}">
+  <meta property="article:published_time" content="{{date}}">
+  <meta property="article:author" content="{{author}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" type="application/atom+xml" title="DbRover blog" href="feed.xml">
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/logo.svg">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="topbar">
+    <a class="brand" href="../">
+      <img src="../assets/brand/logo.svg" alt="" width="28" height="28">
+      <span>DbRover</span>
+    </a>
+    <nav aria-label="Site">
+      <a href="../manual/">Manual</a>
+      <a href="./" aria-current="page">Blog</a>
+      <a href="../#download">Download</a>
+      <a href="https://github.com/navasvarela/dbrover">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main" class="blog">
+    <article class="post">
+      <header class="post-head">
+        <p class="eyebrow">{{category}}</p>
+        <h1>{{title}}</h1>
+        <p class="lede">{{lede}}</p>
+        <p class="post-meta">By {{author}} · <time datetime="{{date}}">{{date_text}}</time> ·
+          {{minutes}} minute read</p>
+      </header>
+
+      <div class="prose">
+{{body}}
+      </div>
+
+      <aside class="post-end" aria-labelledby="try-title">
+        <h2 id="try-title">Download DbRover</h2>
+        <p>Free, open source, and no account to make.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="../#download">Download v{{version}}</a>
+          <a class="button" href="../manual/">Read the manual</a>
+        </div>
+      </aside>
+    </article>
+  </main>
+
+  <footer>
+    <p>DbRover is MIT or Apache-2.0 licensed. Inter and JetBrains Mono are under the SIL Open
+      Font License. Database logos are from <a href="https://simpleicons.org">Simple Icons</a>
+      and remain their owners' trademarks.</p>
+  </footer>
+</body>
+</html>

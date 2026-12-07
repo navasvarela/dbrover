@@ -47,7 +47,6 @@
   --snowflake: #29b5e8;
   --databricks: #ff6b55;
   --trino: #ff6ed2;
-  --warning: #f2b33d;
   --error: #ff7a7a;
   --glow-strength: 0.22;
   --shadow: 0 24px 60px rgb(0 0 0 / 0.4);
@@ -86,7 +85,6 @@
     --snowflake: #117fb0;
     --databricks: #c82a12;
     --trino: #c0008c;
-    --warning: #985600;
     --error: #c42b42;
     --glow-strength: 0.16;
     --shadow: 0 24px 60px rgb(29 31 38 / 0.18);
@@ -486,15 +484,6 @@ main.blog { display: block; padding-top: 32px; }
 .post-meta { margin: 0; color: var(--text-weak); font-size: 0.9rem; }
 .feed-link { margin: 32px 0 0; text-align: center; color: var(--text-weak); font-size: 0.9rem; }
 
-/* Until the owner picks how posts are signed, the byline shows a marked gap rather than a
-   guess. */
-.byline-placeholder {
-  padding: 0 6px;
-  border-radius: 4px;
-  outline: 1px dashed var(--warning);
-  color: var(--warning);
-}
-
 .post { max-width: 720px; margin: 0 auto; }
 .post-head { margin-bottom: 40px; }
 .post-head .lede { margin: 0; max-width: none; }
@@ -577,7 +566,7 @@ main.blog { display: block; padding-top: 32px; }
   box-shadow: 0 0 0 3px var(--panel), 0 4px 12px rgb(0 0 0 / 0.3);
   transform: translate(-50%, -50%);
 }
-.legend { counter-reset: pin; list-style: none; padding-left: 0 !important; }
+.legend ol { counter-reset: pin; list-style: none; padding-left: 0 !important; }
 .legend li { counter-increment: pin; position: relative; padding-left: 40px; }
 .legend li::before {
   content: counter(pin);
@@ -651,7 +640,6 @@ main.blog { display: block; padding-top: 32px; }
 .d-box.primary { stroke: var(--primary); }
 .d-box.secondary { stroke: var(--secondary); }
 .d-box.error { stroke: var(--error); }
-.d-box.warning { stroke: var(--warning); }
 .d-zone { fill: none; stroke: var(--text-weak); stroke-width: 1.2; stroke-dasharray: 6 5; opacity: 0.6; }
 .d-title { fill: var(--text); font-size: 15px; font-weight: 600; }
 .d-text { fill: var(--text-weak); font-size: 13px; }

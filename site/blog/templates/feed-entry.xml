@@ -1,0 +1,11 @@
+  <entry>
+    <title>{{title}}</title>
+    <id>{{url}}</id>
+    <link rel="alternate" type="text/html" href="{{url}}"/>
+    <published>{{published}}</published>
+    <updated>{{published}}</updated>
+    <author>
+      <name>{{author}}</name>
+    </author>
+    <summary>{{summary}}</summary>
+  </entry>

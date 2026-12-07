@@ -558,13 +558,20 @@ Install both with `cargo install mdbook --version 0.5.4` and
 
 ## Website
 
-`site/build.sh` assembles the website (`site/` plus the manual) into `target/site`, writing a
-version into the page's download links: `DBROVER_SITE_VERSION` if set (the Pages workflow sets it
-to the latest published release), otherwise the workspace version from `Cargo.toml`. The
-workflow's deployments also set `DBROVER_ANALYTICS_TOKEN`, which adds Cloudflare Web Analytics'
-cookie-less beacon to every page; local builds and pull requests leave it out. Preview it with
-`python3 -m http.server -d target/site`. The Pages workflow checks the landing page's links
-with `lychee --offline`, which fails on a link to a file the build didn't produce.
+`site/build.sh` assembles the website (the front page, the blog and the manual) into
+`target/site`, writing a version into the page's download links: `DBROVER_SITE_VERSION` if set
+(the Pages workflow sets it to the latest published release), otherwise the workspace version
+from `Cargo.toml`. The workflow's deployments also set `DBROVER_ANALYTICS_TOKEN`, which adds
+Cloudflare Web Analytics' cookie-less beacon to every page; local builds and pull requests leave
+it out. Preview it with `python3 -m http.server -d target/site`. The Pages workflow checks the
+landing page's and the blog's links with `lychee --offline`, which fails on a link to a file the
+build didn't produce.
+
+The blog's posts are Markdown files in `site/blog/posts`, each with a few lines of front matter
+that `site/blog/build.py` describes. That script renders them, the blog's index and its Atom feed
+with [comrak](https://github.com/kivikakk/comrak) 1.3.0 and Python 3's standard library. Install
+comrak with `cargo install comrak --version 1.3.0`, or take the prebuilt binary for your platform
+from its release, as the Pages workflow does.
 
 ## Coverage
 
