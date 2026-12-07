@@ -288,5 +288,5 @@ make changes, you decide which kinds, project by project.
 ## Try it
 
 DbRover is free and open source, for macOS, Windows and Linux. Download it, add a data source,
-and look around: the [manual](../manual/) walks through each step, and a second post here shows
-how it's built inside.
+and look around: the [manual](../manual/) walks through each step, and [a second
+post](how-dbrover-is-built.html) shows how it's built inside.

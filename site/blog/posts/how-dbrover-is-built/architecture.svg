@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 604" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">DbRover's architecture</title>
+  <desc id="arch-desc">The UI thread runs dbrover-app, which sends Commands to the engine and drains Events from it every frame. The engine runs on a tokio runtime: a command loop routes commands to session tasks, one per data source and one per console, each holding a boxed Connection from one of 17 driver crates, which reach the databases. The engine also uses dbrover-store for data sources, projects, history and the keychain. Crates with no I/O are shared by both sides. The same executable also runs the MCP server and the report worker as processes of their own.</desc>
+  <defs>
+    <marker id="arch-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arch-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head primary" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="arch-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head secondary" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <!-- The UI thread -->
+  <rect class="d-zone" x="16" y="16" width="290" height="330" rx="12"/>
+  <text class="d-zone-label" x="32" y="40">UI thread</text>
+  <rect class="d-box primary" x="32" y="64" width="258" height="136" rx="10"/>
+  <text class="d-code" x="48" y="92">dbrover-app</text>
+  <text class="d-text" x="48" y="116">eframe, egui and egui_dock</text>
+  <text class="d-text" x="48" y="136">owns AppState, alone</text>
+  <text class="d-text" x="48" y="156">explorer, consoles, grid,</text>
+  <text class="d-text" x="48" y="176">charts, dialogs</text>
+  <text class="d-title" x="32" y="236">Every frame</text>
+  <text class="d-text" x="32" y="260">1. drain events with try_recv</text>
+  <text class="d-text" x="32" y="282">2. apply each to AppState</text>
+  <text class="d-text" x="32" y="304">3. draw only what is visible</text>
+  <text class="d-text" x="32" y="326">Never awaits, never blocks.</text>
+
+  <!-- The channels -->
+  <line class="d-line primary" x1="290" y1="112" x2="458" y2="112" marker-end="url(#arch-p)"/>
+  <text class="d-label" x="374" y="102" text-anchor="middle">Command</text>
+  <line class="d-line secondary" x1="458" y1="190" x2="292" y2="190" marker-end="url(#arch-s)"/>
+  <text class="d-label secondary" x="374" y="180" text-anchor="middle">Event</text>
+  <text class="d-small" x="374" y="210" text-anchor="middle">+ request_repaint()</text>
+  <text class="d-small" x="374" y="246" text-anchor="middle">two unbounded</text>
+  <text class="d-small" x="374" y="262" text-anchor="middle">tokio mpsc channels</text>
+
+  <!-- The engine -->
+  <rect class="d-zone" x="440" y="16" width="504" height="330" rx="12"/>
+  <text class="d-zone-label" x="456" y="40">Engine · tokio runtime</text>
+  <rect class="d-box" x="460" y="84" width="208" height="56" rx="10"/>
+  <text class="d-title" x="476" y="108">command loop</text>
+  <text class="d-small" x="476" y="127">routes each command</text>
+  <rect class="d-box" x="460" y="164" width="208" height="56" rx="10"/>
+  <text class="d-title" x="476" y="188">session tasks</text>
+  <text class="d-small" x="476" y="207">one per data source and console</text>
+  <rect class="d-box" x="460" y="244" width="208" height="76" rx="10"/>
+  <text class="d-code" x="476" y="270">Box&lt;dyn Connection&gt;</text>
+  <text class="d-small" x="476" y="290">ResultCursor, CancelHandle</text>
+  <text class="d-small" x="476" y="307">from dbrover-core</text>
+  <line class="d-line" x1="564" y1="140" x2="564" y2="162" marker-end="url(#arch-a)"/>
+  <line class="d-line" x1="564" y1="220" x2="564" y2="242" marker-end="url(#arch-a)"/>
+
+  <rect class="d-box secondary" x="700" y="64" width="228" height="256" rx="10"/>
+  <text class="d-title" x="716" y="90">17 driver crates</text>
+  <text class="d-mono" x="716" y="116">postgres · mysql · sqlite</text>
+  <text class="d-mono" x="716" y="140">sqlserver · duckdb</text>
+  <text class="d-mono" x="716" y="164">clickhouse · redis</text>
+  <text class="d-mono" x="716" y="188">mongodb · cassandra</text>
+  <text class="d-mono" x="716" y="212">elasticsearch · trino</text>
+  <text class="d-mono" x="716" y="236">dynamodb · athena</text>
+  <text class="d-mono" x="716" y="260">bigquery · redshift</text>
+  <text class="d-mono" x="716" y="284">snowflake · databricks</text>
+  <text class="d-small" x="716" y="306">each on its engine's own client</text>
+  <line class="d-line" x1="668" y1="282" x2="698" y2="282" marker-end="url(#arch-a)"/>
+
+  <!-- Below the engine -->
+  <rect class="d-box" x="460" y="372" width="208" height="88" rx="10"/>
+  <text class="d-code" x="476" y="398">dbrover-store</text>
+  <text class="d-small" x="476" y="420">data sources, projects</text>
+  <text class="d-small" x="476" y="437">consoles, history (SQLite)</text>
+  <text class="d-small" x="476" y="454">passwords: OS keychain</text>
+  <line class="d-line" x1="564" y1="346" x2="564" y2="370" marker-end="url(#arch-a)"/>
+  <rect class="d-box" x="700" y="372" width="228" height="88" rx="10"/>
+  <text class="d-title" x="716" y="398">your databases</text>
+  <text class="d-small" x="716" y="420">over TCP, TLS or an SSH tunnel,</text>
+  <text class="d-small" x="716" y="437">HTTPS for cloud APIs, or a file</text>
+  <text class="d-small" x="716" y="454">on this machine</text>
+  <line class="d-line" x1="814" y1="320" x2="814" y2="370" marker-end="url(#arch-a)"/>
+
+  <rect class="d-zone" x="16" y="372" width="410" height="88" rx="12"/>
+  <text class="d-zone-label" x="32" y="396">No I/O, shared by both sides</text>
+  <text class="d-mono" x="32" y="420">core · sql · language · document</text>
+  <text class="d-mono" x="32" y="442">chart · plan · diagram · schema · picture</text>
+
+  <!-- Other processes -->
+  <rect class="d-zone" x="16" y="484" width="928" height="104" rx="12"/>
+  <text class="d-zone-label" x="32" y="508">The same executable, as processes of their own</text>
+  <rect class="d-box primary" x="32" y="522" width="440" height="52" rx="10"/>
+  <text class="d-code" x="48" y="544">dbrover mcp --project analytics</text>
+  <text class="d-small" x="48" y="563">dbrover-mcp: an assistant's tools, over stdin and stdout</text>
+  <rect class="d-box" x="488" y="522" width="440" height="52" rx="10"/>
+  <text class="d-code" x="504" y="544">dbrover report-worker</text>
+  <text class="d-small" x="504" y="563">dbrover-report: one run, stopped alone at its limits</text>
+</svg>

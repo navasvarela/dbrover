@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 812" role="img" aria-labelledby="mcp-title mcp-desc">
+  <title id="mcp-title">How an MCP request is checked</title>
+  <desc id="mcp-desc">At start-up, the server refuses a project that doesn't exist, isn't allowed for MCP or doesn't allow reading, and serves a data source only where the database itself can refuse a write: in its read-only mode, or through an MCP login that may only read. For each call it checks that the data source is in the project, classifies each statement as a read, a write, a schema change, an admin statement or transaction control, refuses anything the project's permissions don't allow, refuses schemas outside the project's list, and refuses what the cost guard holds. What remains runs inside a read-only transaction or as the MCP login, under the statement timeout and the row limit, then is rolled back, or committed for an allowed change. Every call and every refusal is recorded in the history and the log.</desc>
+  <defs>
+    <marker id="mcp-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="mcp-e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head error" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="mcp-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-head primary" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="d-box secondary" x="120" y="16" width="380" height="48" rx="10"/>
+  <text class="d-title" x="310" y="38" text-anchor="middle">An assistant calls a tool</text>
+  <text class="d-mono" x="310" y="56" text-anchor="middle">query { data_source, sql }</text>
+  <line class="d-line" x1="310" y1="64" x2="310" y2="90" marker-end="url(#mcp-a)"/>
+
+  <text class="d-zone-label" x="16" y="112">Once</text>
+  <rect class="d-box" x="120" y="96" width="380" height="76" rx="10"/>
+  <text class="d-title" x="136" y="120">Start-up: is the project served?</text>
+  <text class="d-small" x="136" y="140">It exists, is allowed for MCP, allows reading.</text>
+  <text class="d-small" x="136" y="158">Each data source only where the database can refuse.</text>
+  <line class="d-line error" x1="500" y1="134" x2="558" y2="134" marker-end="url(#mcp-e)"/>
+  <rect class="d-box error" x="560" y="104" width="384" height="60" rx="10"/>
+  <text class="d-small" x="576" y="128">No: the server doesn't start. A database with no</text>
+  <text class="d-small" x="576" y="146">read-only mode is served only through an MCP login.</text>
+  <line class="d-line" x1="310" y1="172" x2="310" y2="202" marker-end="url(#mcp-a)"/>
+
+  <text class="d-zone-label" x="16" y="226">Per call</text>
+  <rect class="d-box" x="120" y="208" width="380" height="48" rx="10"/>
+  <text class="d-title" x="136" y="238">Is the data source in this project?</text>
+  <line class="d-line error" x1="500" y1="232" x2="558" y2="232" marker-end="url(#mcp-e)"/>
+  <rect class="d-box error" x="560" y="210" width="384" height="44" rx="10"/>
+  <text class="d-small" x="576" y="237">No: refused, naming the data sources it has.</text>
+  <line class="d-line" x1="310" y1="256" x2="310" y2="282" marker-end="url(#mcp-a)"/>
+
+  <rect class="d-box" x="120" y="288" width="380" height="96" rx="10"/>
+  <text class="d-title" x="136" y="312">Classify each statement</text>
+  <text class="d-small" x="136" y="332">read · write · schema · admin · transaction,</text>
+  <text class="d-small" x="136" y="350">by the data source's language; inside CTEs,</text>
+  <text class="d-small" x="136" y="368">SELECT INTO, COPY and CALL too.</text>
+  <line class="d-line error" x1="500" y1="336" x2="558" y2="336" marker-end="url(#mcp-e)"/>
+  <rect class="d-box error" x="560" y="282" width="384" height="108" rx="10"/>
+  <text class="d-small" x="576" y="306">query, explain: anything but a read is refused.</text>
+  <text class="d-small" x="576" y="326">execute: each statement needs the project's</text>
+  <text class="d-small" x="576" y="344">write, schema or admin permission. One that</text>
+  <text class="d-small" x="576" y="362">can't be read needs admin; BEGIN and COMMIT</text>
+  <text class="d-small" x="576" y="380">are refused, since each call is a transaction.</text>
+  <line class="d-line" x1="310" y1="384" x2="310" y2="410" marker-end="url(#mcp-a)"/>
+
+  <rect class="d-box" x="120" y="416" width="380" height="48" rx="10"/>
+  <text class="d-title" x="136" y="446">Only schemas the project lists, if any?</text>
+  <line class="d-line error" x1="500" y1="440" x2="558" y2="440" marker-end="url(#mcp-e)"/>
+  <rect class="d-box error" x="560" y="418" width="384" height="44" rx="10"/>
+  <text class="d-small" x="576" y="445">No, or can't tell: refused.</text>
+  <line class="d-line" x1="310" y1="464" x2="310" y2="490" marker-end="url(#mcp-a)"/>
+
+  <rect class="d-box" x="120" y="496" width="380" height="48" rx="10"/>
+  <text class="d-title" x="136" y="526">Within the cost guard?</text>
+  <line class="d-line error" x1="500" y1="520" x2="558" y2="520" marker-end="url(#mcp-e)"/>
+  <rect class="d-box error" x="560" y="492" width="384" height="56" rx="10"/>
+  <text class="d-small" x="576" y="515">A whole-table read or too many bytes: refused,</text>
+  <text class="d-small" x="576" y="533">since nobody is there to be asked.</text>
+  <line class="d-line" x1="310" y1="544" x2="310" y2="570" marker-end="url(#mcp-a)"/>
+
+  <rect class="d-box primary" x="120" y="576" width="380" height="116" rx="10"/>
+  <text class="d-title" x="136" y="600">Run inside the database's guard</text>
+  <text class="d-small" x="136" y="620">a read-only transaction, rolled back after;</text>
+  <text class="d-small" x="136" y="638">or as the MCP login, whose grants only read</text>
+  <text class="d-small" x="136" y="656">under the statement timeout, cut at max_rows</text>
+  <text class="d-small" x="136" y="674">an allowed change: one transaction, committed</text>
+  <line class="d-line error" x1="500" y1="624" x2="558" y2="624" marker-end="url(#mcp-e)"/>
+  <rect class="d-box error" x="560" y="584" width="384" height="80" rx="10"/>
+  <text class="d-small" x="576" y="608">The database itself refuses what the parser</text>
+  <text class="d-small" x="576" y="626">couldn't see, such as SELECT writes_something(),</text>
+  <text class="d-small" x="576" y="644">and a statement past the timeout is cancelled.</text>
+  <line class="d-line" x1="310" y1="692" x2="310" y2="718" marker-end="url(#mcp-a)"/>
+
+  <rect class="d-box" x="120" y="724" width="380" height="72" rx="10"/>
+  <text class="d-title" x="136" y="748">Recorded, then answered</text>
+  <text class="d-small" x="136" y="768">history (marked MCP) and log, refusals too;</text>
+  <text class="d-small" x="136" y="786">rows as text, truncated flag, error details</text>
+  <path class="d-line primary" d="M120,760 L84,760 L84,40 L118,40" marker-end="url(#mcp-p)"/>
+  <text class="d-label" x="76" y="404" text-anchor="middle" transform="rotate(-90 76 404)">the reply</text>
+</svg>

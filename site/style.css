@@ -634,7 +634,7 @@ main.blog { display: block; padding-top: 32px; }
   border-radius: var(--radius);
   background: var(--panel);
 }
-.diagram svg { display: block; width: 100%; min-width: 600px; height: auto; font-family: var(--font); }
+.diagram svg { display: block; width: 100%; min-width: 720px; height: auto; font-family: var(--font); }
 .diagram.small svg { min-width: 0; }
 .d-box { fill: var(--field); stroke: var(--border); stroke-width: 1.5; }
 .d-box.primary { stroke: var(--primary); }
@@ -645,6 +645,10 @@ main.blog { display: block; padding-top: 32px; }
 .d-text { fill: var(--text-weak); font-size: 13px; }
 .d-small { fill: var(--text-weak); font-size: 12px; }
 .d-mono { fill: var(--text-weak); font-family: var(--mono); font-size: 12px; }
+.d-code { fill: var(--text); font-family: var(--mono); font-size: 13px; }
+.d-note { fill: var(--panel); stroke: var(--border); stroke-width: 1; }
+.d-lifeline { stroke: var(--border); stroke-width: 1.5; stroke-dasharray: 4 5; }
+.d-line.dashed { stroke-dasharray: 6 4; }
 .d-zone-label { fill: var(--text-weak); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .d-label { fill: var(--primary); font-size: 12px; font-weight: 600; }
 .d-label.secondary { fill: var(--secondary); }
