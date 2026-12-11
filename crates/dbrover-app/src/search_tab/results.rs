@@ -104,16 +104,18 @@ fn matched(
         .id_salt(("search_table", index))
         .open(Some(open))
         .show(ui, |ui| {
-            for row in rows {
-                row_line(
-                    ui,
-                    row,
-                    planned,
-                    &statement.selected,
-                    search,
-                    data_source,
-                    actions,
-                );
+            for (row_index, row) in rows.iter().enumerate() {
+                ui.push_id(row_index, |ui| {
+                    row_line(
+                        ui,
+                        row,
+                        planned,
+                        &statement.selected,
+                        search,
+                        data_source,
+                        actions,
+                    );
+                });
             }
         });
     if header.header_response.clicked() {
@@ -173,6 +175,12 @@ fn row_line(
     let palette = Palette::for_visuals(ui.visuals());
     let font = TextStyle::Monospace.resolve(ui.style());
     let key = &planned.table.key;
+    let row_id = ui.id().with("row_hovered");
+    let was_hovered = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(row_id).unwrap_or(false));
+    let mut open_clicked = false;
+    let mut button_focused = false;
     let response = ui
         .horizontal(|ui| {
             for (column, name) in selected.iter().enumerate() {
@@ -193,13 +201,24 @@ fn row_line(
                     palette.selection,
                 ));
             }
-            if ui.small_button("Open row").clicked() {
-                actions.extend(open_row(row, planned, selected, data_source));
-            }
+            ui.scope(|ui| {
+                if !was_hovered {
+                    ui.set_opacity(0.0);
+                }
+                let button = ui.small_button("Open row");
+                button_focused = button.has_focus();
+                open_clicked = button.clicked();
+            });
         })
         .response
-        .interact(Sense::click());
-    if response.double_clicked() {
+        .interact(Sense::click())
+        .on_hover_text("Double-click to open the row");
+    let is_hovered = ui.rect_contains_pointer(response.rect) || button_focused;
+    if is_hovered != was_hovered {
+        ui.ctx().data_mut(|d| d.insert_temp(row_id, is_hovered));
+        ui.ctx().request_repaint();
+    }
+    if open_clicked || response.double_clicked() {
         actions.extend(open_row(row, planned, selected, data_source));
     }
 }
