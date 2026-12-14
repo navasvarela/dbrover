@@ -120,6 +120,7 @@ UI: **egui** (via `eframe`) with **egui_dock** for dockable panels.
 | [A well-rounded app](docs/well-rounded.md) | Portable configuration, safety levels, SSH and reconnection, history as an audit trail, grid and file features (proposed) |
 | [Contributing](CONTRIBUTING.md) | How commits, branches and pull requests are named |
 | [ADRs](docs/adr/README.md) | Architecture decision records |
+| [Docs index](docs/README.md) | Complete index of architecture notes, design docs, ADRs, and reviews |
 
 ## Licence
 
