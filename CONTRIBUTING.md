@@ -1,5 +1,7 @@
 # Contributing
 
+See the [docs index](docs/README.md) for architecture notes, testing guides, design docs, and ADRs.
+
 ## Commit messages
 
 Commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):

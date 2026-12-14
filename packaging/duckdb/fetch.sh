@@ -62,6 +62,19 @@ sha256() {
         | cut -d' ' -f1
 }
 
+# GitHub's Windows image windows-2025-vs2026 (20261207) has no unzip in Git Bash, which failed
+# the Windows check on 2026-12-14 (run 48704087250); 7-Zip is still on its PATH.
+unzip_into() {
+    if command -v unzip > /dev/null; then
+        unzip -q -o "$1" -d "$2"
+    elif command -v 7z > /dev/null; then
+        7z x -y -bd -o"$2" "$1" > /dev/null
+    else
+        echo "unpacking $1 needs unzip or 7z" >&2
+        exit 1
+    fi
+}
+
 mkdir -p "$download_dir"
 download_dir=$(cd "$download_dir" && pwd)
 zip="$download_dir/v$version-$archive"
@@ -86,7 +99,7 @@ if [[ ! -f "$zip" ]] || [[ "$(sha256 "$zip")" != "$pinned" ]]; then
 fi
 
 if [[ ! -d "$lib_dir" ]]; then
-    unzip -q -o "$zip" -d "$lib_dir.part"
+    unzip_into "$zip" "$lib_dir.part"
     if [[ "$kind" == static ]]; then
         # DuckDB ships its core, each extension and each third-party library as archives of
         # their own, with references running both ways between them (the core calls the
