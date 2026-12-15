@@ -130,14 +130,18 @@ selection moves and extends with the arrow keys, **Quick open** on ⌘P goes to 
 sources, tables, views and routines by name, with commands after `>`, the consoles' area splits
 into panes from the keyboard, an optional Vim mode in the code editors covers the everyday modes,
 motions, operators, registers, search and `:` commands, checked against Vim itself, and the manual
-lists every fixed key) and
+lists every fixed key),
 v0.45.0 (polish before the launch: every settings page, MCP and project settings included, is
 built from the same rows, forms lose their zebra stripes, checkboxes are square and dialogs never
 grow taller than the window; the manual gains a first-query walk-through, a page on how DbRover
 fits together, a glossary, worked examples on the sample shop in the feature chapters, recipes to
 load a CSV file, fix rows by hand and check a migration, and troubleshooting for the failures
 readers meet most; and dbrover.org has a blog, written in Markdown, with a tour of DbRover and a
-post on how it is built).
+post on how it is built) and
+v0.46.0 (safer AI access and a tidier search: the MCP server refuses changes on a data source
+that is Read-only in DbRover, `dbrover --help` says the server follows the project's permissions,
+explain on Redshift shows its plan as rows of text, and Search data shows **Open row** only on the
+line under the pointer).
 R3's update notice is built, ahead of R2 (see [R3](#r3--updates)).
 Decisions settled on 2026-10-23 (see [Decisions](#decisions)).
 
