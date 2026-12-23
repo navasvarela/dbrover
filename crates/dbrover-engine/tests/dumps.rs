@@ -1124,4 +1124,54 @@ mod without_a_server {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "yesterday's dump");
         engine.shut_down();
     }
+
+    /// A `pg_restore` that leaves a file named `ran` beside itself whenever it is started.
+    fn telltale_pg_restore(folder: &Path) -> (ProgramPaths, PathBuf) {
+        let path = folder.join("pg_restore");
+        let ran = folder.join("ran");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ntouch '{}'\necho 'pg_restore (PostgreSQL) 17.2'\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let programs = ProgramPaths([(Program::PgRestore, path)].into_iter().collect());
+        (programs, ran)
+    }
+
+    fn inspected(
+        engine: &mut TestEngine,
+        file: &Path,
+        programs: &ProgramPaths,
+    ) -> Result<dbrover_engine::DumpFileFound, String> {
+        engine.send(Command::InspectDumpFile {
+            file: file.to_owned(),
+            programs: programs.clone(),
+        });
+        until(engine, |event| match event {
+            Event::DumpFileInspected { result, .. } => Some(result),
+            _ => None,
+        })
+    }
+
+    /// Choosing an archive already runs `pg_restore`, to list what it holds.
+    #[test]
+    fn a_path_from_settings_runs_only_once_trusted_even_to_read_a_file() {
+        let (mut engine, dir) = engine_with(&unreachable_source());
+        let file = dir.path().join("shop.dump");
+        std::fs::write(&file, b"PGDMP\x01\x0f\x00").unwrap();
+        let (programs, ran) = telltale_pg_restore(dir.path());
+
+        let refused = inspected(&mut engine, &file, &programs).unwrap_err();
+        assert!(!ran.exists(), "it ran: {refused}");
+        assert!(refused.contains("isn't trusted to run yet"), "{refused}");
+
+        trust(&mut engine, &programs);
+        inspected(&mut engine, &file, &programs).unwrap();
+        assert!(ran.exists());
+        engine.shut_down();
+    }
 }
