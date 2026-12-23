@@ -683,7 +683,8 @@ mod tests {
         assert!(text.contains("max_rows = 50"), "{text}");
         assert!(text.contains("schemas = [\"public\"]"), "{text}");
         assert!(text.contains("schemas = \"all\""), "{text}");
-        assert!(!file.path().with_extension("toml.tmp").exists());
+        let folder = fs::read_dir(file.path().parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1, "nothing is left beside it");
     }
 
     #[test]

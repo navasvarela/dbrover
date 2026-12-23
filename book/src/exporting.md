@@ -107,8 +107,8 @@ its quoting; moving rows to a different kind of database may need them edited.
 
 While every row is being exported, the toolbar counts them (*Exporting… 125000 rows*), and
 **Cancel export** stops it. A cancelled or failed export leaves no file behind, and never
-replaces a file that was there: the rows go to a file named like the one you chose, plus
-`.partial`, which takes its name only when complete.
+replaces a file that was there: the rows go to a file beside it, named like the one you
+chose and ending in `.partial`, which takes its name only when complete.
 
 Running the query again needs the console's connection, so a result that was still loading
 more rows stops loading (its summary says `rest discarded`); the rows already in the grid stay.
