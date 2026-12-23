@@ -55,8 +55,9 @@ and impersonation aren't supported yet, and say so. The user is the IAM user's n
 shows it: the email address for a user, and the service account's email without
 `.gserviceaccount.com`.
 
-If the sign-in has expired, connecting says to run `gcloud auth application-default login`
-again.
+The token DbRover asks for can only sign in to Cloud SQL, whatever else the account may do. If
+the sign-in has expired, or was made with `--scopes` that leave Cloud SQL out, connecting says to
+run `gcloud auth application-default login` again.
 
 ### Microsoft Entra ID
 
@@ -71,11 +72,16 @@ sign in with it first; an app started from the Finder on a Mac also finds it whe
 puts it. On SQL Server the token signs in by itself, so the **User** field is left as it is; on
 PostgreSQL and MySQL the user is the Entra user's or group's name as the database knows it.
 
-### MySQL needs TLS
+### A token needs TLS
 
-IAM users on MySQL sign in with MySQL's clear-text password plugin, which sends the token as it
-is. DbRover sends it only over TLS that can't fall back to plain text: set **TLS** to `require`
-or `verify-full`, or connecting says so. RDS, Cloud SQL and Azure all offer TLS.
+DbRover sends a token only over TLS that can't fall back to plain text: set **TLS** to `require`
+or `verify-full`, or connecting says so before it asks for a token. RDS, Cloud SQL and Azure all
+offer TLS. Two cases need no change:
+
+- SQL Server's `prefer`, which never falls back.
+- PostgreSQL at `localhost`, where the
+  [Cloud SQL Auth Proxy](google-cloud.md#cloud-sql) listens without TLS and encrypts the rest of
+  the way itself. MySQL needs TLS there too, since its IAM users' plugin sends the token as it is.
 
 ### In `data_sources.toml`
 

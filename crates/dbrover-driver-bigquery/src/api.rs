@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use dbrover_cloud::google::{GoogleError, GoogleSignIn};
+use dbrover_cloud::google::{GoogleError, GoogleSignIn, GoogleTokenUse};
 use dbrover_cloud::{Answer, HttpError, Https};
 use dbrover_core::{GoogleCloudSignIn, Password, Variables};
 use serde::Deserialize;
@@ -121,7 +121,10 @@ impl Api {
     async fn token(&self) -> Result<Option<Password>, ApiError> {
         match &self.bearer {
             Bearer::Google(google) => {
-                Ok(Some(google.cached_token(&ProcessVariables).await?.secret))
+                let token = google
+                    .cached_token(GoogleTokenUse::CloudApis, &ProcessVariables)
+                    .await?;
+                Ok(Some(token.secret))
             }
             Bearer::Nobody => Ok(None),
         }
