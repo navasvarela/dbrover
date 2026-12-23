@@ -9,6 +9,7 @@ use dbrover_core::{DumpEngine, RestoreOptions, TableName};
 use crate::arguments::{ArgumentError, RunFiles};
 use crate::connection::Target;
 use crate::dump_file::DumpFileKind;
+use crate::sql_filter::Owners;
 use crate::version::Version;
 
 /// What a restore is, as far as the program's arguments go.
@@ -36,12 +37,13 @@ pub enum Input {
     Stdin { gzip: bool, filter: LineFilter },
 }
 
-/// What DbRover takes out of plain SQL on its way to the program.
+/// What DbRover changes in plain SQL on its way to the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineFilter {
     Nothing,
-    /// PostgreSQL's owners and privileges ([`crate::OwnerFilter`]).
-    Owners,
+    /// `psql`'s commands, never run, and PostgreSQL's owners and privileges
+    /// ([`crate::PsqlFilter`]).
+    Psql(Owners),
     /// MySQL's and MariaDB's `DEFINER` clauses ([`crate::DefinerFilter`]).
     Definers,
 }
@@ -169,11 +171,11 @@ fn psql(
         environment: password_file(files),
         input: Input::Stdin {
             gzip,
-            filter: if spec.options.leave_out_owners {
-                LineFilter::Owners
+            filter: LineFilter::Psql(if spec.options.leave_out_owners {
+                Owners::LeaveOut
             } else {
-                LineFilter::Nothing
-            },
+                Owners::Keep
+            }),
         },
     })
 }
@@ -184,6 +186,9 @@ fn psql(
 fn mysql(spec: &RestoreSpec<'_>, target: &Target, files: &RunFiles, gzip: bool) -> RestoreCommand {
     let mut shown = target.mysql_options(spec.engine);
     shown.push("--default-character-set=utf8mb4".to_owned());
+    // Of the client's own commands, only `DELIMITER` and the character set's are then run from
+    // its standard input: not `system` or `\!`, which a dump could hold too.
+    shown.push("--binary-mode".to_owned());
     shown.push(target.database.clone());
     // `--defaults-file` must come first, or the clients refuse it.
     let arguments = std::iter::once(format!("--defaults-file={}", files.secret.display()))
@@ -346,7 +351,7 @@ mod tests {
             command.input,
             Input::Stdin {
                 gzip: true,
-                filter: LineFilter::Owners
+                filter: LineFilter::Psql(Owners::LeaveOut)
             }
         );
     }
@@ -371,6 +376,7 @@ mod tests {
                 "--protocol=TCP",
                 "--ssl-mode=DISABLED",
                 "--default-character-set=utf8mb4",
+                "--binary-mode",
                 "shop_restored"
             ]
         );
