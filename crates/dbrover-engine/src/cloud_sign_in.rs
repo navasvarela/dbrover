@@ -4,17 +4,18 @@
 //! credentials API names the database user the password is for (C7b).
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use dbrover_cloud::TokenCache;
 use dbrover_cloud::aws::{AwsCredentials, AwsError, AwsSignIn};
 use dbrover_cloud::entra::{EntraError, EntraResource, EntraSignIn, EntraTool};
-use dbrover_cloud::google::{GoogleError, GoogleSignIn};
+use dbrover_cloud::google::{GoogleError, GoogleSignIn, GoogleTokenUse};
 use dbrover_cloud::rds::{self, RdsDatabase};
 use dbrover_cloud::redshift::{self, RedshiftDatabase, RedshiftError};
 use dbrover_core::{
     AzureTool, CloudSignIn, DriverError, DriverKind, Password, RedshiftSignIn, RedshiftSignInError,
-    ServerConfig,
+    ServerConfig, TlsMode,
 };
 
 use crate::environment::ProcessEnvironment;
@@ -26,6 +27,11 @@ pub enum CloudSignInError {
          its settings"
     )]
     Both,
+    #[error(
+        "a cloud sign-in sends its token to the server, so it needs TLS that can't fall back to \
+         plain text: set TLS to require or verify-full"
+    )]
+    NeedsTls,
     #[error(transparent)]
     Aws(#[from] AwsError),
     #[error(transparent)]
@@ -72,12 +78,17 @@ pub(crate) struct DatabaseLogin {
 ///
 /// # Errors
 ///
-/// [`CloudSignInError`] with the provider's reason when no token can be had.
+/// [`CloudSignInError::NeedsTls`], before anything is asked for, when the token could cross the
+/// network in plain text; otherwise [`CloudSignInError`] with the provider's reason when no
+/// token can be had.
 pub(crate) async fn login(
     sign_in: &CloudSignIn,
     server: &ServerConfig,
     driver: DriverKind,
 ) -> Result<DatabaseLogin, CloudSignInError> {
+    if !is_this_computer(&server.host) && !always_encrypts(&server.tls, driver) {
+        return Err(CloudSignInError::NeedsTls);
+    }
     if let (
         CloudSignIn::Aws {
             profile, region, ..
@@ -91,6 +102,27 @@ pub(crate) async fn login(
         user: None,
         password: password(sign_in, server, driver).await?,
     })
+}
+
+/// Whether `host` is the computer the connection is made from. The Cloud SQL Auth Proxy listens
+/// there without TLS, and encrypts what it sends on. Through an SSH tunnel it is the SSH server,
+/// and SSH encrypts the way to it.
+fn is_this_computer(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+/// Whether `driver` sends a password over TLS or not at all, whatever the server says it can do.
+fn always_encrypts(tls: &TlsMode, driver: DriverKind) -> bool {
+    match tls {
+        TlsMode::Disable => false,
+        // SQL Server's `prefer` differs from `require` in name only: `tiberius` gives up on a
+        // server that won't encrypt.
+        TlsMode::Prefer => driver == DriverKind::SqlServer,
+        TlsMode::Require | TlsMode::VerifyFull { .. } => true,
+    }
 }
 
 /// A user and password from Redshift's credentials API, asked for on every connection: they
@@ -152,7 +184,9 @@ async fn password(
             let google = GoogleSignIn {
                 credentials_file: credentials_file.clone(),
             };
-            google.cached_token(&ProcessEnvironment).await?
+            google
+                .cached_token(GoogleTokenUse::DatabaseLogin, &ProcessEnvironment)
+                .await?
         }
         CloudSignIn::Entra { tool, tenant } => {
             let entra = EntraSignIn {
@@ -176,4 +210,54 @@ async fn password(
         }
     };
     Ok(token.secret)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_this_computer_is_reached_without_tls() {
+        for (host, expected) in [
+            ("localhost", true),
+            ("LocalHost", true),
+            ("127.0.0.1", true),
+            ("127.0.0.2", true),
+            ("::1", true),
+            ("10.0.0.5", false),
+            ("0.0.0.0", false),
+            ("localhost.example.com", false),
+            ("127.0.0.1.example.com", false),
+            ("", false),
+        ] {
+            assert_eq!(is_this_computer(host), expected, "{host}");
+        }
+    }
+
+    #[test]
+    fn a_tls_mode_that_can_fall_back_to_plain_text_doesnt_always_encrypt() {
+        let verified = TlsMode::VerifyFull { ca_file: None };
+        for (tls, postgres, sql_server) in [
+            (TlsMode::Disable, false, false),
+            (TlsMode::Prefer, false, true),
+            (TlsMode::Require, true, true),
+            (verified, true, true),
+        ] {
+            assert_eq!(
+                always_encrypts(&tls, DriverKind::Postgres),
+                postgres,
+                "{tls:?}"
+            );
+            assert_eq!(
+                always_encrypts(&tls, DriverKind::Mysql),
+                postgres,
+                "{tls:?}"
+            );
+            assert_eq!(
+                always_encrypts(&tls, DriverKind::SqlServer),
+                sql_server,
+                "{tls:?}"
+            );
+        }
+    }
 }
