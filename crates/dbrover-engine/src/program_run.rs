@@ -3,7 +3,6 @@
 //! program on threads of its own, its stderr read for progress, a file streamed to its stdin or
 //! from its stdout, until it ends or is cancelled.
 
-use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,7 +13,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dbrover_core::{DataSource, DumpEngine, Password, describe_error};
-use dbrover_dump::{DefinerFilter, LineFilter, OwnerFilter, SecretError, Target};
+use dbrover_dump::{
+    DefinerFilter, LineFilter, PsqlFilter, SecretError, SqlFilter, Target, Unchanged,
+};
 use dbrover_store::SecretStore;
 
 use crate::Event;
@@ -510,22 +511,29 @@ fn send(
 
 /// Copies a dump line by line, through `filter`.
 fn lines(mut from: impl BufRead, to: &mut impl Write, filter: LineFilter) -> io::Result<()> {
-    let mut owners = OwnerFilter::default();
-    let mut definers = DefinerFilter;
+    let mut filter = sql_filter(filter);
     let mut line = Vec::new();
-    loop {
+    let mut sent = Vec::new();
+    filter.start(&mut sent);
+    while from.read_until(b'\n', &mut line)? > 0 {
+        filter.line(&line, &mut sent);
+        to.write_all(&sent)?;
+        sent.clear();
         line.clear();
-        if from.read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
+    }
+    filter.finish(&mut sent);
+    to.write_all(&sent)
+}
+
+fn sql_filter(filter: LineFilter) -> Box<dyn SqlFilter> {
+    match filter {
+        LineFilter::Nothing => Box::new(Unchanged),
+        LineFilter::Psql(owners) => {
+            // Random, and new for each run, so that no dump can hold it.
+            let key = uuid::Uuid::new_v4().simple().to_string();
+            Box::new(PsqlFilter::new(owners, key))
         }
-        let kept = match filter {
-            LineFilter::Nothing => Some(Cow::Borrowed(line.as_slice())),
-            LineFilter::Owners => owners.apply(&line),
-            LineFilter::Definers => Some(definers.apply(&line)),
-        };
-        if let Some(kept) = kept {
-            to.write_all(&kept)?;
-        }
+        LineFilter::Definers => Box::new(DefinerFilter::default()),
     }
 }
 

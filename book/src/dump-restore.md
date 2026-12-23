@@ -122,6 +122,12 @@ engine wrote it, and for a PostgreSQL archive its tables and the versions of the
   leaves nothing behind. MySQL can't: it commits each `CREATE` as it runs it, so a failed
   restore leaves what it did, and a new database is what makes it safe to try again.
 
+A plain SQL dump is run as SQL only. `psql`, `mysql` and `mariadb` have commands of their own,
+such as `\!`, which runs a program, and one written in a dump stops the restore. So a dump that
+changes database part-way with `\connect`, as `pg_dump --create` and `pg_dumpall` write, can't be
+restored here. `psql` needs to be able to refuse them: 13.22, 14.19, 15.14, 16.10, 17.6, or 18 and
+later.
+
 Restores stop at the first error, and the status bar shows the program's last lines. A view or
 trigger whose definition names its own database, as `shop.orders`, is restored into that
 database, as the dump wrote it.

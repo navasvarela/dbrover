@@ -667,6 +667,100 @@ fn restores_each_format_into_a_new_database() {
     engine.shut_down();
 }
 
+/// Comments that hold what **Leave out owners and privileges** looks for come back as they were,
+/// and none of their text runs.
+#[test]
+fn restores_comments_that_read_like_privileges() {
+    let (Some(server), Some(clients)) = (postgres_test_server(), clients()) else {
+        return;
+    };
+    let fixture = Fixture::create(&server, "comments");
+    let mut owner = fixture.owner();
+    fixture.execute(
+        &mut *owner,
+        "COMMENT ON TABLE customers IS E'notes\nGRANT x'",
+    );
+    fixture.execute(
+        &mut *owner,
+        "COMMENT ON COLUMN customers.name IS '; CREATE TABLE injected (); --'",
+    );
+    drop(owner);
+    let data_source = fixture.data_source(fixture.config.clone());
+    let (mut engine, dir) = start_engine(&data_source);
+    let file = dir.path().join("shop.sql");
+    engine.send(Command::StartDump(dump_run(
+        1,
+        &data_source,
+        &fixture,
+        DumpScope::Database,
+        DumpFormat::Sql,
+        file.clone(),
+        program_paths(&clients),
+    )));
+    ended(&mut engine, DumpRunId(1)).unwrap();
+
+    let database = format!("{}_r1", fixture.database);
+    engine.send(Command::StartRestore(restore_run(
+        2,
+        &data_source,
+        &fixture,
+        file,
+        RestoreTarget::NewDatabase(database.clone()),
+        program_paths(&clients),
+    )));
+    restored(&mut engine, DumpRunId(2)).unwrap();
+
+    let comments = "SELECT obj_description('customers'::regclass) || '|' || \
+                    col_description('customers'::regclass, 2) || '|' || \
+                    (to_regclass('injected') IS NULL)";
+    assert_eq!(
+        query(&clients, &server, &database, comments),
+        "notes\nGRANT x|; CREATE TABLE injected (); --|true"
+    );
+    engine.shut_down();
+}
+
+/// A dump is run as SQL only: a `psql` command in it stops the restore, and isn't run.
+#[test]
+fn refuses_a_psql_command_in_a_dump() {
+    let (Some(server), Some(clients)) = (postgres_test_server(), clients()) else {
+        return;
+    };
+    let fixture = Fixture::create(&server, "commands");
+    let data_source = fixture.data_source(fixture.config.clone());
+    let (mut engine, dir) = start_engine(&data_source);
+    let ran = dir.path().join("ran");
+    let file = dir.path().join("shop.sql");
+    std::fs::write(
+        &file,
+        format!(
+            "--\n-- PostgreSQL database dump\n--\n\n\\restrict theirs\nSELECT 1;\n\
+             \\unrestrict theirs\n\\! touch '{}'\n",
+            ran.display()
+        ),
+    )
+    .unwrap();
+
+    engine.send(Command::StartRestore(restore_run(
+        1,
+        &data_source,
+        &fixture,
+        file,
+        RestoreTarget::NewDatabase(format!("{}_r1", fixture.database)),
+        program_paths(&clients),
+    )));
+    let failure = restored(&mut engine, DumpRunId(1)).unwrap_err();
+    let DumpFailure::Exited { stderr, .. } = &failure else {
+        panic!("{failure:?}");
+    };
+    assert!(
+        stderr.contains("backslash commands are restricted"),
+        "{stderr}"
+    );
+    assert!(!ran.exists(), "the command ran");
+    engine.shut_down();
+}
+
 /// Some tables of an archive only.
 #[test]
 fn restores_chosen_tables_of_an_archive() {

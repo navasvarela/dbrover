@@ -150,6 +150,8 @@ impl Fixture {
             // restored by the test's login only once DEFINER is left out.
             format!("USE {database}"),
             "CREATE DEFINER = 'root'@'%' VIEW named AS SELECT name FROM customers".to_owned(),
+            // A name that reads like the clause, which is left as it is.
+            "CREATE DEFINER = 'root'@'%' VIEW aliased AS SELECT 1 AS `DEFINER='a'@'b'`".to_owned(),
             "CREATE DEFINER = 'root'@'%' TRIGGER upper_name BEFORE INSERT ON customers \
              FOR EACH ROW SET NEW.name = UPPER(NEW.name)"
                 .to_owned(),
@@ -268,7 +270,9 @@ fn restored(engine: &mut TestEngine, run: DumpRunId) -> Result<RestoreDone, Dump
 const CHECK: &str = "SELECT CONCAT_WS('|', \
      (SELECT GROUP_CONCAT(name ORDER BY id) FROM {db}.customers), \
      (SELECT HEX(photo) FROM {db}.customers WHERE id = 1), \
-     (SELECT COUNT(*) FROM {db}.named))";
+     (SELECT COUNT(*) FROM {db}.named), \
+     (SELECT COLUMN_NAME FROM information_schema.COLUMNS \
+      WHERE TABLE_SCHEMA = '{db}' AND TABLE_NAME = 'aliased'))";
 
 #[test]
 fn dumps_and_restores_each_family_with_its_own_programs() {
@@ -282,7 +286,7 @@ fn dumps_and_restores_each_family_with_its_own_programs() {
         let original = fixture
             .value(&CHECK.replace("{db}", &fixture.database))
             .unwrap();
-        assert_eq!(original, "Kate O'Brien,Zoë|00FF0A0D|2");
+        assert_eq!(original, "Kate O'Brien,Zoë|00FF0A0D|2|DEFINER='a'@'b'");
 
         for (n, format) in [(1_u64, DumpFormat::Sql), (2, DumpFormat::SqlGz)] {
             let file = dir
@@ -384,6 +388,53 @@ fn a_restore_that_keeps_definers_fails_without_the_privilege_to() {
             stderr.contains("SUPER") || stderr.contains("SET_USER_ID") || stderr.contains("denied"),
             "{stderr}"
         );
+        engine.shut_down();
+    }
+}
+
+/// A dump is run as SQL only: a client command in it stops the restore, and isn't run.
+#[test]
+fn refuses_a_client_command_in_a_dump() {
+    let Some(clients) = clients() else {
+        return;
+    };
+    for (server, _) in mysql_test_servers() {
+        let fixture = Fixture::create(&server, "commands");
+        let (mut engine, data_source, dir) =
+            start_engine(&fixture, &programs(&clients, fixture.engine));
+        let ran = dir.path().join("ran");
+        let file = dir.path().join("shop.sql");
+        std::fs::write(
+            &file,
+            format!(
+                "-- {} dump 10.13  Distrib 8.4.3\n\nSELECT 1;\n\\! touch {}\n",
+                match fixture.engine {
+                    DumpEngine::MariaDb => "MariaDB",
+                    _ => "MySQL",
+                },
+                ran.display()
+            ),
+        )
+        .unwrap();
+        engine.send(Command::StartRestore(Box::new(RestoreRun {
+            run: DumpRunId(1),
+            request: RestoreRequest {
+                data_source: data_source.id,
+                file,
+                target: RestoreTarget::NewDatabase(format!("{}_r1", fixture.database)),
+                tables: None,
+                options: RestoreOptions::default(),
+            },
+            server: fixture.server.clone(),
+            programs: programs(&clients, fixture.engine),
+        })));
+        let failure = restored(&mut engine, DumpRunId(1)).unwrap_err();
+        assert!(
+            matches!(failure, DumpFailure::Exited { .. }),
+            "{} {failure:?}",
+            fixture.engine
+        );
+        assert!(!ran.exists(), "the command ran on {}", fixture.engine);
         engine.shut_down();
     }
 }

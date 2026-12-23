@@ -185,7 +185,8 @@ The server's version is already known: every connection reports it (`ServerInfo:
   restore it picks one at least as new as the archive's maker, which the file's header says.
   `psql` reads any plain dump, but a plain dump made for a newer server can hold statements an
   older one refuses (for example a `SET` of a setting it doesn't have); the dialog says when the
-  file's server is newer than the target.
+  file's server is newer than the target. A `psql` without `\restrict` (before 13.22, 14.19, 15.14,
+  16.10, 17.6 and 18) isn't used, since it would run the commands written in a dump.
 - **MySQL and MariaDB:** each family's own client, decided by the server (`ServerInfo::product`):
   `mysqldump` for MySQL, `mariadb-dump` for MariaDB. Across families they half work: MySQL 8's
   `mysqldump` reads `information_schema.COLUMN_STATISTICS`, which MariaDB doesn't have, and
@@ -319,6 +320,12 @@ runs do; neither ever holds the password, which is only in the file.
   ignored on restore* at the end) and `-v ON_ERROR_STOP=1` for `psql`; **All or nothing** is
   `--single-transaction` for both, which `pg_restore` can't combine with **Jobs**. **Drop each
   object first** is `--clean --if-exists`, offered only into an existing database.
+- **A plain dump's text on restore** is followed as `psql` reads it, through strings, quoted
+  names, dollar quotes, comments and `COPY` rows, since any of them can hold a line that reads
+  like a `GRANT`. **Leave out owners and privileges** takes out whole statements only.
+- **Only SQL is run from a plain dump.** DbRover sends `\restrict` with a random key first, after
+  which `psql` refuses every command but `\unrestrict` with that key. The dump's own pair, which
+  `pg_dump` writes with a key of the dump's, is left out: inside DbRover's it would be refused.
 - **Chosen tables on restore** are read from the archive's table of contents (`pg_restore
   --list`), and restored through a list file (`--use-list`) holding the schemas, types and
   functions too, so a restored table's columns have their types.
@@ -344,7 +351,10 @@ One format, plain SQL (`.sql`, `.sql.gz`), made by `mysqldump` or `mariadb-dump`
 - **Owners on restore:** views, routines, triggers and events carry a `DEFINER` naming the
   account that made them, which a restore by another account fails on without `SET_USER_ID` or
   `SUPER`. **Leave out owners** removes the `DEFINER` clauses from the SQL as DbRover sends it to
-  the client, by a rule golden tested on both families' output. (Question 4.)
+  the client: only after a statement's `CREATE`, and never in a string, a quoted name, a comment or
+  a routine, whose text is followed in the `sql_mode` the dump sets for it. (Question 4.)
+- **Only SQL is run from a dump:** `--binary-mode` turns off the client's own commands on its
+  standard input, but for `DELIMITER` and the character set's, in every version of both families.
 
 ### SQLite and DuckDB
 
@@ -517,7 +527,7 @@ Redshift, is where an `UNLOAD` handoff belongs. Synapse and Fabric wait with SQL
   arguments for each engine, format and option (the PostgreSQL connection string and its
   escaping, the pattern quoting, MySQL's options and the MariaDB spellings), the password and
   option file's contents and escaping, reading a file's kind and an archive's table of contents
-  (`pg_restore --list` output), the `DEFINER` filter, and the progress read from each program's
+  (`pg_restore --list` output), the filters a plain dump is sent through, and the progress read from each program's
   verbose lines. No I/O but reading files it is given, so it is tested with fixtures of each
   program's real output, as `dbrover-export` is tested on its formats.
 - **`dbrover-engine`:** `Command::StartDump`, `StartRestore`, `CancelBackground` (the run's id),
