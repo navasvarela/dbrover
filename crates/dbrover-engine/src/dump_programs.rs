@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use dbrover_dump::{FoundProgram, Program, ProgramVersion, RealFolders, SearchContext};
+use dbrover_store::{TrustedCommand, TrustedCommands};
+use tokio::sync::watch;
 
 /// How long a program has to print its version. Chosen, not measured: `--version` answers at
 /// once, and a copy that hangs (a wrapper waiting on something) is left out rather than
@@ -32,6 +34,19 @@ impl ProgramPaths {
                 .collect(),
         )
     }
+}
+
+/// A path set in Settings that isn't trusted to run on this machine, as one that came with a
+/// copied or synced settings folder isn't.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "{} at {}, set in Settings, isn't trusted to run yet; trust it in Settings › Dumps",
+    program.name(),
+    path.display()
+)]
+pub struct UntrustedProgram {
+    pub program: Program,
+    pub path: PathBuf,
 }
 
 /// What the Dump and Restore dialogs ask of the engine: the program a run would use, so the
@@ -70,11 +85,18 @@ impl ProgramVersions {
     /// Every copy of `programs` that runs and says its version: the path set in Settings for a
     /// program alone when there is one, otherwise every copy `PATH` and the installers'
     /// folders hold.
+    ///
+    /// # Errors
+    ///
+    /// [`UntrustedProgram`] for a path set in Settings that `trusted` doesn't hold, before any
+    /// copy runs: asking a program its version runs it too.
     pub(crate) async fn find(
         &self,
         programs: &[Program],
         paths: &ProgramPaths,
-    ) -> Vec<FoundProgram> {
+        trusted: &watch::Receiver<TrustedCommands>,
+    ) -> Result<Vec<FoundProgram>, UntrustedProgram> {
+        check_trusted(programs, paths, &trusted.borrow())?;
         let mut found = Vec::new();
         for &program in programs {
             let candidates = match paths.0.get(&program) {
@@ -91,7 +113,7 @@ impl ProgramVersions {
                 }
             }
         }
-        found
+        Ok(found)
     }
 
     async fn version(&self, path: &Path) -> Option<ProgramVersion> {
@@ -113,6 +135,26 @@ impl ProgramVersions {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(path.to_owned(), Known { modified, version });
         version
+    }
+}
+
+fn check_trusted(
+    programs: &[Program],
+    paths: &ProgramPaths,
+    trusted: &TrustedCommands,
+) -> Result<(), UntrustedProgram> {
+    let untrusted = programs
+        .iter()
+        .filter_map(|&program| Some((program, paths.0.get(&program)?)))
+        .find(|(program, path)| {
+            !trusted.contains(&TrustedCommand::dump_program(program.setting_key(), path))
+        });
+    match untrusted {
+        Some((program, path)) => Err(UntrustedProgram {
+            program,
+            path: path.clone(),
+        }),
+        None => Ok(()),
     }
 }
 

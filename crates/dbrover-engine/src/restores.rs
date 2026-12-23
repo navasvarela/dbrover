@@ -123,7 +123,11 @@ async fn list_archive(
     services: &ProgramServices,
     paths: &ProgramPaths,
 ) -> Result<ArchiveContents, String> {
-    let found = services.versions.find(&[Program::PgRestore], paths).await;
+    let found = services
+        .versions
+        .find(&[Program::PgRestore], paths, &services.trusted)
+        .await
+        .map_err(|untrusted| untrusted.to_string())?;
     let newest = found
         .iter()
         .filter(|copy| copy.version.family == dbrover_dump::ClientFamily::Postgres)
