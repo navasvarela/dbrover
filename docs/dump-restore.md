@@ -355,7 +355,10 @@ Both run inside DbRover, so no program is needed:
   and offers to add it as a data source. Writing over an open SQLite file isn't offered.
 - **DuckDB:** `EXPORT DATABASE '<folder>' (FORMAT parquet)` (or CSV) writes the schema, a load
   script and one file per table; a restore is `IMPORT DATABASE` into a new DuckDB file. An
-  attached database (RS7) is dumped as its own.
+  attached database (RS7) is dumped as its own. The import runs the export's `schema.sql` and
+  `load.sql` as they are written, so it runs locked down like a report's workspace: it reaches
+  the export's folder and the new file, loads no extension and can't change its settings. A
+  folder that holds a link is refused, since DuckDB creates a missing file where a link leads.
 
 ## Restore safety
 
