@@ -59,7 +59,6 @@ mod transfer;
 mod tunnels;
 mod updater;
 mod value_files;
-mod whole_file;
 
 pub use data_search::{
     BilledCost, PlannedTable, SearchEnd, SearchLimits, SearchPlan, SearchQuestion, SearchRequest,
@@ -109,4 +108,3 @@ pub use updater::{
     InstallError, InstallSupport, InstalledUpdate, PackagerInstaller, Restart, StagedInstaller,
     UpdateInstaller,
 };
-pub use whole_file::write_whole;

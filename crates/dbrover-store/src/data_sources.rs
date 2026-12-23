@@ -225,7 +225,8 @@ mod tests {
         assert_eq!(file.load().unwrap(), data_sources);
         let text = fs::read_to_string(file.path()).unwrap();
         assert!(text.starts_with("# DbRover data sources."), "{text}");
-        assert!(!file.path().with_extension("toml.tmp").exists());
+        let folder = fs::read_dir(file.path().parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1, "nothing is left beside it");
     }
 
     #[test]

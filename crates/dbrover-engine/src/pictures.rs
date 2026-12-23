@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use dbrover_core::describe_error;
+use dbrover_export::write_whole;
 
-use crate::whole_file::write_whole;
 use crate::{Event, Picture};
 
 /// Writes a picture to `path`: beside it first, renamed into place once whole, so

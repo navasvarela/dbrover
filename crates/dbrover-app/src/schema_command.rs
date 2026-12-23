@@ -51,7 +51,7 @@ fn snapshot(args: &SnapshotArgs) -> Result<(), String> {
     let schema = block_on(settings.read(&args.data_source, &args.schema))?;
     let text = write_snapshot(&schema);
     match &args.output {
-        Some(path) => dbrover_engine::write_whole(path, text.as_bytes())
+        Some(path) => dbrover_export::write_whole(path, text.as_bytes())
             .map_err(|error| format!("could not write {}: {error}", path.display())),
         None => print(&text),
     }

@@ -351,6 +351,27 @@ fn leaves_the_chosen_file_alone_until_finished_and_when_abandoned() {
     );
 }
 
+/// In a folder that came from someone else, a link can wait beside the file chosen.
+#[cfg(unix)]
+#[test]
+fn writes_through_no_link_left_beside_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let target = elsewhere.path().join("target");
+    std::fs::write(&target, "before").unwrap();
+    let path = dir.path().join("rows.csv");
+    let link = dir.path().join("rows.csv.partial");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let (columns, rows) = sample();
+
+    export_rows(&path, &spec(ExportFormat::Csv), &columns, &rows).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "before");
+    assert!(link.is_symlink(), "the link is the folder's own");
+    assert!(!path.is_symlink());
+    assert!(std::fs::metadata(&path).unwrap().len() > 0);
+}
+
 #[test]
 fn stages_a_whole_file_and_puts_it_in_place_or_removes_it() {
     let dir = tempfile::tempdir().unwrap();
