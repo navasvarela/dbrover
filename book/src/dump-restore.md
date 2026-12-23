@@ -126,7 +126,10 @@ Restores stop at the first error, and the status bar shows the program's last li
 trigger whose definition names its own database, as `shop.orders`, is restored into that
 database, as the dump wrote it.
 
-SQLite and DuckDB restore into a new file, by default beside the dump, never over one.
+SQLite and DuckDB restore into a new file, by default beside the dump, never over one. A DuckDB
+export is SQL that DuckDB runs, so while it is restored it can read and write only its own folder
+and the new file, and loads no extension: one that needs `inet`, say, can't be restored here, nor
+one with a link in its folder.
 
 ### It always asks
 

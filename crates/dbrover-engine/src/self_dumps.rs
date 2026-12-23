@@ -14,8 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use dbrover_core::{
-    Connection, DataSource, DuckDbConfig, DuckDbDatabase, DumpEngine, DumpFormat, Quoting,
-    RestoreTarget, describe_error,
+    Connection, DataSource, DumpEngine, DumpFormat, Quoting, RestoreTarget, describe_error,
 };
 use dbrover_dump::DumpFileKind;
 use dbrover_store::{HistoryEntry, HistoryOutcome, HistorySource};
@@ -154,12 +153,11 @@ pub(crate) async fn restore(
             ("copy".to_owned(), copied)
         }
         (DumpEngine::DuckDb, DumpFileKind::DuckDbExport) => {
-            let statement = format!(
-                "IMPORT DATABASE {}",
-                Quoting::STANDARD.string_literal(&run.request.file.to_string_lossy())
-            );
-            let imported = import(&partial, &statement).await;
-            (statement, imported)
+            let folder = &run.request.file;
+            let imported = dbrover_driver_duckdb::import_database(&partial, folder)
+                .await
+                .map_err(|error| DumpFailure::Files(describe_error(&error)));
+            (dbrover_driver_duckdb::import_statement(folder), imported)
         }
         _ => {
             return Err(DumpFailure::Arguments(
@@ -220,29 +218,6 @@ pub(crate) async fn restore(
         },
     });
     result
-}
-
-/// Creates a DuckDB database at `path` and imports an export into it.
-async fn import(path: &Path, statement: &str) -> Result<(), DumpFailure> {
-    let files = |error: dbrover_core::DriverError| DumpFailure::Files(describe_error(&error));
-    dbrover_driver_duckdb::create_database(path)
-        .await
-        .map_err(files)?;
-    let config = DuckDbConfig::new(DuckDbDatabase::File {
-        path: path.to_owned(),
-        read_only: false,
-    });
-    let mut connection = dbrover_driver_duckdb::connect(&config)
-        .await
-        .map_err(files)?;
-    let imported = async {
-        let cursor = connection.execute(statement).await?;
-        cursor.finish().await
-    }
-    .await;
-    // Closed before the rename, so the file is whole on disk and DuckDB's lock is gone.
-    drop(connection);
-    imported.map(|_| ()).map_err(files)
 }
 
 #[cfg(test)]
