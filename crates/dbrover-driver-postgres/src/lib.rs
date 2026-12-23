@@ -202,7 +202,11 @@ impl Server {
             .connect(self.tls.clone())
             .await
             .map_err(connect_error)?;
+        let escapes_backslashes = connection.parameter(PLAIN_BACKSLASHES) == Some("off");
         let connection_task = tokio::spawn(drive_connection(connection, database.to_owned()));
+        if escapes_backslashes {
+            read_backslashes_plainly(&client, database).await?;
+        }
         if let Some(limit) = self.config.stop_after {
             client
                 .simple_query(&time_limit::set_statement(limit))
@@ -213,6 +217,29 @@ impl Server {
             client,
             connection_task,
         })
+    }
+}
+
+/// The setting that says whether a backslash in a plain string is a character like any other,
+/// as standard SQL has it, or escapes the next one. The server reports it when a connection
+/// opens, and a pooler keeps it for the client (PgBouncer tracks it).
+const PLAIN_BACKSLASHES: &str = "standard_conforming_strings";
+
+/// Has the session read a backslash in a plain string as a character. DbRover writes strings
+/// so, and reads them so to tell what a statement does; with the setting off, a string would
+/// end somewhere else for the server.
+///
+/// A server that keeps the setting off is connected to all the same: Redshift isn't known to
+/// take it.
+async fn read_backslashes_plainly(client: &Client, database: &str) -> Result<(), DriverError> {
+    let set = format!("SET {PLAIN_BACKSLASHES} = on");
+    match client.simple_query(&set).await {
+        Ok(_) => Ok(()),
+        Err(error) if is_lost(&error) => Err(connect_error(error)),
+        Err(error) => {
+            tracing::warn!(database, error = %error, "the server keeps {PLAIN_BACKSLASHES} off");
+            Ok(())
+        }
     }
 }
 
@@ -1494,6 +1521,41 @@ mod tests {
             |message| matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("1s"))
         ));
         Box::new(connection).close().await.unwrap();
+    }
+
+    /// The setting decides where a string with a backslash in it ends. A database can turn it
+    /// off for everyone who connects, and DbRover reads and writes strings as if it were on.
+    #[tokio::test]
+    async fn a_backslash_is_a_character_whatever_the_databases_setting() {
+        let Some((config, password)) = test_server() else {
+            return;
+        };
+        let database = format!("backslashes_{}", std::process::id());
+        let admin = connect(&config, password.as_ref(), Route::Direct)
+            .await
+            .unwrap();
+        for sql in [
+            format!("DROP DATABASE IF EXISTS {database}"),
+            format!("CREATE DATABASE {database}"),
+            format!("ALTER DATABASE {database} SET standard_conforming_strings = off"),
+        ] {
+            admin.primary.client.batch_execute(&sql).await.unwrap();
+        }
+
+        let mut elsewhere = config.clone();
+        elsewhere.server.database.clone_from(&database);
+        let mut connection = connect(&elsewhere, password.as_ref(), Route::Direct)
+            .await
+            .unwrap();
+        let read = first_value(&mut connection, r"SELECT 'a\'").await;
+        Box::new(connection).close().await.unwrap();
+        admin
+            .primary
+            .client
+            .batch_execute(&format!("DROP DATABASE {database}"))
+            .await
+            .unwrap();
+        assert_eq!(read.as_deref(), Some(r"a\"));
     }
 
     #[tokio::test]

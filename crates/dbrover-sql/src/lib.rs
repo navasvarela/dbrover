@@ -36,7 +36,7 @@ mod transaction;
 pub use arrange::{Arranged, Arrangement, SortOrder, arrange, can_arrange};
 pub use check::{LintRule, Problem, ProblemSource, Severity, check_statement, is_checkable};
 pub use classify::{
-    Analysis, NamePart, NamedSchemas, StatementKind, Unclassified, analyze, classify,
+    Ambiguity, Analysis, NamePart, NamedSchemas, StatementKind, Unclassified, analyze, classify,
 };
 pub use ddl::generate;
 pub use ddl::{
