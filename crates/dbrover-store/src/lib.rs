@@ -3,6 +3,7 @@
 //! Everything here blocks (file system, OS keychain). The engine calls it from tokio's
 //! blocking pool, never from an async worker or the UI thread.
 
+mod accepted_settings;
 mod atomic;
 mod config_text;
 mod consoles;
@@ -27,6 +28,7 @@ mod settings;
 mod settings_folder;
 mod sql_files;
 
+pub use accepted_settings::{AcceptedSettings, AcceptedSettingsError, AcceptedSettingsFile};
 pub use consoles::{
     ConsoleFiles, ConsoleKey, ConsoleName, ConsoleStoreError, InvalidConsoleName, ReadConsole,
     SavedConsole,

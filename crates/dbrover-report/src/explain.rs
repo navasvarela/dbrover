@@ -31,7 +31,7 @@ use crate::statement::Statements;
 use crate::typing::declared_column_type;
 use crate::{
     CostCheck, LakeSource, Logic, Plan, PlannedSource, PlannedSplit, QuerySource, RunValues,
-    SourceStatement,
+    SourceError, SourceStatement,
 };
 
 /// What explaining a report found.
@@ -131,9 +131,12 @@ pub trait SourceExplainer {
     /// The data source's own password, which is the secret of its bucket's access key where
     /// its bucket signs in with one (C2): what explaining a lake needs, as running one does
     /// ([`crate::SourceOpener::password`]). The default has none.
-    fn password(&self, data_source: &DataSource) -> impl Future<Output = Option<Password>> {
+    fn password(
+        &self,
+        data_source: &DataSource,
+    ) -> impl Future<Output = Result<Option<Password>, SourceError>> {
         let _ = data_source;
-        async { None }
+        async { Ok(None) }
     }
 }
 
@@ -248,11 +251,10 @@ async fn explain_lake(
     into: WorkspaceTable,
 ) -> Result<LakeView, String> {
     let failed = |problem: String| format!("the lake {:?}: {problem}", lake.id);
-    let password = if lake.storage.uses_password() {
-        explainer.password(&lake.data_source).await
-    } else {
-        None
-    };
+    let password = explainer
+        .password(&lake.data_source)
+        .await
+        .map_err(|error| failed(error.message))?;
     workspace
         .load_lake_extensions(&lake.storage, lake.format)
         .await

@@ -39,10 +39,11 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::accepted_settings::SettingsCheck;
 use crate::data_search::SearchRequest;
 use crate::events::EventSink;
 use crate::history::HistoryLog;
-use crate::open::{Connector, OpenError, TypedSecrets, open};
+use crate::open::{Connector, TypedSecrets, open};
 use crate::password_commands::PasswordCommands;
 use crate::passwords::{Prompting, SessionPasswords};
 use crate::read_only;
@@ -149,6 +150,7 @@ pub(crate) struct Services {
     pub(crate) passwords: SessionPasswords,
     pub(crate) tunnels: Tunnels,
     pub(crate) commands: PasswordCommands,
+    pub(crate) settings: SettingsCheck,
     pub(crate) events: EventSink,
     pub(crate) history: HistoryLog,
     pub(crate) own_sessions: OwnSessions,
@@ -176,6 +178,7 @@ impl Session {
             passwords,
             tunnels,
             commands,
+            settings,
             events,
             history,
             own_sessions,
@@ -212,6 +215,7 @@ impl Session {
                 passwords,
                 tunnels,
                 commands,
+                settings,
             },
             signals,
             request_receiver,
@@ -382,6 +386,7 @@ struct Credentials {
     passwords: SessionPasswords,
     tunnels: Tunnels,
     commands: PasswordCommands,
+    settings: SettingsCheck,
 }
 
 async fn run(
@@ -516,6 +521,7 @@ async fn connect(
                 secrets: &credentials.secrets,
                 tunnels: &credentials.tunnels,
                 commands: &credentials.commands,
+                settings: &credentials.settings,
                 prompting: Prompting::Ask(&credentials.passwords),
             },
         ) => attempt,
@@ -541,25 +547,8 @@ async fn connect(
             let description = describe_error(&error);
             tracing::warn!(data_source = %name, "connection failed: {description}");
             context.notify(SessionState::Failed(description));
-            let data_source = context.data_source.id;
-            if let Some(key) = error.unknown_host_key() {
-                context.send(Event::HostKeyUnknown {
-                    data_source,
-                    key: key.clone(),
-                });
-            }
-            if let Some(command) = error.untrusted_password_command() {
-                context.send(Event::PasswordCommandUntrusted {
-                    data_source,
-                    command: command.clone(),
-                });
-            }
-            if let OpenError::PasswordNeeded { secret, reason } = error {
-                context.send(Event::PasswordNeeded {
-                    data_source,
-                    secret,
-                    reason,
-                });
+            if let Some(question) = error.question(context.data_source.id) {
+                context.send(question);
             }
             None
         }

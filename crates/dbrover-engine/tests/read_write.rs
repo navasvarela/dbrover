@@ -10,7 +10,8 @@ use std::sync::Arc;
 use common::{MemorySecrets, sqlite_data_source, sqlite_database};
 use dbrover_core::{Connection, DriverKind};
 use dbrover_engine::{
-    PasswordCommands, ProcessRunner, Tunnels, open_data_source, read_only, read_write,
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, open_data_source,
+    read_only, read_write,
 };
 use dbrover_store::{SecretStore, TrustedCommands};
 
@@ -34,9 +35,12 @@ async fn reads_refuse_writes_and_changes_commit_or_roll_back() {
     let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
     let mut connection = open_data_source(
         &data_source,
-        &secrets,
-        &Tunnels::new(dir.path().join("known_hosts")),
-        &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+        SourceAccess {
+            secrets: &secrets,
+            tunnels: &Tunnels::new(dir.path().join("known_hosts")),
+            commands: &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+            settings: &SettingsCheck::as_they_are(),
+        },
     )
     .await
     .unwrap();

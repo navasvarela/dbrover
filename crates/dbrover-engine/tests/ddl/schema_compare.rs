@@ -2,7 +2,9 @@
 //! the script that makes one like another.
 
 use common::MemorySecrets;
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels, read_schema};
+use dbrover_engine::{
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, read_schema,
+};
 use dbrover_schema::{Change, Schema, Sides, compare, read_snapshot, script, write_snapshot};
 use dbrover_store::{Secret, SecretStore, TrustedCommands};
 
@@ -333,6 +335,7 @@ fn a_snapshot_taken_twice_is_the_same_file() {
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let headless = || {

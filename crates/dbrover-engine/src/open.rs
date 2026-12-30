@@ -16,11 +16,12 @@ use dbrover_store::{Secret, SecretError, SecretStore};
 use tokio::task::JoinError;
 use tokio::time::timeout;
 
+use crate::accepted_settings::{SettingsCheck, SettingsToReview, Standing};
 use crate::cloud_sign_in::{self, CloudSignInError, DatabaseLogin};
 use crate::environment::ProcessEnvironment;
 use crate::events::EventSink;
 use crate::password_commands::{PasswordCommandError, PasswordCommands};
-use crate::passwords::{self, PasswordNeeded, Prompting};
+use crate::passwords::{self, Lookup, PasswordNeeded, Prompting};
 use crate::read_only;
 use crate::tunnels::{Tunnelled, Tunnels};
 use crate::{DatabaseFile, Event, PasswordUpdate};
@@ -43,6 +44,9 @@ pub enum OpenError {
     PasswordCommand(#[from] PasswordCommandError),
     #[error("could not sign in with the cloud account: {0}")]
     CloudSignIn(#[from] CloudSignInError),
+    /// Boxed: it carries two whole configurations, which would make every result this large.
+    #[error(transparent)]
+    SettingsNotAccepted(Box<SettingsToReview>),
     #[error(transparent)]
     Placeholder(#[from] PlaceholderError),
     #[error(
@@ -78,9 +82,39 @@ impl OpenError {
     }
 
     /// The password command, if connecting stopped because nobody has trusted it yet.
-    pub(crate) fn untrusted_password_command(&self) -> Option<&PasswordCommand> {
+    fn untrusted_password_command(&self) -> Option<&PasswordCommand> {
         match self {
             Self::PasswordCommand(PasswordCommandError::NotTrusted(command)) => Some(command),
+            _ => None,
+        }
+    }
+
+    /// What the app has to ask the user before connecting to `data_source` can go on, if that
+    /// is why it stopped: a password, or whether to trust a host key or a password command or
+    /// accept settings that lead somewhere new.
+    pub(crate) fn question(&self, data_source: DataSourceId) -> Option<Event> {
+        if let Some(key) = self.unknown_host_key() {
+            return Some(Event::HostKeyUnknown {
+                data_source,
+                key: key.clone(),
+            });
+        }
+        if let Some(command) = self.untrusted_password_command() {
+            return Some(Event::PasswordCommandUntrusted {
+                data_source,
+                command: command.clone(),
+            });
+        }
+        match self {
+            Self::SettingsNotAccepted(review) => Some(Event::SettingsNotAccepted {
+                data_source,
+                review: review.clone(),
+            }),
+            Self::PasswordNeeded { secret, reason } => Some(Event::PasswordNeeded {
+                data_source,
+                secret: *secret,
+                reason: reason.clone(),
+            }),
             _ => None,
         }
     }
@@ -100,7 +134,30 @@ pub(crate) struct Connector<'a> {
     pub(crate) secrets: &'a Arc<dyn SecretStore>,
     pub(crate) tunnels: &'a Tunnels,
     pub(crate) commands: &'a PasswordCommands,
+    pub(crate) settings: &'a SettingsCheck,
     pub(crate) prompting: Prompting<'a>,
+}
+
+/// What connecting to a saved data source takes, for the front ends that can't ask the user
+/// for anything: `dbrover mcp`, a report's run, a schema snapshot.
+#[derive(Clone, Copy)]
+pub struct SourceAccess<'a> {
+    pub secrets: &'a Arc<dyn SecretStore>,
+    pub tunnels: &'a Tunnels,
+    pub commands: &'a PasswordCommands,
+    pub settings: &'a SettingsCheck,
+}
+
+impl<'a> SourceAccess<'a> {
+    fn connector(self) -> Connector<'a> {
+        Connector {
+            secrets: self.secrets,
+            tunnels: self.tunnels,
+            commands: self.commands,
+            settings: self.settings,
+            prompting: Prompting::Never,
+        }
+    }
 }
 
 /// Opens the SSH tunnel first, if there is one, then finds the database password and
@@ -112,11 +169,15 @@ pub(crate) async fn open(
     typed: &TypedSecrets,
     connector: Connector<'_>,
 ) -> Result<Box<dyn Connection>, OpenError> {
+    connect_through(reach(data_source, typed, connector).await?).await
+}
+
+async fn connect_through(reached: Reach) -> Result<Box<dyn Connection>, OpenError> {
     let Reach {
         config,
         password,
         tunnel,
-    } = reach(data_source, typed, connector).await?;
+    } = reached;
     let route = tunnel
         .as_ref()
         .map_or(Route::Direct, |tunnel| Route::Tunnel(tunnel.local_addr()));
@@ -142,14 +203,45 @@ pub(crate) struct Reach {
     pub(crate) tunnel: Option<Arc<Tunnel>>,
 }
 
-/// Resolves the data source's settings, opens its SSH tunnel if it has one, then finds its
-/// password, in the order and under the timeouts [`open`] describes.
+/// Checks that the user accepted where the data source's settings lead, resolves them, opens
+/// its SSH tunnel if it has one, then finds its password, in the order and under the timeouts
+/// [`open`] describes.
 pub(crate) async fn reach(
     data_source: &DataSource,
     typed: &TypedSecrets,
     connector: Connector<'_>,
 ) -> Result<Reach, OpenError> {
+    let standing = connector.settings.standing(data_source)?;
+    reach_as(data_source, standing, typed, connector).await
+}
+
+/// [`reach`], once `standing` says how far the data source's settings may be used.
+///
+/// Its future is on the heap so that every connection's caller holds a pointer to it. Nested in
+/// place in a report's or an MCP tool's future, it goes past the depth rustc follows types to,
+/// and `cargo clippy -p dbrover-app` stops with "queries overflow the depth limit".
+fn reach_as<'a>(
+    data_source: &'a DataSource,
+    standing: Standing<'a>,
+    typed: &'a TypedSecrets,
+    connector: Connector<'a>,
+) -> Pin<Box<dyn Future<Output = Result<Reach, OpenError>> + Send + 'a>> {
+    Box::pin(reach_in_place(data_source, standing, typed, connector))
+}
+
+async fn reach_in_place(
+    data_source: &DataSource,
+    standing: Standing<'_>,
+    typed: &TypedSecrets,
+    connector: Connector<'_>,
+) -> Result<Reach, OpenError> {
     let config = data_source.config.resolve(&ProcessEnvironment)?;
+    let lookup = Lookup {
+        id: data_source.id,
+        secrets: connector.secrets,
+        prompting: connector.prompting,
+        standing,
+    };
     let ssh = config
         .server()
         .filter(|_| config.redshift_data_api().is_none())
@@ -158,7 +250,7 @@ pub(crate) async fn reach(
         Some((server, ssh)) => Some(
             timeout(
                 CONNECT_TIMEOUT,
-                open_tunnel(data_source.id, server, ssh, typed, connector),
+                open_tunnel(lookup, server, ssh, typed, connector.tunnels),
             )
             .await
             .map_err(|_| OpenError::TimedOut(CONNECT_TIMEOUT))??,
@@ -166,7 +258,7 @@ pub(crate) async fn reach(
         None => None,
     };
     let login = match data_source.config.uses_password() {
-        true => database_login(data_source.id, &config, typed, connector).await?,
+        true => database_login(lookup, &config, typed, connector.commands).await?,
         false => None,
     };
     let (config, password) = match login {
@@ -195,10 +287,10 @@ pub(crate) async fn reach(
 /// password is passed in as typed, signs in with that rather than with a token made for the
 /// data source's user.
 async fn database_login(
-    id: DataSourceId,
+    lookup: Lookup<'_>,
     config: &ConnectionConfig,
     typed: &TypedSecrets,
-    connector: Connector<'_>,
+    commands: &PasswordCommands,
 ) -> Result<Option<DatabaseLogin>, OpenError> {
     if no_passphrase_needed(config) {
         return Ok(None);
@@ -217,18 +309,17 @@ async fn database_login(
         (Some((server, sign_in)), None, PasswordUpdate::Keep) => Ok(Some(
             cloud_sign_in::login(sign_in, server, config.driver()).await?,
         )),
-        (None, Some(command), PasswordUpdate::Keep) => Ok(as_configured(Some(
-            connector.commands.password(id, command, config).await?,
-        ))),
-        (_, _, typed_password) => passwords::resolve(
-            id,
-            Secret::Database,
-            connector.secrets,
-            typed_password,
-            connector.prompting,
-        )
-        .await
-        .map(as_configured),
+        (None, Some(command), PasswordUpdate::Keep) => {
+            // The command goes first because one nobody has trusted yet asks a question whose
+            // answer also accepts new settings; checking those before it would ask twice.
+            let password = commands.password(lookup.id, command, config).await?;
+            lookup.standing.may_send_secret()?;
+            Ok(as_configured(Some(password)))
+        }
+        (_, _, typed_password) => lookup
+            .resolve(Secret::Database, typed_password)
+            .await
+            .map(as_configured),
     }
 }
 
@@ -250,42 +341,31 @@ fn no_passphrase_needed(config: &ConnectionConfig) -> bool {
 /// A key file's passphrase is only looked for in the keychain once the key turns out to be
 /// encrypted, so an unencrypted key never touches the keychain.
 async fn open_tunnel(
-    id: DataSourceId,
+    lookup: Lookup<'_>,
     server: &ServerConfig,
     ssh: &SshConfig,
     typed: &TypedSecrets,
-    connector: Connector<'_>,
+    tunnels: &Tunnels,
 ) -> Result<Arc<Tunnel>, OpenError> {
     let target_port = server.port_number()?;
     let lease = |secret: Option<Password>| async move {
-        connector
-            .tunnels
+        tunnels
             .lease(
-                id,
+                lookup.id,
                 TunnelRequest {
                     ssh,
                     secret: secret.as_ref(),
                     target_host: &server.host,
                     target_port,
-                    known_hosts: connector.tunnels.known_hosts(),
+                    known_hosts: tunnels.known_hosts(),
                 },
             )
             .await
     };
-    let resolve = || {
-        passwords::resolve(
-            id,
-            Secret::Ssh,
-            connector.secrets,
-            &typed.ssh,
-            connector.prompting,
-        )
-    };
+    let resolve = || lookup.resolve(Secret::Ssh, &typed.ssh);
     let first = match ssh.login {
         SshLogin::Password => resolve().await?,
-        SshLogin::KeyFile { .. } => {
-            passwords::known(id, Secret::Ssh, &typed.ssh, connector.prompting)
-        }
+        SshLogin::KeyFile { .. } => lookup.known(Secret::Ssh, &typed.ssh),
         SshLogin::Agent => None,
     };
     let tried_without = first.is_none();
@@ -306,21 +386,14 @@ async fn open_tunnel(
 ///
 /// # Errors
 ///
-/// [`OpenError`] if a secret can't be read, the password command isn't trusted or fails, the
-/// tunnel or the driver fails, or connecting takes longer than the connect timeout.
+/// [`OpenError`] if the user hasn't accepted where the settings lead, a secret can't be read,
+/// the password command isn't trusted or fails, the tunnel or the driver fails, or connecting
+/// takes longer than the connect timeout.
 pub async fn open_data_source(
     data_source: &DataSource,
-    secrets: &Arc<dyn SecretStore>,
-    tunnels: &Tunnels,
-    commands: &PasswordCommands,
+    access: SourceAccess<'_>,
 ) -> Result<Box<dyn Connection>, OpenError> {
-    let connector = Connector {
-        secrets,
-        tunnels,
-        commands,
-        prompting: Prompting::Never,
-    };
-    open(data_source, &TypedSecrets::default(), connector).await
+    open(data_source, &TypedSecrets::default(), access.connector()).await
 }
 
 /// Opens a connection for `dbrover mcp`: as the data source's MCP login when it has one,
@@ -334,22 +407,18 @@ pub async fn open_data_source(
 /// [`OpenError`] as for [`open_data_source`], and [`OpenError::NoMcpPassword`].
 pub async fn open_data_source_for_mcp(
     data_source: &DataSource,
-    secrets: &Arc<dyn SecretStore>,
-    tunnels: &Tunnels,
-    commands: &PasswordCommands,
+    access: SourceAccess<'_>,
 ) -> Result<Box<dyn Connection>, OpenError> {
     let Some(login) = &data_source.mcp_login else {
-        return open_data_source(data_source, secrets, tunnels, commands).await;
+        return open_data_source(data_source, access).await;
     };
     let Some(config) = data_source.config.with_user(&login.user) else {
-        return open_data_source(data_source, secrets, tunnels, commands).await;
+        return open_data_source(data_source, access).await;
     };
-    let connector = Connector {
-        secrets,
-        tunnels,
-        commands,
-        prompting: Prompting::Never,
-    };
+    // The user accepted the data source's own settings, so it is those that are checked, not
+    // the ones naming the MCP login in their place.
+    let standing = access.settings.standing(data_source)?;
+    let connector = access.connector();
     // A DynamoDB MCP login is an AWS profile, which needs no password of DbRover's, as is a
     // Redshift one signed in with AWS IAM, and a Snowflake one a role, which signs in with the
     // data source's own key or token.
@@ -359,10 +428,11 @@ pub async fn open_data_source_for_mcp(
             config,
             ..data_source.clone()
         };
-        return open(&as_mcp, &TypedSecrets::default(), connector).await;
+        let typed = TypedSecrets::default();
+        return connect_through(reach_as(&as_mcp, standing, &typed, connector).await?).await;
     }
     let id = data_source.id;
-    let store = Arc::clone(secrets);
+    let store = Arc::clone(access.secrets);
     let password = tokio::task::spawn_blocking(move || store.get(id, Secret::McpLogin))
         .await
         .map_err(OpenError::Task)?
@@ -370,6 +440,7 @@ pub async fn open_data_source_for_mcp(
         .ok_or_else(|| OpenError::NoMcpPassword {
             user: login.user.clone(),
         })?;
+    standing.may_send_secret()?;
     let as_mcp = DataSource {
         config,
         ..data_source.clone()
@@ -378,7 +449,7 @@ pub async fn open_data_source_for_mcp(
         password: PasswordUpdate::Set(password),
         ssh: PasswordUpdate::Keep,
     };
-    open(&as_mcp, &typed, connector).await
+    connect_through(reach_as(&as_mcp, standing, &typed, connector).await?).await
 }
 
 /// The one place that maps a configuration to its driver.
@@ -494,6 +565,8 @@ pub(crate) async fn test_connection(
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        // The dialog shows the settings it tests, so choosing Test accepts them this once.
+        settings: &SettingsCheck::as_they_are(),
         prompting: Prompting::Never,
     };
     let result = open_ping_close(&data_source, &typed, connector).await;

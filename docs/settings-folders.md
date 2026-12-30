@@ -19,8 +19,8 @@ Two folders, as today. The **settings folder** holds what a person writes, or wo
 another machine: `data_sources.toml`, `projects.toml`, `settings.toml`, `keymap.toml`,
 `actions.toml`, `snippets.toml`, `theme.toml`, `consoles/`, `diagrams/` and `history.sqlite`.
 The **data folder** holds what belongs to this machine: `app.ron` (window and layout),
-`logs/`, `trusted_commands.toml`, and, new in H4, `settings_folder.toml` (the folder chosen in
-Settings, below).
+`logs/`, `trusted_commands.toml`, `accepted_settings.toml`, and, new in H4,
+`settings_folder.toml` (the folder chosen in Settings, below).
 
 | Platform | Settings folder | Data folder |
 | --- | --- | --- |
@@ -199,6 +199,9 @@ pass on; otherwise the configuration is what it is today. `dbrover mcp --help` l
   chosen: a synced, shared or copied settings folder brings its command actions and password
   commands but none of the trust, and each command asks before its first run on every machine,
   as today. The migration's split above keeps it there for macOS installs too.
+- `accepted_settings.toml` stays there too: a data source whose address, user or sign-in a synced
+  or pulled `data_sources.toml` changed asks before it is connected to with this machine's
+  passwords (see [Persistence](persistence.md)).
 - `settings_folder.toml` is in the data folder for the same reason.
 - Passwords stay in the OS keychain under the service `dbrover`, keyed by data source id, not
   by folder. A folder copied on the same machine keeps its ids, so its data sources find the

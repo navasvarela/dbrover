@@ -7,7 +7,7 @@ use dbrover_core::{
 };
 use dbrover_engine::{
     Command, DumpRun, DumpRunId, EngineConfig, EngineError, EngineHandle, Event, PasswordKept,
-    PasswordUpdate, ProgramPaths, Repaint, Restart, RestoreRun, RunOrigin, SessionState,
+    ProgramPaths, Repaint, Restart, RestoreRun, RunOrigin, SessionState,
 };
 use dbrover_export::{CustomFormatId, CustomFormatKind, ExportSpec};
 use dbrover_language::QueryLanguage;
@@ -80,6 +80,7 @@ use crate::saved_dumps_dialog::{SavedDumpsAction, SavedDumpsDialog};
 use crate::schema_compare::{CompareAction, LiveSchema, Reading, SchemaCompares};
 use crate::search_tab::{SearchAction, SearchDefaults, SearchTabs};
 use crate::settings::AppSettings;
+use crate::settings_prompt::{SettingsPrompt, SettingsPromptAction};
 use crate::settings_tab::{Page, SettingsAction, SettingsTab};
 use crate::sql_files::{self, Destination, OpenFileAction, OpenFileDialog, Placement, SqlFiles};
 use crate::state::{AppState, DataSourceEntry, DataSources, EngineStatus};
@@ -197,6 +198,7 @@ pub struct DbRoverApp {
     password_prompt: Option<PasswordPrompt>,
     host_key_prompt: Option<HostKeyPrompt>,
     password_command_prompt: Option<PasswordCommandPrompt>,
+    settings_prompt: Option<SettingsPrompt>,
     export_sources_dialog: Option<ExportSourcesDialog>,
     export_dialog: Option<ExportDialog>,
     /// The export dialog's format and options, as last used.
@@ -382,6 +384,7 @@ impl DbRoverApp {
             password_prompt: None,
             host_key_prompt: None,
             password_command_prompt: None,
+            settings_prompt: None,
             export_sources_dialog: None,
             export_dialog: None,
             export_choices,
@@ -682,6 +685,7 @@ impl DbRoverApp {
         self.apply_to_password_prompt(event);
         self.apply_to_host_key_prompt(event);
         self.apply_to_password_command_prompt(event);
+        self.apply_to_settings_prompt(event);
         if let Some(dialog) = &mut self.export_sources_dialog {
             dialog.apply(event);
         }
@@ -1361,13 +1365,57 @@ impl DbRoverApp {
         };
         let data_source = prompt.data_source();
         match prompt.show(ctx) {
-            Some(PasswordCommandAction::Trust(command)) => {
+            Some(PasswordCommandAction::Trust { shown, command }) => {
                 self.send(Command::TrustPasswordCommand {
                     data_source,
+                    shown,
                     command,
                 });
             }
             Some(PasswordCommandAction::Cancel) => self.password_command_prompt = None,
+            None => {}
+        }
+    }
+
+    /// Opens the prompt when a data source's settings lead somewhere the user hasn't accepted,
+    /// and connects again once they have.
+    fn apply_to_settings_prompt(&mut self, event: &Event) {
+        if let Event::SettingsNotAccepted {
+            data_source,
+            review,
+        } = event
+            && self.settings_prompt.is_none()
+            && let Some(entry) = self.state.data_source(*data_source)
+        {
+            self.settings_prompt = Some(SettingsPrompt::new(
+                &entry.data_source,
+                review.as_ref().clone(),
+            ));
+        }
+        let Some(prompt) = &self.settings_prompt else {
+            return;
+        };
+        if !prompt.apply(event) {
+            return;
+        }
+        let data_source = prompt.data_source();
+        self.settings_prompt = None;
+        self.send(Command::Connect(data_source));
+    }
+
+    fn show_settings_prompt(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = &mut self.settings_prompt else {
+            return;
+        };
+        let data_source = prompt.data_source();
+        match prompt.show(ctx) {
+            Some(SettingsPromptAction::Accept(config)) => {
+                self.send(Command::AcceptSettings {
+                    data_source,
+                    config,
+                });
+            }
+            Some(SettingsPromptAction::Cancel) => self.settings_prompt = None,
             None => {}
         }
     }
@@ -1396,8 +1444,13 @@ impl DbRoverApp {
             return;
         };
         match action {
-            PromptAction::Provide { password, save } => self.send(Command::ProvidePassword {
+            PromptAction::Provide {
+                shown,
+                password,
+                save,
+            } => self.send(Command::ProvidePassword {
                 data_source,
+                shown,
                 secret,
                 password,
                 save,
@@ -2534,15 +2587,9 @@ impl DbRoverApp {
     /// Saves the data source with new DDL rules; its tabs follow them once the engine says it
     /// is saved.
     fn save_ddl_rules(&mut self, data_source: DataSourceId, rules: dbrover_core::DdlRules) {
-        let Some(entry) = self.state.data_source(data_source) else {
-            return;
-        };
-        let mut saved = entry.data_source.clone();
-        saved.ddl = Box::new(rules);
-        self.send(Command::SaveDataSource {
-            data_source: saved,
-            password: PasswordUpdate::Keep,
-            ssh_secret: PasswordUpdate::Keep,
+        self.send(Command::SaveDdlRules {
+            data_source,
+            rules: Box::new(rules),
         });
     }
 
@@ -4140,6 +4187,7 @@ impl eframe::App for DbRoverApp {
         self.show_password_prompt(&ctx);
         self.show_host_key_prompt(&ctx);
         self.show_password_command_prompt(&ctx);
+        self.show_settings_prompt(&ctx);
         self.show_export_sources_dialog(&ctx);
         self.show_export_dialog(&ctx);
         self.show_import_dialog(&ctx);
@@ -4248,6 +4296,7 @@ mod tests {
     mod schema_compare;
     mod search;
     mod settings;
+    mod settings_prompt;
     mod title_bar;
     mod vim;
 
@@ -4257,8 +4306,9 @@ mod tests {
 
     use dbrover_core::{DataSourceId, Password};
     use dbrover_store::{
-        ConsoleFiles, ConsoleName, CustomFiles, DataSourceFile, HistoryFile, KeymapFile,
-        ProjectFile, Secret, SecretError, SecretStore, SettingsFile, TrustedCommandsFile,
+        AcceptedSettingsFile, ConsoleFiles, ConsoleName, CustomFiles, DataSourceFile, HistoryFile,
+        KeymapFile, ProjectFile, Secret, SecretError, SecretStore, SettingsFile,
+        TrustedCommandsFile,
     };
     use egui::accesskit::Role;
     use egui_kittest::Harness;
@@ -4304,6 +4354,7 @@ mod tests {
             settings: SettingsFile::new(dir.join("settings.toml")),
             custom_files: CustomFiles::new(dir),
             trusted_commands: TrustedCommandsFile::new(dir.join("trusted_commands.toml")),
+            accepted_settings: AcceptedSettingsFile::new(dir.join("accepted_settings.toml")),
             programs: Arc::new(crate::test_support::ScriptedPrograms),
             releases: Arc::new(releases),
             updater: Arc::new(crate::test_support::FakeInstaller::default()),
@@ -7349,7 +7400,13 @@ mod tests {
             );
             runtime
                 .block_on(dbrover_engine::open_data_source(
-                    &admin, &secrets, &tunnels, &commands,
+                    &admin,
+                    dbrover_engine::SourceAccess {
+                        secrets: &secrets,
+                        tunnels: &tunnels,
+                        commands: &commands,
+                        settings: &dbrover_engine::SettingsCheck::as_they_are(),
+                    },
                 ))
                 .unwrap()
         }

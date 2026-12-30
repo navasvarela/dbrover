@@ -33,6 +33,7 @@ pub fn run(project: &str, config_dir: Option<&Path>) -> anyhow::Result<()> {
         secrets: os_keychain(),
         known_hosts: paths.ssh_known_hosts_file(),
         trusted_commands: paths.trusted_commands_file(),
+        accepted_settings: paths.accepted_settings_file(),
         reports: Some(Arc::new(McpReports {
             paths: paths.clone(),
             folder: crate::default_report_folder(paths),

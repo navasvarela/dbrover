@@ -21,8 +21,7 @@ use dbrover_store::{HistoryEntry, HistoryOutcome, HistorySource};
 use tokio::sync::oneshot;
 
 use crate::dumps::{self, DumpDone, DumpFailure, DumpRun};
-use crate::open::{Connector, TypedSecrets, open};
-use crate::passwords::Prompting;
+use crate::open::{TypedSecrets, open};
 use crate::program_run::{ProgramServices, remove_any, size_of};
 use crate::restores::{RestoreDone, RestoreRun};
 
@@ -77,13 +76,7 @@ async fn connect(
     data_source: &DataSource,
     services: &ProgramServices,
 ) -> Result<Box<dyn Connection>, DumpFailure> {
-    let connector = Connector {
-        secrets: &services.secrets,
-        tunnels: &services.tunnels,
-        commands: &services.commands,
-        prompting: Prompting::Ask(&services.passwords),
-    };
-    open(data_source, &TypedSecrets::default(), connector)
+    open(data_source, &TypedSecrets::default(), services.connector())
         .await
         .map_err(|error| DumpFailure::Connect(describe_error(&error)))
 }

@@ -2,7 +2,7 @@
 //! connecting finds none: nothing is saved, or the keychain can't be read. Opened by
 //! [`Event::PasswordNeeded`].
 
-use dbrover_core::{DataSource, DataSourceId, Password, SshLogin};
+use dbrover_core::{ConnectionConfig, DataSource, DataSourceId, Password, SshLogin};
 use dbrover_engine::{Event, PasswordKept, PasswordNeeded};
 use dbrover_store::Secret;
 use egui::{Id, TextEdit};
@@ -17,6 +17,8 @@ const FIELD_WIDTH: f32 = 260.0;
 pub enum PromptAction {
     /// Give the engine the password, then connect again once it has it.
     Provide {
+        /// The settings the prompt named.
+        shown: Box<ConnectionConfig>,
         password: Password,
         save: bool,
     },
@@ -28,7 +30,7 @@ pub struct PasswordPrompt {
     secret: Secret,
     name: String,
     /// Where the connection goes, so the user knows which password is meant.
-    target: String,
+    config: Box<ConnectionConfig>,
     /// What is asked for, as the field's label and in the sentence above it.
     label: &'static str,
     wanted: String,
@@ -61,7 +63,7 @@ impl PasswordPrompt {
             data_source: data_source.id,
             secret,
             name: data_source.name.clone(),
-            target: data_source.config.to_string(),
+            config: Box::new(data_source.config.clone()),
             label,
             wanted,
             reason,
@@ -104,7 +106,7 @@ impl PasswordPrompt {
 
     fn contents(&mut self, ui: &mut egui::Ui) -> Option<PromptAction> {
         form::Header::new(icons::LOCK_SIMPLE, &format!("Connect to {}", self.name))
-            .subtitle(&self.target)
+            .subtitle(&self.config.to_string())
             .show(ui);
         ui.label(format!("Enter {}: {}.", self.wanted, self.reason));
         ui.add_space(ui.spacing().item_spacing.y);
@@ -136,6 +138,7 @@ impl PasswordPrompt {
         if (connect || entered) && !self.submitted {
             self.submitted = true;
             return Some(PromptAction::Provide {
+                shown: self.config.clone(),
                 password: Password::new(self.password.clone()),
                 save: self.save,
             });

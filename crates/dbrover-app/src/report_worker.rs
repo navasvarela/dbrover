@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use dbrover_core::{BlobId, DataSource, describe_error};
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_export::CustomFormat;
 use dbrover_report::{
     ExplainRequest, Explanation, LimitDefaults, Machine, Manifest, NamedReport, Plan, ResultCache,
@@ -317,10 +317,12 @@ fn explain_report(
         let tunnels = Tunnels::new(paths.ssh_known_hosts_file());
         let commands =
             PasswordCommands::load(&paths.trusted_commands_file(), Arc::new(ProcessRunner)).await;
+        let settings = SettingsCheck::load(&paths.accepted_settings_file()).await;
         let access = SourceAccess {
             secrets: &secrets,
             tunnels: &tunnels,
             commands: &commands,
+            settings: &settings,
         };
         dbrover_report::explain(plan, values, &access, &request.tables, work).await
     });
@@ -341,10 +343,12 @@ fn run_report(
         let tunnels = Tunnels::new(paths.ssh_known_hosts_file());
         let commands =
             PasswordCommands::load(&paths.trusted_commands_file(), Arc::new(ProcessRunner)).await;
+        let settings = SettingsCheck::load(&paths.accepted_settings_file()).await;
         let access = SourceAccess {
             secrets: &secrets,
             tunnels: &tunnels,
             commands: &commands,
+            settings: &settings,
         };
         dbrover_report::run(plan, values, &access, folders, &mut |event| {
             if out.send(&event).is_err() {

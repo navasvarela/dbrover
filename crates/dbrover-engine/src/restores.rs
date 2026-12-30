@@ -21,8 +21,7 @@ use tokio::sync::oneshot;
 use crate::Event;
 use crate::dump_programs::ProgramPaths;
 use crate::dumps::{DumpFailure, DumpRunId, DumpStart, choose_program, run_until_cancelled};
-use crate::open::{Connector, TypedSecrets, open};
-use crate::passwords::Prompting;
+use crate::open::{TypedSecrets, open};
 use crate::program_run::{
     ProgramRun, ProgramServices, RunFolder, RunInput, RunOutput, reach_server, secret, target,
 };
@@ -300,13 +299,7 @@ async fn create_database(
     services: &ProgramServices,
     name: &str,
 ) -> Result<(), DumpFailure> {
-    let connector = Connector {
-        secrets: &services.secrets,
-        tunnels: &services.tunnels,
-        commands: &services.commands,
-        prompting: Prompting::Ask(&services.passwords),
-    };
-    let mut connection = open(data_source, &TypedSecrets::default(), connector)
+    let mut connection = open(data_source, &TypedSecrets::default(), services.connector())
         .await
         .map_err(|error| DumpFailure::Connect(describe_error(&error)))?;
     let quoting = QueryLanguage::from(data_source.config.driver())

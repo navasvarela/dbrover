@@ -13,7 +13,9 @@ mod support;
 use std::collections::HashMap;
 
 use dbrover_core::{ConnectionConfig, PostgresConfig, ProjectId, SafetyLevel, SessionId};
-use dbrover_engine::{PasswordCommands, ProcessRunner, Tunnels, open_data_source};
+use dbrover_engine::{
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, open_data_source,
+};
 use dbrover_store::{McpOverrides, Project, ProjectSlug, Projects, TrustedCommands};
 use serde_json::{Value, json};
 use support::{FileSecrets, SLUG, Server, account, data_source, failure, ok, server_from_env};
@@ -78,12 +80,15 @@ async fn lists_and_stops_sessions_as_the_project_allows() {
     ));
     let mut holder = open_data_source(
         &production,
-        &secrets,
-        &Tunnels::new("known_hosts".into()),
-        &PasswordCommands::new(
-            TrustedCommands::default(),
-            std::sync::Arc::new(ProcessRunner),
-        ),
+        SourceAccess {
+            secrets: &secrets,
+            tunnels: &Tunnels::new("known_hosts".into()),
+            commands: &PasswordCommands::new(
+                TrustedCommands::default(),
+                std::sync::Arc::new(ProcessRunner),
+            ),
+            settings: &SettingsCheck::as_they_are(),
+        },
     )
     .await
     .unwrap();

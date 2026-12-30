@@ -91,6 +91,7 @@ fn disconnect(engine: &mut TestEngine, id: DataSourceId) {
 fn trust(engine: &mut TestEngine, data_source: &DataSource, command: &PasswordCommand) {
     engine.send(Command::TrustPasswordCommand {
         data_source: data_source.id,
+        shown: Box::new(data_source.config.clone()),
         command: command.clone(),
     });
     let trusted = TrustedCommand::password(data_source.id, command);

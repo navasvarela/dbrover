@@ -32,7 +32,7 @@ use dbrover_core::{
     ConnectionConfig, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase, Password,
     SafetyLevel, SqliteConfig,
 };
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_report::{LimitDefaults, Plan, RunEvent, RunFolders, SourcePhases, read_report, run};
 use dbrover_store::{Secret, SecretStore, TrustedCommands};
 
@@ -268,6 +268,7 @@ async fn run_once(engine: &Engine, columns: Columns, folder: &std::path::Path) -
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let out = folder.join("out");
     let staging = out.join(".run");

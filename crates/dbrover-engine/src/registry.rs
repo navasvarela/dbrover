@@ -1,4 +1,4 @@
-use dbrover_core::{DataSource, DataSourceId, ProjectId, describe_error};
+use dbrover_core::{DataSource, DataSourceId, DdlRules, ProjectId, describe_error};
 use dbrover_store::{DataSourceFile, FileVersion, Snapshot, StoreError};
 use tokio::task::JoinError;
 
@@ -166,14 +166,34 @@ impl Registry {
         id: DataSourceId,
         project: Option<ProjectId>,
     ) -> Result<DataSource, RegistryError> {
-        let moved = self
+        self.update_one(id, |data_source| data_source.project = project)
+            .await
+    }
+
+    /// Gives the data source other DDL rules and saves the file.
+    pub(crate) async fn set_ddl_rules(
+        &mut self,
+        id: DataSourceId,
+        rules: Box<DdlRules>,
+    ) -> Result<DataSource, RegistryError> {
+        self.update_one(id, |data_source| data_source.ddl = rules)
+            .await
+    }
+
+    /// Applies `change` to the data source as the file has it, and returns the result.
+    async fn update_one(
+        &mut self,
+        id: DataSourceId,
+        change: impl FnOnce(&mut DataSource),
+    ) -> Result<DataSource, RegistryError> {
+        let updated = self
             .update(|data_sources| {
                 let data_source = data_sources.iter_mut().find(|ds| ds.id == id)?;
-                data_source.project = project;
+                change(data_source);
                 Some(data_source.clone())
             })
             .await?;
-        moved.ok_or(RegistryError::Unknown)
+        updated.ok_or(RegistryError::Unknown)
     }
 
     /// Moves every data source in `project` to no project, saves the file, and returns the

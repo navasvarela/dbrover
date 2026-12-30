@@ -143,6 +143,7 @@ fn asks_for_the_ssh_password_then_connects_with_it() {
     });
     machine.engine.send(Command::ProvidePassword {
         data_source: id,
+        shown: Box::new(data_source.config.clone()),
         secret: Secret::Ssh,
         password: server.password.clone(),
         save: true,

@@ -1587,6 +1587,11 @@ Nobody is there to type a password, so a source's data source needs one of:
   never opens a browser for one: when it has expired, the run fails with the cloud's message,
   and `aws sso login`, `gcloud auth application-default login` or `az login` signs in again.
 
+A data source whose settings changed outside DbRover, by a `git pull` say, stops the run until you
+connect to it once in the app, which
+[shows what changed](data-sources.md#when-settings-change-outside-dbrover). On a machine where the
+app never ran there is nothing to compare with, and settings are used as they are.
+
 ### Every month, with cron
 
 This line in `crontab -e` runs the sales report at 6:00 on the first of each month, for the

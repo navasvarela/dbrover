@@ -15,7 +15,7 @@ use dbrover_core::{
     Connection, ConnectionConfig, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase, Route,
     SafetyLevel,
 };
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_report::{LimitDefaults, Plan, RunEvent, RunFolders, read_report, run};
 use dbrover_store::{Secret, SecretStore, TrustedCommands};
 
@@ -154,6 +154,7 @@ async fn run_valuation(
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let staging = out.join(".run");
     let work = staging.with_extension("work");
@@ -329,6 +330,7 @@ file = "btc.csv"
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let explanation =
         dbrover_report::explain(&plan, &values, &access, &[], &folder.path().join("spill")).await;

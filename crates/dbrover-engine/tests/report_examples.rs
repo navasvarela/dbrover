@@ -31,7 +31,7 @@ use dbrover_core::{
     Connection, ConnectionConfig, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase,
     DynamoDbConfig, Password, PostgresConfig, Route, SafetyLevel,
 };
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_language::QueryLanguage;
 use dbrover_report::{LimitDefaults, Plan, RunFolders, read_report, run};
 use dbrover_sql::Dialect;
@@ -138,6 +138,7 @@ async fn run_report_file(
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let staging = out.join(".run");
     let work = staging.with_extension("work");
@@ -1163,9 +1164,12 @@ async fn the_cookbook_bucket_query_gives_the_rows_its_recipe_shows() {
     let secrets: Arc<dyn SecretStore> = secrets;
     let mut connection = dbrover_engine::open_data_source(
         &lake,
-        &secrets,
-        &Tunnels::new(folder.path().join("known_hosts")),
-        &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+        SourceAccess {
+            secrets: &secrets,
+            tunnels: &Tunnels::new(folder.path().join("known_hosts")),
+            commands: &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+            settings: &SettingsCheck::as_they_are(),
+        },
     )
     .await
     .unwrap();

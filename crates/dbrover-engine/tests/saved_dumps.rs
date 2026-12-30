@@ -14,8 +14,8 @@ use common::{MemorySecrets, TestEngine, sqlite_data_source};
 use dbrover_core::{DataSource, DumpContent, DumpFormat};
 use dbrover_engine::{Command, Event, HeadlessDump, PasswordUpdate, run_saved_dump};
 use dbrover_store::{
-    DataSourceFile, HistoryFile, HistoryQuery, HistorySourceKind, SavedDump, SavedDumpsFile,
-    Schedule, ScheduleState, SettingsFile, TrustedCommandsFile,
+    AcceptedSettingsFile, DataSourceFile, HistoryFile, HistoryQuery, HistorySourceKind, SavedDump,
+    SavedDumpsFile, Schedule, ScheduleState, SettingsFile, TrustedCommandsFile,
 };
 
 fn shop(dir: &Path) -> DataSource {
@@ -164,6 +164,7 @@ fn dbrover_dump_run_runs_a_saved_dump_without_the_app() {
         data_sources: DataSourceFile::new(dir.path().join("data_sources.toml")),
         settings: SettingsFile::new(dir.path().join("settings.toml")),
         trusted_commands: TrustedCommandsFile::new(dir.path().join("trusted_commands.toml")),
+        accepted_settings: AcceptedSettingsFile::new(dir.path().join("accepted_settings.toml")),
         known_hosts: dir.path().join("known_hosts"),
         history: HistoryFile::new(dir.path().join("history.sqlite")),
         secrets: Arc::new(MemorySecrets::default()),

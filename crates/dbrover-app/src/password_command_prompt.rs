@@ -2,7 +2,7 @@
 //! the first time since it changed, showing it in full. Opened by
 //! [`Event::PasswordCommandUntrusted`]; trusting records it in `trusted_commands.toml`.
 
-use dbrover_core::{DataSource, DataSourceId, PasswordCommand};
+use dbrover_core::{ConnectionConfig, DataSource, DataSourceId, PasswordCommand};
 use dbrover_engine::Event;
 use dbrover_store::TrustedCommand;
 use egui::{Id, RichText, ScrollArea, TextEdit};
@@ -17,13 +17,19 @@ use crate::theme::Palette;
 const COMMAND_ROWS: usize = 12;
 
 pub enum PasswordCommandAction {
-    Trust(PasswordCommand),
+    Trust {
+        /// The settings the prompt named.
+        shown: Box<ConnectionConfig>,
+        command: PasswordCommand,
+    },
     Cancel,
 }
 
 pub struct PasswordCommandPrompt {
     data_source: DataSourceId,
     name: String,
+    /// Where what the command prints is sent.
+    config: Box<ConnectionConfig>,
     command: PasswordCommand,
     trusting: bool,
 }
@@ -33,6 +39,7 @@ impl PasswordCommandPrompt {
         Self {
             data_source: data_source.id,
             name: data_source.name.clone(),
+            config: Box::new(data_source.config.clone()),
             command,
             trusting: false,
         }
@@ -84,11 +91,12 @@ impl PasswordCommandPrompt {
                 );
             });
         ui.label(
-            RichText::new(
-                "{host}, {port}, {user} and {database} are filled in from the data source. \
-                 What it prints is the password. Once you say yes, it runs on every \
-                 connection without asking, until the command changes.",
-            )
+            RichText::new(format!(
+                "{{host}}, {{port}}, {{user}} and {{database}} are filled in from the data \
+                 source. What it prints is the password, sent to {}. Once you say yes, it runs \
+                 on every connection without asking, until the command changes.",
+                self.config
+            ))
             .small()
             .color(palette.text_weak),
         );
@@ -101,7 +109,10 @@ impl PasswordCommandPrompt {
         }
         if run && !self.trusting {
             self.trusting = true;
-            return Some(PasswordCommandAction::Trust(self.command.clone()));
+            return Some(PasswordCommandAction::Trust {
+                shown: self.config.clone(),
+                command: self.command.clone(),
+            });
         }
         None
     }

@@ -21,7 +21,9 @@ use dbrover_core::{
     Connection, ConnectionConfig, CostGuard, DataSource, DataSourceId, DuckDbConfig,
     DuckDbDatabase, ObjectStorage, Password, S3Bucket, S3SignIn, SafetyLevel,
 };
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels, open_data_source};
+use dbrover_engine::{
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, open_data_source,
+};
 use dbrover_report::{LimitDefaults, Plan, RunEvent, RunFolders, read_report, run};
 use dbrover_store::{Secret, SecretStore, TrustedCommands};
 
@@ -85,9 +87,12 @@ async fn open(
 ) -> Box<dyn Connection> {
     open_data_source(
         data_source,
-        secrets,
-        &Tunnels::new(folder.join("known_hosts")),
-        &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+        SourceAccess {
+            secrets,
+            tunnels: &Tunnels::new(folder.join("known_hosts")),
+            commands: &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+            settings: &SettingsCheck::as_they_are(),
+        },
     )
     .await
     .unwrap()
@@ -228,6 +233,7 @@ async fn joins_a_postgresql_source_with_a_partitioned_parquet_lake() {
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let staging = folder.path().join(".run");
     let work = staging.with_extension("work");

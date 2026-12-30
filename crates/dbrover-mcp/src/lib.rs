@@ -31,8 +31,11 @@ mod transaction;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use dbrover_engine::{PasswordCommands, ProcessRunner, Tunnels};
-use dbrover_store::{DataSourceFile, HistoryFile, ProjectFile, SecretStore, TrustedCommandsFile};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, Tunnels};
+use dbrover_store::{
+    AcceptedSettingsFile, DataSourceFile, HistoryFile, ProjectFile, SecretStore,
+    TrustedCommandsFile,
+};
 use rmcp::ServiceExt as _;
 use rmcp::service::ServerInitializeError;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -41,7 +44,7 @@ pub use project::{Changes, Limits, Permission, ServedProject, StartError};
 pub use reports::{ReportListing, ReportRunner, RunningReport};
 
 use crate::audit::Audit;
-use crate::connections::Connections;
+use crate::connections::{Access, Connections};
 use crate::server::DbRoverMcp;
 
 /// Where the server finds what the app saved.
@@ -54,6 +57,9 @@ pub struct McpConfig {
     pub known_hosts: PathBuf,
     /// The password commands the user trusted in the app, the only ones the server runs.
     pub trusted_commands: TrustedCommandsFile,
+    /// The data sources' settings the user accepted in the app; one that leads elsewhere isn't
+    /// connected to.
+    pub accepted_settings: AcceptedSettingsFile,
     /// Lists and runs the settings folder's reports; `None` leaves the project without any.
     pub reports: Option<Arc<dyn ReportRunner>>,
 }
@@ -128,12 +134,13 @@ where
     }
     let audit = Audit::open(project.slug(), &config.history);
     let commands = PasswordCommands::load(&config.trusted_commands, Arc::new(ProcessRunner)).await;
-    let connections = Connections::new(
-        config.secrets,
-        Tunnels::new(config.known_hosts),
+    let access = Access {
+        secrets: config.secrets,
+        tunnels: Tunnels::new(config.known_hosts),
         commands,
-        &project.data_sources,
-    );
+        settings: SettingsCheck::load(&config.accepted_settings).await,
+    };
+    let connections = Connections::new(access, &project.data_sources);
     connections.sweep_idle();
     let server = DbRoverMcp::new(
         project,

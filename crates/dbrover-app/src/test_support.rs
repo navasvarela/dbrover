@@ -12,8 +12,8 @@ use dbrover_engine::{
     ProgramOutput, ProgramRunner, Release, ReleaseError, ReleaseFeed, Restart, UpdateInstaller,
 };
 use dbrover_store::{
-    ConsoleFiles, CustomFiles, DataSourceFile, DiagramFiles, HistoryFile, KeymapFile, ProjectFile,
-    Secret, SecretError, SecretStore, SettingsFile, TrustedCommandsFile,
+    AcceptedSettingsFile, ConsoleFiles, CustomFiles, DataSourceFile, DiagramFiles, HistoryFile,
+    KeymapFile, ProjectFile, Secret, SecretError, SecretStore, SettingsFile, TrustedCommandsFile,
 };
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, HarnessBuilder};
@@ -239,6 +239,7 @@ pub fn start_app(
         settings: SettingsFile::new(dir.join("settings.toml")),
         custom_files: CustomFiles::new(dir),
         trusted_commands: TrustedCommandsFile::new(dir.join("trusted_commands.toml")),
+        accepted_settings: AcceptedSettingsFile::new(dir.join("accepted_settings.toml")),
         programs: Arc::new(ScriptedPrograms),
         releases: Arc::new(FixedReleases::current()),
         updater: Arc::new(FakeInstaller::default()),

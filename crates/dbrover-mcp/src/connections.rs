@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use dbrover_core::{
     Connection, ConnectionConfig, DataSource, DataSourceId, ServerInfo, describe_error,
 };
-use dbrover_engine::{OpenError, PasswordCommands, Tunnels, open_data_source_for_mcp};
+use dbrover_engine::{
+    OpenError, PasswordCommands, SettingsCheck, SourceAccess, Tunnels, open_data_source_for_mcp,
+};
 use dbrover_store::SecretStore;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
@@ -20,11 +22,28 @@ const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
 /// How often idle connections are looked for. Closing one up to this late costs nothing.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
 
+/// What every connection is opened with. The server can't ask anyone, so it goes by what the
+/// user trusted and accepted in the app.
+pub(crate) struct Access {
+    pub(crate) secrets: Arc<dyn SecretStore>,
+    pub(crate) tunnels: Tunnels,
+    pub(crate) commands: PasswordCommands,
+    pub(crate) settings: SettingsCheck,
+}
+
+impl Access {
+    fn borrowed(&self) -> SourceAccess<'_> {
+        SourceAccess {
+            secrets: &self.secrets,
+            tunnels: &self.tunnels,
+            commands: &self.commands,
+            settings: &self.settings,
+        }
+    }
+}
+
 pub(crate) struct Connections {
-    secrets: Arc<dyn SecretStore>,
-    tunnels: Tunnels,
-    /// Only those the user trusted in the app: the server can't ask anyone.
-    commands: PasswordCommands,
+    access: Access,
     slots: HashMap<DataSourceId, Slot>,
 }
 
@@ -98,12 +117,7 @@ impl Drop for Checkout<'_> {
 }
 
 impl Connections {
-    pub(crate) fn new(
-        secrets: Arc<dyn SecretStore>,
-        tunnels: Tunnels,
-        commands: PasswordCommands,
-        data_sources: &[DataSource],
-    ) -> Arc<Self> {
+    pub(crate) fn new(access: Access, data_sources: &[DataSource]) -> Arc<Self> {
         let slots = data_sources
             .iter()
             .map(|data_source| {
@@ -116,12 +130,7 @@ impl Connections {
                 (data_source.id, slot)
             })
             .collect();
-        Arc::new(Self {
-            secrets,
-            tunnels,
-            commands,
-            slots,
-        })
+        Arc::new(Self { access, slots })
     }
 
     /// Closes connections unused for [`IDLE_AFTER`], until the last other handle is dropped.
@@ -217,13 +226,8 @@ impl Connections {
             ),
             None => tracing::info!(data_source = %slot.data_source.name, "connecting"),
         }
-        let connection = open_data_source_for_mcp(
-            &slot.data_source,
-            &self.secrets,
-            &self.tunnels,
-            &self.commands,
-        )
-        .await?;
+        let connection =
+            open_data_source_for_mcp(&slot.data_source, self.access.borrowed()).await?;
         tracing::info!(
             data_source = %slot.data_source.name,
             "connected to {}",

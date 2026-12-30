@@ -20,6 +20,7 @@ mod cost;
 mod data_search;
 mod data_source;
 mod ddl_rules;
+mod destination;
 mod dump;
 mod error;
 mod execution;
@@ -92,6 +93,7 @@ pub use ddl_rules::{
     ColumnDetail, ColumnKind, ComputedColumn, DdlRules, DdlStatement, PeriodColumn, RuleMatch,
     TableDetail, TableOptions,
 };
+pub use destination::{Destination, DestinationChange, DestinationPart};
 pub use dump::{
     DumpContent, DumpEngine, DumpFormat, DumpOptions, DumpRequest, DumpScope, RestoreOptions,
     RestoreRequest, RestoreTarget,

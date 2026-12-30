@@ -71,6 +71,10 @@ fn previous_settings(folders: &InstallFolders) {
     write(&folders.data.join("app.ron"), "(layout)\n");
     write(&folders.data.join("trusted_commands.toml"), "[[command]]\n");
     write(
+        &folders.data.join("accepted_settings.toml"),
+        "[[data_source]]\n",
+    );
+    write(
         &folders.data.join("logs/dbrover.2026-10-28"),
         "a log line\n",
     );

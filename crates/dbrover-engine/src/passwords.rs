@@ -9,6 +9,7 @@ use dbrover_core::{DataSourceId, Password, describe_error};
 use dbrover_store::{Secret, SecretError, SecretStore};
 
 use crate::PasswordUpdate;
+use crate::accepted_settings::Standing;
 use crate::open::OpenError;
 
 /// Secrets given at the prompt, kept in memory until DbRover quits and never written to disk.
@@ -83,43 +84,50 @@ pub(crate) fn describe(secret: Secret) -> &'static str {
     }
 }
 
-/// The secret typed in the dialog or given at the prompt for this session, if there is one:
-/// what is known without asking the keychain.
-pub(crate) fn known(
-    id: DataSourceId,
-    secret: Secret,
-    typed: &PasswordUpdate,
-    prompting: Prompting<'_>,
-) -> Option<Password> {
-    match (typed, prompting) {
-        (PasswordUpdate::Set(password), _) => Some(password.clone()),
-        (PasswordUpdate::Keep, Prompting::Ask(remembered)) => remembered.get(id, secret),
-        (PasswordUpdate::Keep, Prompting::Never) => None,
-    }
+/// Where one connection's secrets come from, and whether it may be sent the saved ones.
+#[derive(Clone, Copy)]
+pub(crate) struct Lookup<'a> {
+    pub(crate) id: DataSourceId,
+    pub(crate) secrets: &'a Arc<dyn SecretStore>,
+    pub(crate) prompting: Prompting<'a>,
+    pub(crate) standing: Standing<'a>,
 }
 
-/// The secret to sign in with: [`known`], or else the saved one. `None` if there is none and
-/// the user can't be asked.
-pub(crate) async fn resolve(
-    id: DataSourceId,
-    secret: Secret,
-    secrets: &Arc<dyn SecretStore>,
-    typed: &PasswordUpdate,
-    prompting: Prompting<'_>,
-) -> Result<Option<Password>, OpenError> {
-    if let Some(password) = known(id, secret, typed, prompting) {
-        return Ok(Some(password));
+impl Lookup<'_> {
+    /// The secret typed in the dialog or given at the prompt for this session, if there is one:
+    /// what is known without asking the keychain.
+    pub(crate) fn known(&self, secret: Secret, typed: &PasswordUpdate) -> Option<Password> {
+        match (typed, self.prompting) {
+            (PasswordUpdate::Set(password), _) => Some(password.clone()),
+            (PasswordUpdate::Keep, Prompting::Ask(remembered)) => remembered.get(self.id, secret),
+            (PasswordUpdate::Keep, Prompting::Never) => None,
+        }
     }
-    let saved = read_saved(id, secret, secrets).await?;
-    let needed = |reason| OpenError::PasswordNeeded { secret, reason };
-    match (saved, prompting) {
-        (Ok(Some(password)), _) => Ok(Some(password)),
-        (Ok(None), Prompting::Never) => Ok(None),
-        (Ok(None), Prompting::Ask(_)) => Err(needed(PasswordNeeded::NoneSaved)),
-        (Err(error), Prompting::Never) => Err(OpenError::Password(error)),
-        (Err(error), Prompting::Ask(_)) => Err(needed(PasswordNeeded::KeychainUnavailable(
-            describe_error(&error),
-        ))),
+
+    /// The secret to sign in with: [`Self::known`], or else the saved one. `None` if there is
+    /// none and the user can't be asked.
+    pub(crate) async fn resolve(
+        &self,
+        secret: Secret,
+        typed: &PasswordUpdate,
+    ) -> Result<Option<Password>, OpenError> {
+        if let Some(password) = self.known(secret, typed) {
+            return Ok(Some(password));
+        }
+        let saved = read_saved(self.id, secret, self.secrets).await?;
+        let needed = |reason| OpenError::PasswordNeeded { secret, reason };
+        match (saved, self.prompting) {
+            (Ok(Some(password)), _) => {
+                self.standing.may_send_secret()?;
+                Ok(Some(password))
+            }
+            (Ok(None), Prompting::Never) => Ok(None),
+            (Ok(None), Prompting::Ask(_)) => Err(needed(PasswordNeeded::NoneSaved)),
+            (Err(error), Prompting::Never) => Err(OpenError::Password(error)),
+            (Err(error), Prompting::Ask(_)) => Err(needed(PasswordNeeded::KeychainUnavailable(
+                describe_error(&error),
+            ))),
+        }
     }
 }
 

@@ -1001,16 +1001,11 @@ impl<O: SourceOpener> Combining<'_, '_, O> {
                 format!("could not read the lake {:?}: {problem}", lake.id),
             )
         };
-        // Only a bucket signing in with an access key has a password to find; every other
-        // sign-in is the machine's own (C2).
-        let password = if lake.storage.uses_password() {
-            self.opener
-                .password(&lake.data_source)
-                .await
-                .map_err(|error| failed(error.message))?
-        } else {
-            None
-        };
+        let password = self
+            .opener
+            .password(&lake.data_source)
+            .await
+            .map_err(|error| failed(error.message))?;
         // DuckDB holds no secret for a provider until that provider's own extension is
         // loaded, so the extensions come first of all.
         workspace
@@ -1453,14 +1448,10 @@ impl Loading<'_> {
                 "the engine wrote its result as files for a source that asked for none".to_owned(),
             ));
         };
-        let password = if planned.storage.uses_password() {
-            opener
-                .password(&planned.data_source)
-                .await
-                .map_err(|error| failed(error.message))?
-        } else {
-            None
-        };
+        let password = opener
+            .password(&planned.data_source)
+            .await
+            .map_err(|error| failed(error.message))?;
         let mut sign_in = BucketSignIn::new(planned.storage.clone(), password);
         let folder = match handoff {
             Handoff::IntoFolder(folder) => Some(folder),

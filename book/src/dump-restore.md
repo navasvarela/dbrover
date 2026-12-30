@@ -92,6 +92,8 @@ command line, where any user of the machine can read it, nor in the environment.
 `MYSQL…` variables in your profile are left out, and the MySQL clients don't read `~/.my.cnf`,
 so what runs is the data source's settings.
 
+- A data source whose settings changed outside DbRover isn't dumped, restored into or connected to
+  until you [accept the change](data-sources.md#when-settings-change-outside-dbrover).
 - Through a tunnel, PostgreSQL still checks the server's certificate against its own name
   (`verify-full`); the MySQL clients can't, so they check its authority only (`VERIFY_CA`).
 - `verify-full` without a CA file uses the system's authorities, which needs `pg_dump` 16 or later.

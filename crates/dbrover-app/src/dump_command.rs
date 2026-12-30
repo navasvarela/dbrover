@@ -91,6 +91,7 @@ pub fn main(request: Request) -> i32 {
         data_sources: DataSourceFile::new(paths.data_sources_file()),
         settings: SettingsFile::new(paths.settings_file()),
         trusted_commands: paths.trusted_commands_file(),
+        accepted_settings: paths.accepted_settings_file(),
         known_hosts: paths.ssh_known_hosts_file(),
         history: HistoryFile::new(paths.history_file()),
         secrets: os_keychain(),

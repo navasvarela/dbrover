@@ -67,6 +67,9 @@ pub trait SourceOpener {
     /// its bucket signs in with one (C2): what a lake read in place needs, and nothing else
     /// in a run asks for, since every source's own connection resolves its password itself.
     ///
+    /// Asked before every bucket is read, whatever it signs in with: an error, such as settings
+    /// the user hasn't accepted, keeps the machine's own sign-in from the bucket too.
+    ///
     /// The default has none, which is what a public bucket, a local stand-in and a sign-in
     /// of the machine's own (an AWS profile, a Google or Entra ID token) take.
     fn password(
