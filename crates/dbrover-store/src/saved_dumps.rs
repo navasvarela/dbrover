@@ -94,6 +94,46 @@ impl SavedDump {
         }
     }
 
+    /// What a run would do otherwise than when the dump was `agreed`, in words for the user.
+    /// Its name is only what it is called, so it doesn't count.
+    pub fn changes_since(&self, agreed: &Self) -> Vec<&'static str> {
+        // Taken apart whole, so that a new setting has to be compared to compile.
+        let Self {
+            id: _,
+            name: _,
+            data_source,
+            database,
+            schemas,
+            tables,
+            content,
+            format,
+            leave_out_owners,
+            leave_out_privileges,
+            folder,
+            keep,
+            schedule,
+        } = self;
+        [
+            ("data source", *data_source != agreed.data_source),
+            ("database", *database != agreed.database),
+            ("schemas", *schemas != agreed.schemas),
+            ("tables", *tables != agreed.tables),
+            ("content", *content != agreed.content),
+            ("format", *format != agreed.format),
+            ("owners", *leave_out_owners != agreed.leave_out_owners),
+            (
+                "privileges",
+                *leave_out_privileges != agreed.leave_out_privileges,
+            ),
+            ("folder", *folder != agreed.folder),
+            ("files kept", *keep != agreed.keep),
+            ("schedule", *schedule != agreed.schedule),
+        ]
+        .into_iter()
+        .filter_map(|(name, changed)| changed.then_some(name))
+        .collect()
+    }
+
     /// The dump to run at `now`: a new file in its folder named after the database and the
     /// time.
     pub fn request(&self, now: &Zoned) -> DumpRequest {
@@ -409,6 +449,10 @@ pub struct ScheduleState {
     /// The files its runs wrote, oldest first: the only ones `keep` ever removes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<PathBuf>,
+    /// The saved dump as it was when the user last agreed to run it on its schedule here. One
+    /// that is on without it was turned on by a DbRover that didn't keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<SavedDump>,
 }
 
 impl ScheduleState {
@@ -421,12 +465,43 @@ impl ScheduleState {
             last_ok: None,
             last_outcome: None,
             files: Vec::new(),
+            agreed: None,
         }
+    }
+
+    /// Turns the schedule on here for `dump` as it is now. Its first run is the first moment it
+    /// falls on after `now`, unless it was running already.
+    pub fn turn_on(&mut self, dump: &SavedDump, now: Timestamp) {
+        if !self.runs(dump) {
+            self.since = now;
+        }
+        self.on = true;
+        self.agreed = Some(dump.clone());
+    }
+
+    /// Whether `dump` runs on its schedule here: it is on, and what it does is what the user
+    /// agreed to.
+    pub fn runs(&self, dump: &SavedDump) -> bool {
+        self.on
+            && self
+                .agreed
+                .as_ref()
+                .is_some_and(|agreed| dump.changes_since(agreed).is_empty())
+    }
+
+    /// What about `dump` isn't as the user agreed to, which pauses its schedule until they turn
+    /// it on again; empty when its schedule runs, is off, or is gone.
+    pub fn paused_by(&self, dump: &SavedDump) -> Vec<&'static str> {
+        self.agreed
+            .as_ref()
+            .filter(|_| self.on && dump.schedule.is_some())
+            .map(|agreed| dump.changes_since(agreed))
+            .unwrap_or_default()
     }
 
     /// Whether `dump`'s schedule is due at `now` here.
     pub fn is_due(&self, dump: &SavedDump, now: &Zoned) -> bool {
-        let Some(schedule) = dump.schedule.filter(|_| self.on) else {
+        let Some(schedule) = dump.schedule.filter(|_| self.runs(dump)) else {
             return false;
         };
         let since = self.last_run.map_or(self.since, |run| run.max(self.since));
@@ -633,10 +708,47 @@ mod tests {
         let mut state = ScheduleState::new(&dump.id, at("2026-11-26T12:00[UTC]").timestamp());
         let now = at("2026-11-27T03:00[UTC]");
         assert!(!state.is_due(&dump, &now));
-        state.on = true;
+        state.turn_on(&dump, state.since);
         assert!(state.is_due(&dump, &now));
         state.last_run = Some(at("2026-11-27T02:01[UTC]").timestamp());
         assert!(!state.is_due(&dump, &now));
+    }
+
+    #[test]
+    fn a_dump_that_would_do_something_else_waits_to_be_turned_on_again() {
+        let agreed = saved();
+        let yesterday = at("2026-11-26T12:00[UTC]").timestamp();
+        let mut state = ScheduleState::new(&agreed.id, yesterday);
+        state.turn_on(&agreed, yesterday);
+        let now = at("2026-11-27T03:00[UTC]");
+
+        let renamed = SavedDump {
+            name: "Every night".to_owned(),
+            ..agreed.clone()
+        };
+        assert!(state.is_due(&renamed, &now));
+        assert!(state.paused_by(&renamed).is_empty());
+
+        let moved = SavedDump {
+            folder: "/shared".into(),
+            keep: 1,
+            ..agreed.clone()
+        };
+        assert!(!state.is_due(&moved, &now));
+        assert_eq!(state.paused_by(&moved), ["folder", "files kept"]);
+        let by_hand = SavedDump {
+            schedule: None,
+            ..moved.clone()
+        };
+        assert!(state.paused_by(&by_hand).is_empty(), "nothing to pause");
+
+        state.turn_on(&moved, now.timestamp());
+        assert!(state.paused_by(&moved).is_empty());
+        assert!(
+            !state.is_due(&moved, &now),
+            "its first run is the next one, not the one it was paused for"
+        );
+        assert!(state.is_due(&moved, &at("2026-11-28T02:00[UTC]")));
     }
 
     #[test]
@@ -701,7 +813,8 @@ mod tests {
         assert!(text.contains("format = \"custom\""), "{text}");
 
         let states = ScheduleStatesFile::new(dir.path().join(DUMP_SCHEDULES_FILE_NAME));
-        let state = ScheduleState::new("nightly-shop", Timestamp::UNIX_EPOCH);
+        let mut state = ScheduleState::new("nightly-shop", Timestamp::UNIX_EPOCH);
+        state.turn_on(&saved(), Timestamp::UNIX_EPOCH);
         states.save(std::slice::from_ref(&state)).unwrap();
         assert_eq!(states.load().unwrap(), [state]);
     }

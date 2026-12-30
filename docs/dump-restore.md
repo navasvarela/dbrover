@@ -457,6 +457,11 @@ schedule = { every = "day", at = "02:00" }
 - **On or off per machine:** whether a schedule runs is kept in the data folder, not in
   `dumps.toml`. A settings folder synced to a second machine brings the saved dumps without
   running each one twice; turning a schedule on there is a click in **Settings › Dumps**.
+- **Paused by a change from outside:** the state in the data folder also has the saved dump as it
+  was when the user turned its schedule on, or last saved it. When `dumps.toml` has something else
+  that a run would do differently (anything but the name), the schedule doesn't run, and its row
+  says what changed until it is turned on again. `dbrover dump run` isn't a schedule of DbRover's
+  own, and runs the dump as the file has it.
 - **A failed scheduled run** shows in the status bar until dismissed, marks the saved dump in
   **Settings › Dumps**, and is in History. A data source whose password isn't saved can't run
   unattended: its schedule asks for it at the first run and keeps it for the session, and

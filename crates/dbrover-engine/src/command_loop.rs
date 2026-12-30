@@ -694,7 +694,7 @@ impl Engine {
             Command::StartDump(run) => self.start_dump(*run),
             Command::StartRestore(run) => self.start_restore(*run),
             Command::SaveDump(dump) => {
-                let saved = self.saved_dumps().save(*dump);
+                let saved = self.saved_dumps().save(*dump, jiff::Timestamp::now());
                 self.saved_dumps_changed(saved);
             }
             Command::DeleteSavedDump(id) => {
@@ -702,7 +702,12 @@ impl Engine {
                 self.saved_dumps_changed(deleted);
             }
             Command::SetDumpSchedule { id, on } => {
-                let set = self.saved_dumps().set_on(&id, on, jiff::Timestamp::now());
+                let now = jiff::Timestamp::now();
+                let set = if on {
+                    self.saved_dumps().turn_on(&id, now)
+                } else {
+                    self.saved_dumps().turn_off(&id, now)
+                };
                 self.saved_dumps_changed(set);
             }
             Command::RunSavedDump(id) => self.run_saved_dump(&id),

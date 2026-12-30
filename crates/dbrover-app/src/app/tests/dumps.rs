@@ -32,6 +32,21 @@ fn clients() -> Option<PathBuf> {
     })
 }
 
+/// Connects the data source `shop`, whose menu offers dumps once DbRover knows its server.
+fn connect_shop(harness: &mut Harness<'_, DbRoverApp>, id: DataSourceId) {
+    step_until_visible(harness, "shop");
+    harness.get_by_label("shop").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Connect").click();
+    step_until(harness, "the data source connecting", |harness| {
+        harness
+            .state()
+            .state
+            .data_source(id)
+            .is_some_and(|entry| entry.dump_engine().is_some())
+    });
+}
+
 /// `[dumps.programs]` naming `programs`, each trusted as if typed in Settings › Dumps.
 fn set_programs(dir: &Path, programs: &[(Program, PathBuf)]) {
     let lines: String = programs
@@ -259,17 +274,7 @@ fn dumps_a_sqlite_file_and_restores_it_into_a_new_one() {
     );
     let (_layer, feed) = log_console::pipeline();
     let mut harness = start_app(dir.path(), feed);
-    step_until_visible(&mut harness, "shop");
-    harness.get_by_label("shop").click_secondary();
-    harness.run_steps(2);
-    harness.get_by_label("Connect").click();
-    step_until(&mut harness, "the data source connecting", |harness| {
-        harness
-            .state()
-            .state
-            .data_source(shop.id)
-            .is_some_and(|entry| entry.dump_engine().is_some())
-    });
+    connect_shop(&mut harness, shop.id);
     let dump = dir.path().join("copy.sqlite");
     let picked = dump.clone();
     harness.state_mut().pick_dump_file = Box::new(move |_| Some(picked.clone()));
@@ -334,17 +339,7 @@ fn saves_a_dump_and_runs_it_from_saved_dumps() {
     let shop = save_shop(dir.path(), "CREATE TABLE notes (body TEXT);");
     let (_layer, feed) = log_console::pipeline();
     let mut harness = start_app(dir.path(), feed);
-    step_until_visible(&mut harness, "shop");
-    harness.get_by_label("shop").click_secondary();
-    harness.run_steps(2);
-    harness.get_by_label("Connect").click();
-    step_until(&mut harness, "the data source connecting", |harness| {
-        harness
-            .state()
-            .state
-            .data_source(shop.id)
-            .is_some_and(|entry| entry.dump_engine().is_some())
-    });
+    connect_shop(&mut harness, shop.id);
     let folder = dir.path().join("nightly");
     let picked = folder.join("copy.sqlite");
     harness.state_mut().pick_dump_file = Box::new(move |_| Some(picked.clone()));
@@ -386,4 +381,58 @@ fn saves_a_dump_and_runs_it_from_saved_dumps() {
         harness.query_by_label_contains("Last ran").is_some()
     });
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+}
+
+/// A saved dump changed in `dumps.toml` while DbRover was closed says so in its row, its
+/// schedule off, until it is switched on again.
+#[test]
+fn a_changed_dumps_schedule_is_paused_until_switched_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let shop = save_shop(dir.path(), "CREATE TABLE notes (body TEXT);");
+    let agreed = dbrover_store::SavedDump {
+        id: "nightly".to_owned(),
+        name: "Nightly".to_owned(),
+        data_source: shop.id,
+        database: "main".to_owned(),
+        schemas: Vec::new(),
+        tables: Vec::new(),
+        content: dbrover_core::DumpContent::SchemaAndData,
+        format: dbrover_core::DumpFormat::DatabaseFile,
+        leave_out_owners: false,
+        leave_out_privileges: false,
+        folder: dir.path().join("nightly"),
+        keep: 7,
+        schedule: Some(dbrover_store::Schedule::Hours {
+            hours: std::num::NonZeroU8::new(1).unwrap(),
+        }),
+    };
+    let now = jiff::Timestamp::now();
+    let mut state = dbrover_store::ScheduleState::new(&agreed.id, now);
+    state.turn_on(&agreed, now);
+    dbrover_store::ScheduleStatesFile::new(dir.path().join("dump_schedules.toml"))
+        .save(&[state])
+        .unwrap();
+    dbrover_store::SavedDumpsFile::new(dir.path().join("dumps.toml"))
+        .save(&[dbrover_store::SavedDump {
+            folder: dir.path().join("elsewhere"),
+            ..agreed
+        }])
+        .unwrap();
+    let (_layer, feed) = log_console::pipeline();
+    let mut harness = start_app(dir.path(), feed);
+    connect_shop(&mut harness, shop.id);
+    harness.get_by_label("shop").click_secondary();
+    harness.run_steps(2);
+    harness.get_by_label("Saved dumps\u{2026}").click();
+    harness.run_steps(2);
+    step_until_visible(&mut harness, "Nightly");
+    harness.get_by_label_contains("Paused: dumps.toml was changed outside DbRover (folder).");
+
+    let toggle = "Run Nightly's schedule here";
+    harness.get_by_label(toggle).hover();
+    harness.run_steps(2);
+    harness.get_by_label(toggle).click();
+    step_until(&mut harness, "the schedule running again", |harness| {
+        harness.query_by_label_contains("Paused:").is_none()
+    });
 }
