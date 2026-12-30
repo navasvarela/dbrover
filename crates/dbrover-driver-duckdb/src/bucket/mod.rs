@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 use dbrover_cloud::aws::{AwsCredentials, AwsError, AwsSignIn};
 use dbrover_cloud::entra::{EntraError, EntraResource, EntraSignIn, EntraTool};
-use dbrover_cloud::google::{GoogleError, GoogleSignIn};
+use dbrover_cloud::google::{GoogleError, GoogleSignIn, GoogleTokenUse};
 use dbrover_cloud::storage::{
     AzureLister, AzureLocation, GcsLister, GcsLocation, Lister, S3Keys, S3Lister, S3Location,
     StorageError,
@@ -228,7 +228,9 @@ async fn sign_in_to_gcs(bucket: &GcsBucket) -> Result<SignedIn, BucketError> {
         GoogleCloudSignIn::Anonymous => return Ok(with_token(None)),
     };
     let google = GoogleSignIn { credentials_file };
-    let token = google.cached_token(&ProcessVariables).await?;
+    let token = google
+        .cached_token(GoogleTokenUse::CloudApis, &ProcessVariables)
+        .await?;
     Ok(with_token(Some(token)))
 }
 

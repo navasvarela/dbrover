@@ -44,7 +44,7 @@ Every kind has:
 | User | `postgres` | |
 | TLS | `prefer` | Whether to encrypt the connection; see below. |
 | SSH | off | Connect through an SSH server; see [SSH tunnels](#ssh-tunnels). |
-| Sign in with | Password | **Password**, or a cloud account's token: **AWS IAM**, **Google Cloud** or **Microsoft Entra ID**; see [Signing in with a cloud account](cloud.md#signing-in-with-a-cloud-account). |
+| Sign in with | Password | **Password**, or a cloud account's token: **AWS IAM**, **Google Cloud** or **Microsoft Entra ID**, which [needs TLS](cloud.md#a-token-needs-tls) `require` or `verify-full`; see [Signing in with a cloud account](cloud.md#signing-in-with-a-cloud-account). |
 | Password | none | Stored in the keychain when you save. See below. |
 | Password from a command | off | Run a program for the password instead, for cloud tokens and secret stores; see [Password from a command](#password-from-a-command). |
 | MCP login | none | Another user, only for AI assistants; see [The MCP login](mcp.md#the-mcp-login). |

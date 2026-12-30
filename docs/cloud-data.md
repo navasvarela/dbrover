@@ -178,14 +178,18 @@ a CLI) and with tokens the tests make up. None reads the machine's own sign-in.
   - AWS: an RDS IAM authentication token, made on the machine from the profile's credentials
     with AWS's own signer (`aws-sigv4`, already in the build for N5) for the data source's
     host, port, user and region; nothing is sent to AWS to make it.
-  - Google Cloud: the ADC token, as the password of Cloud SQL's IAM users.
+  - Google Cloud: the ADC token, as the password of Cloud SQL's IAM users. It is asked for with
+    the `sqlservice.login` scope alone, since the database server gets to see it, and cached
+    apart from the token for Google's APIs.
   - Entra ID: the CLI's token, as the password on PostgreSQL and MySQL, and through TDS's own
     token sign-in (`tiberius`'s `AuthMethod::AADToken`) on SQL Server.
   The token is fetched on every connection, as W9's command is run, so reconnecting and each
   new console sign in afresh; it is never written to the keychain, a file, the log or the
-  history. A data source has either a password command or a cloud sign-in, never both. On
-  MySQL, IAM users sign in with the `mysql_clear_password` plugin, so a cloud sign-in needs TLS
-  that can't fall back to plain text (**require** or **verify-full**).
+  history. A data source has either a password command or a cloud sign-in, never both. A cloud
+  sign-in needs TLS that can't fall back to plain text (**require** or **verify-full**, and on
+  SQL Server **prefer**, which never does), checked before a token is asked for. A server on the
+  same computer is let off, for the Cloud SQL Auth Proxy, which takes plain text there; not on
+  MySQL, whose IAM users sign in with the `mysql_clear_password` plugin.
   **Exit:** an RDS token for fixed credentials and a fixed time matches the one AWS's own
   signer makes, with `X-Amz-Expires=900`; on the PostgreSQL test server, a data source whose
   sign-in is a stand-in provider connects with the token it hands out and asks for a new one

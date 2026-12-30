@@ -110,6 +110,11 @@ fn connects_to_postgres_with_a_google_token_fetched_on_every_connection() {
         );
         let asked = endpoint.received.try_recv().unwrap();
         assert_eq!(asked.field("refresh_token"), Some("refresh-token"));
+        // The database is sent a token that only signs in to databases.
+        assert_eq!(
+            asked.field("scope"),
+            Some("https://www.googleapis.com/auth/sqlservice.login")
+        );
         disconnect(&mut engine, id);
     }
     assert!(endpoint.received.try_recv().is_err());
@@ -156,6 +161,28 @@ fn a_refused_sign_in_says_why_before_connecting() {
         "{message}"
     );
     engine.shut_down();
+}
+
+/// A server on another computer is sent a token only over TLS that can't fall back to plain
+/// text, and no token is asked for before that is known.
+#[test]
+fn a_token_for_another_computer_needs_tls_that_cant_fall_back() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut endpoint = endpoint(&runtime, "token");
+    for tls in [TlsMode::Disable, TlsMode::Prefer] {
+        let dir = tempfile::tempdir().unwrap();
+        let data_source = data_source(ServerConfig {
+            host: "db.invalid".to_owned(),
+            tls: tls.clone(),
+            ..unreachable(credentials_file(dir.path(), &endpoint))
+        });
+        let mut engine = start(dir.path(), &data_source);
+
+        let message = failure(connect(&mut engine, data_source.id));
+        assert!(message.contains("needs TLS"), "{tls:?}: {message}");
+        assert!(endpoint.received.try_recv().is_err(), "{tls:?}");
+        engine.shut_down();
+    }
 }
 
 #[test]

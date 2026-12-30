@@ -24,10 +24,11 @@ use crate::token::{AccessToken, TokenCache};
 /// Where Google's token endpoint is, for files that don't say.
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 
-/// What a service account's token may be used for: Google Cloud's APIs (BigQuery, C4) and
-/// signing in to Cloud SQL as an IAM user, which asks for a scope of its own.
-const SCOPES: &str = "https://www.googleapis.com/auth/cloud-platform \
-                      https://www.googleapis.com/auth/sqlservice.login";
+/// The scope of Google Cloud's APIs.
+const CLOUD_PLATFORM: &str = "https://www.googleapis.com/auth/cloud-platform";
+
+/// The scope that signs in to Cloud SQL as an IAM user, and does nothing else.
+const DATABASE_LOGIN: &str = "https://www.googleapis.com/auth/sqlservice.login";
 
 /// How long a service account's signed request is good for: the most Google accepts.
 const ASSERTION_LIFETIME: Duration = Duration::from_secs(3600);
@@ -37,6 +38,37 @@ const CREDENTIALS_VARIABLE: &str = "GOOGLE_APPLICATION_CREDENTIALS";
 
 /// The file `gcloud auth application-default login` writes, in gcloud's configuration folder.
 const WELL_KNOWN_FILE: &str = "application_default_credentials.json";
+
+/// What a token is for, which decides what it may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GoogleTokenUse {
+    /// Google Cloud's APIs: BigQuery (C4) and Cloud Storage (C2).
+    CloudApis,
+    /// A Cloud SQL IAM user's password (C0d). It goes to the database server, so it signs in
+    /// to databases and does nothing else.
+    DatabaseLogin,
+}
+
+impl GoogleTokenUse {
+    /// What a service account asks for: its key can sign for any scope.
+    fn scope(self) -> &'static str {
+        match self {
+            Self::CloudApis => CLOUD_PLATFORM,
+            Self::DatabaseLogin => DATABASE_LOGIN,
+        }
+    }
+
+    /// What a user's sign-in asks for, out of what the user granted it; `None` for all of it.
+    ///
+    /// Google refuses a scope that wasn't granted, and a sign-in made with gcloud's `--scopes`
+    /// may cover BigQuery without covering `cloud-platform`, so the APIs' tokens name none.
+    fn scope_of_grant(self) -> Option<&'static str> {
+        match self {
+            Self::CloudApis => None,
+            Self::DatabaseLogin => Some(DATABASE_LOGIN),
+        }
+    }
+}
 
 /// How a Google Cloud data source signs in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -95,32 +127,42 @@ impl GoogleSignIn {
 }
 
 impl GoogleSignIn {
-    /// An access token for this sign-in, fetched once and kept until it is about to expire
-    /// ([`TokenCache`]), for every data source and console in the app that signs in the same
-    /// way: databases (C0d), buckets (C2) and BigQuery (C4).
+    /// An access token for this sign-in and `token_use`, fetched once and kept until it is
+    /// about to expire ([`TokenCache`]), for every data source and console in the app that
+    /// signs in the same way: databases (C0d), buckets (C2) and BigQuery (C4).
     ///
     /// # Errors
     ///
     /// [`GoogleError`] when the credentials can't be read or Google refuses them.
     pub async fn cached_token(
         &self,
+        token_use: GoogleTokenUse,
         variables: &(dyn Variables + Sync),
     ) -> Result<AccessToken, GoogleError> {
-        cache_for(self.credentials_file.clone())
-            .token(|| async { self.credentials(variables)?.token().await })
+        let key = TokenKey {
+            credentials_file: self.credentials_file.clone(),
+            token_use,
+        };
+        cache_for(key)
+            .token(|| async { self.credentials(variables)?.token(token_use).await })
             .await
     }
 }
 
-/// The tokens fetched for each credentials file (`None` for Application Default
-/// Credentials), kept for the app's lifetime, as gcloud keeps its own: a token depends only on
-/// the file it came from.
-static TOKENS: LazyLock<Mutex<HashMap<Option<PathBuf>, Arc<TokenCache>>>> =
-    LazyLock::new(Mutex::default);
+/// What a token depends on: the file it came from (`None` for Application Default Credentials)
+/// and what it is for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct TokenKey {
+    credentials_file: Option<PathBuf>,
+    token_use: GoogleTokenUse,
+}
 
-fn cache_for(credentials_file: Option<PathBuf>) -> Arc<TokenCache> {
+/// The tokens fetched, kept for the app's lifetime, as gcloud keeps its own.
+static TOKENS: LazyLock<Mutex<HashMap<TokenKey, Arc<TokenCache>>>> = LazyLock::new(Mutex::default);
+
+fn cache_for(key: TokenKey) -> Arc<TokenCache> {
     let mut tokens = TOKENS.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::clone(tokens.entry(credentials_file).or_default())
+    Arc::clone(tokens.entry(key).or_default())
 }
 
 /// The file Application Default Credentials come from: `GOOGLE_APPLICATION_CREDENTIALS`'s,
@@ -239,31 +281,29 @@ impl GoogleCredentials {
         }
     }
 
-    /// Exchanges the credentials for an access token at Google's token endpoint.
+    /// Exchanges the credentials for an access token for `token_use` at Google's token
+    /// endpoint.
     ///
     /// # Errors
     ///
     /// [`GoogleError::Refused`] with Google's reason, or [`GoogleError::Http`] when the
     /// endpoint can't be reached.
-    pub async fn token(&self) -> Result<AccessToken, GoogleError> {
+    pub async fn token(&self, token_use: GoogleTokenUse) -> Result<AccessToken, GoogleError> {
         let https = Https::new()?;
         let asked_at = SystemTime::now();
         let answer = match self {
             Self::User(user) => {
-                https
-                    .post_form(
-                        &user.token_uri,
-                        &[
-                            ("grant_type", "refresh_token"),
-                            ("client_id", &user.client_id),
-                            ("client_secret", user.client_secret.expose()),
-                            ("refresh_token", user.refresh_token.expose()),
-                        ],
-                    )
-                    .await?
+                let mut form = vec![
+                    ("grant_type", "refresh_token"),
+                    ("client_id", user.client_id.as_str()),
+                    ("client_secret", user.client_secret.expose()),
+                    ("refresh_token", user.refresh_token.expose()),
+                ];
+                form.extend(token_use.scope_of_grant().map(|scope| ("scope", scope)));
+                https.post_form(&user.token_uri, &form).await?
             }
             Self::ServiceAccount(account) => {
-                let assertion = account.assertion(asked_at)?;
+                let assertion = account.assertion(token_use, asked_at)?;
                 https
                     .post_form(
                         &account.token_uri,
@@ -282,7 +322,7 @@ impl GoogleCredentials {
 impl ServiceAccountKey {
     /// The JWT a service account signs to ask for a token, as Google's OAuth 2.0 for
     /// service accounts describes it: RS256, issued by the account, for the token endpoint.
-    fn assertion(&self, now: SystemTime) -> Result<String, GoogleError> {
+    fn assertion(&self, token_use: GoogleTokenUse, now: SystemTime) -> Result<String, GoogleError> {
         let issued_at = now
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
@@ -292,7 +332,7 @@ impl ServiceAccountKey {
         }
         let claims = serde_json::json!({
             "iss": self.client_email,
-            "scope": SCOPES,
+            "scope": token_use.scope(),
             "aud": self.token_uri,
             "iat": issued_at,
             "exp": issued_at + ASSERTION_LIFETIME.as_secs(),
@@ -362,14 +402,28 @@ fn read_token(
             String::from_utf8_lossy(&answer.body).trim()
         )));
     };
-    let mut reason = match refusal.error_description {
+    let mut reason = match &refusal.error_description {
         Some(description) => format!("{} ({description})", refusal.error),
-        None => refusal.error,
+        None => refusal.error.clone(),
     };
-    if user && reason.starts_with("invalid_grant") {
-        reason.push_str("; run `gcloud auth application-default login` again");
+    if let Some(remedy) = sign_in_again(&refusal.error).filter(|_| user) {
+        reason.push_str("; ");
+        reason.push_str(remedy);
     }
     Err(GoogleError::Refused(reason))
+}
+
+/// What to do about a user's sign-in that Google refuses with `error`, when signing in again
+/// helps.
+fn sign_in_again(error: &str) -> Option<&'static str> {
+    match error {
+        "invalid_grant" => Some("run `gcloud auth application-default login` again"),
+        "invalid_scope" => Some(
+            "the sign-in doesn't cover signing in to databases: run \
+             `gcloud auth application-default login` again, without `--scopes`",
+        ),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -435,7 +489,7 @@ mod tests {
         let mut endpoint = stand_in::token_endpoint(200, TOKEN_ANSWER).await.unwrap();
         let before = SystemTime::now();
         let credentials = parse(&user_file(&endpoint.address)).unwrap();
-        let token = credentials.token().await.unwrap();
+        let token = credentials.token(GoogleTokenUse::CloudApis).await.unwrap();
         assert_eq!(token.secret.expose(), "ya29.token");
         let lasts = token.expires_at.duration_since(before).unwrap();
         assert!((3590..=3600).contains(&lasts.as_secs()), "{lasts:?}");
@@ -453,7 +507,7 @@ mod tests {
     async fn a_service_account_signs_its_request_with_its_key() {
         let mut endpoint = stand_in::token_endpoint(200, TOKEN_ANSWER).await.unwrap();
         let credentials = parse(&service_account_file(&endpoint.address)).unwrap();
-        let token = credentials.token().await.unwrap();
+        let token = credentials.token(GoogleTokenUse::CloudApis).await.unwrap();
         assert_eq!(token.secret.expose(), "ya29.token");
 
         let received = endpoint.received.recv().await.unwrap();
@@ -473,7 +527,7 @@ mod tests {
         let claims = decode(parts[1]);
         assert_eq!(claims["iss"], "reader@project.iam.gserviceaccount.com");
         assert_eq!(claims["aud"], endpoint.address.as_str());
-        assert_eq!(claims["scope"], SCOPES);
+        assert_eq!(claims["scope"], CLOUD_PLATFORM);
         let lifetime = claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap();
         assert_eq!(lifetime, 3600);
 
@@ -499,7 +553,7 @@ mod tests {
         .unwrap();
         let error = parse(&user_file(&endpoint.address))
             .unwrap()
-            .token()
+            .token(GoogleTokenUse::CloudApis)
             .await
             .unwrap_err()
             .to_string();
@@ -511,6 +565,81 @@ mod tests {
             error.contains("gcloud auth application-default login"),
             "{error}"
         );
+    }
+
+    /// The scope the endpoint is asked for, by a user's sign-in and by a service account's.
+    async fn scope_asked_for(
+        file: fn(&str) -> String,
+        token_use: GoogleTokenUse,
+    ) -> Option<String> {
+        let mut endpoint = stand_in::token_endpoint(200, TOKEN_ANSWER).await.unwrap();
+        let credentials = parse(&file(&endpoint.address)).unwrap();
+        credentials.token(token_use).await.unwrap();
+        let received = endpoint.received.recv().await.unwrap();
+        match received.field("assertion") {
+            Some(assertion) => {
+                let claims = assertion.split('.').nth(1).unwrap();
+                let claims = URL_SAFE_NO_PAD.decode(claims).unwrap();
+                let claims: serde_json::Value = serde_json::from_slice(&claims).unwrap();
+                claims["scope"].as_str().map(str::to_owned)
+            }
+            None => received.field("scope").map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_for_a_database_may_only_sign_in_to_databases() {
+        for file in [user_file, service_account_file] {
+            let scope = scope_asked_for(file, GoogleTokenUse::DatabaseLogin).await;
+            assert_eq!(scope.as_deref(), Some(DATABASE_LOGIN));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_for_the_apis_doesnt_narrow_what_a_user_granted() {
+        let scope = scope_asked_for(user_file, GoogleTokenUse::CloudApis).await;
+        assert_eq!(scope, None);
+        let scope = scope_asked_for(service_account_file, GoogleTokenUse::CloudApis).await;
+        assert_eq!(scope.as_deref(), Some(CLOUD_PLATFORM));
+    }
+
+    /// One credentials file may sign in to BigQuery and to a database, and neither may be
+    /// handed the other's token.
+    #[tokio::test]
+    async fn each_use_of_a_sign_in_has_a_token_of_its_own() {
+        let mut endpoint = stand_in::token_endpoint(200, TOKEN_ANSWER).await.unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("adc.json");
+        std::fs::write(&path, user_file(&endpoint.address)).unwrap();
+        let sign_in = GoogleSignIn {
+            credentials_file: Some(path),
+        };
+        let nothing = Fake {
+            variables: HashMap::new(),
+            home: None,
+        };
+        let uses = [GoogleTokenUse::CloudApis, GoogleTokenUse::DatabaseLogin];
+        for token_use in uses.into_iter().chain(uses) {
+            sign_in.cached_token(token_use, &nothing).await.unwrap();
+        }
+        let mut scopes = Vec::new();
+        while let Ok(received) = endpoint.received.try_recv() {
+            scopes.push(received.field("scope").map(str::to_owned));
+        }
+        assert_eq!(scopes, [None, Some(DATABASE_LOGIN.to_owned())]);
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_that_doesnt_cover_databases_says_what_to_do() {
+        let answer = r#"{"error":"invalid_scope","error_description":"Bad Request"}"#;
+        let endpoint = stand_in::token_endpoint(400, answer).await.unwrap();
+        let error = parse(&user_file(&endpoint.address))
+            .unwrap()
+            .token(GoogleTokenUse::DatabaseLogin)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("without `--scopes`"), "{error}");
     }
 
     #[test]
