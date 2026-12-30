@@ -55,17 +55,33 @@ rows went in, and the file.
 
 ## Passwords stay out
 
-Passwords never reach the history file, whoever sends the statement. In `CREATE ROLE …
-PASSWORD '…'`, `CREATE LOGIN … WITH PASSWORD = '…'` (and a hashed `PASSWORD = 0x… HASHED`, kept
-as `0x<redacted>`), `CREATE USER … IDENTIFIED BY '…'` (and `… AS '<hash>'`), a contained user's
-password inside `sp_executesql`,
-DuckDB's `CREATE SECRET`, foreign servers' user mappings, and connection strings (`password=…`,
-`Pwd=…`, `postgresql://user:password@…`), the secret is stored as `'<redacted>'`, and the log
-shows it the same way. A statement put back from the history then needs its password typed in
-again.
+DbRover keeps passwords out of the history file, whoever sends the statement: it stores
+`<redacted>` in their place, and the log shows the same. A statement put back from the history then
+needs its password typed in again. It finds them in:
+
+- **Roles and logins:** `CREATE ROLE … PASSWORD '…'` (or `$$…$$`), `CREATE LOGIN … WITH PASSWORD =
+  '…'` (and a hashed `PASSWORD = 0x… HASHED`, kept as `0x<redacted>`), `CREATE USER … IDENTIFIED BY
+  '…'` (or `"…"`, and `… AS '<hash>'`), and a contained user's password inside `sp_executesql`.
+- **Settings whose name ends as a secret's does:** `password`, `passphrase`, `secret`, `token`,
+  `access_key`, `account_key`, `api_key`, `encryption_key`, `master_key`, `private_key` or
+  `secret_key`. Examples are `MASTER_PASSWORD='…'`, Redshift's `SECRET_ACCESS_KEY '…'`, Snowflake's
+  `AWS_SECRET_KEY='…'`, and DuckDB's `s3_secret_access_key='…'` and `ENCRYPTION_KEY '…'`.
+- **DuckDB's `CREATE SECRET`** and foreign servers' user mappings.
+- **Connection strings:** `password=…`, `Pwd=…`, `AccountKey=…`,
+  `postgresql://user:password@…`.
+- **ClickHouse's table functions and engines** that take a secret by its place, such as
+  `s3('…', '<key id>', '<secret>')` and `MySQL(…)`.
+- **MongoDB:** `pwd: "…"`, `db.auth(…)` and `db.changeUserPassword(…)`.
+- **JSON,** in a request's body or in a statement: the same names as for settings, such as
+  `"password": "…"`.
+- **Redis:** `AUTH`, `HELLO … AUTH`, `ACL SETUSER … >…`, `CONFIG SET requirepass …`, `SENTINEL SET …
+  auth-pass …` and `MIGRATE … AUTH …`.
+
+A secret written in another way, such as one in a comment or in a column with an ordinary name,
+is stored as it is.
 
 DbRover errs on the side of hiding: after the word `PASSWORD` it hides every quoted value to the
-end of that clause, so `VALID UNTIL '2027-01-01'` after a password shows as `'<redacted>'` too.
+end of that clause, so `VALID UNTIL '2027-01-01'` after a password shows as `<redacted>` too.
 
 ## Exporting
 
