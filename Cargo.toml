@@ -266,6 +266,9 @@ rustls = { version = "0.23.45", default-features = false, features = ["ring", "s
 # Downloads, verifies and installs updates in the formats cargo-packager signs (R3). Its
 # rustls feature uses reqwest's ring provider and the OS's root certificates.
 cargo-packager-updater = "0.2.3"
+# Reads the file name an update was signed with, which the updater doesn't give. The version the
+# updater itself uses.
+minisign-verify = "0.2.5"
 # Compares the running version with the newest release's tag, for the update check.
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }

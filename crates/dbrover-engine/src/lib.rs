@@ -18,6 +18,8 @@ mod events;
 mod export;
 mod export_file;
 mod export_programs;
+#[cfg(test)]
+mod github_stand_in;
 mod handle;
 mod history;
 mod keep_awake;
@@ -52,6 +54,7 @@ mod schema_snapshot;
 mod self_dumps;
 mod session;
 mod settings;
+mod signed_version;
 mod sql_files;
 mod stop_signals;
 mod tiles;

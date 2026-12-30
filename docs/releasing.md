@@ -541,6 +541,9 @@ checks for open transactions and starts the new copy:
     `packaging/signing/throwaway.key` instead, which DbRover doesn't trust.
   - The public key is `UPDATE_PUBLIC_KEY` in `crates/dbrover-app/src/updates.rs`. A package with
     another signature is refused before anything is replaced.
+  - A signature also covers the name of its package, and DbRover refuses a package whose name
+    doesn't have the version `latest.json` offers, which isn't signed itself. Installed copies look
+    for `-<version>-`, so the packages' names must keep it.
   - **Rotating the key** means shipping the new public key in a release signed with the old
     one. If the old key is lost, every installed copy must be updated by hand once.
 - **Checked before merging** with a scratch copy of `DbRover.app` on macOS. The updater found a
