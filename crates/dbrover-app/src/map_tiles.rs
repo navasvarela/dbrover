@@ -3,9 +3,11 @@
 //! for once a frame. Nothing is asked unless the user chose a map background.
 
 use std::collections::HashMap;
+use std::io::Cursor;
 
 use dbrover_store::MapBackground;
 use egui::{ColorImage, Context, Id, TextureHandle, TextureId, TextureOptions};
+use image::{ImageReader, Limits};
 
 /// The URL of OpenStreetMap's standard tiles, and the attribution their policy asks for.
 const OPENSTREETMAP_URL: &str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -14,6 +16,11 @@ const OPENSTREETMAP_ATTRIBUTION: &str = "© OpenStreetMap contributors";
 /// The most tiles kept as textures: a few screens' worth at every zoom. Past it they are
 /// dropped and asked for again, from the engine's disk cache.
 const MAX_TEXTURES: usize = 512;
+
+/// The widest and tallest tile drawn: twice what servers send for a high-density screen. egui
+/// stops the program when it is given a texture larger than the graphics card takes, which is
+/// 2,048 at the least.
+const MAX_TILE_SIDE: u32 = 1_024;
 
 /// A tile server, from **Settings › Value panel › Map background**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,9 +121,16 @@ pub fn receive(ctx: &Context, url: &str, result: &Result<Vec<u8>, String>) {
     ctx.request_repaint();
 }
 
-/// A tile's pixels: a PNG or a JPEG, as tile servers send them.
+/// A tile's pixels: a PNG or a JPEG, as tile servers send them, of [`MAX_TILE_SIDE`] at most.
 fn decode(bytes: &[u8]) -> Option<ColorImage> {
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_TILE_SIDE);
+    limits.max_image_height = Some(MAX_TILE_SIDE);
+    reader.limits(limits);
+    let image = reader.decode().ok()?.to_rgba8();
     let size = [image.width() as usize, image.height() as usize];
     Some(ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
 }
@@ -146,5 +160,29 @@ mod tests {
         assert!(take_wanted(&ctx).is_empty());
         receive(&ctx, url, &Err("offline".to_owned()));
         assert!(matches!(tile(&ctx, url), TileView::Missing));
+    }
+
+    #[test]
+    fn leaves_out_a_tile_too_large_for_a_texture() {
+        let png = |width: u32, height: u32| {
+            let mut bytes = Cursor::new(Vec::new());
+            image::RgbaImage::new(width, height)
+                .write_to(&mut bytes, image::ImageFormat::Png)
+                .unwrap();
+            bytes.into_inner()
+        };
+        let ctx = Context::default();
+        let received = |width: u32, height: u32| {
+            let url = format!("https://tiles.test/{width}/{height}.png");
+            receive(&ctx, &url, &Ok(png(width, height)));
+            tile(&ctx, &url)
+        };
+        assert!(matches!(received(512, 512), TileView::Ready(_)));
+        assert!(matches!(
+            received(MAX_TILE_SIDE, MAX_TILE_SIDE),
+            TileView::Ready(_)
+        ));
+        assert!(matches!(received(20_000, 1), TileView::Missing));
+        assert!(matches!(received(1, 20_000), TileView::Missing));
     }
 }
