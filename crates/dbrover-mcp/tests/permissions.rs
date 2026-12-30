@@ -410,6 +410,13 @@ async fn check_mcp_login(dir: &Path, postgres: &Engine, id: ProjectId) {
     )
     .await;
     assert!(message.contains("\"pg_catalog\""), "{message}");
+    for sql in [
+        "SELECT most_common_vals FROM pg_stats",
+        "SELECT * FROM (TABLE pg_catalog.pg_authid) t",
+        "SELECT query_to_xml('SELECT * FROM pg_stats', true, false, '')",
+    ] {
+        refused(client, "query", postgres, sql).await;
+    }
     let log = server.stop().await;
     assert!(
         log.contains(&format!("connecting as the MCP login {role}")),

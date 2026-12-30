@@ -665,6 +665,7 @@ impl DbRoverMcp {
             .filter(|node| args.include_system || !node.system)
             .filter(|node| match (&scope, node.kind()) {
                 (Some(scope), Some(NodeKind::Schema)) => scope.allows(&node.label),
+                (Some(scope), Some(NodeKind::Database)) => scope.allows_database(&node.label),
                 _ => true,
             })
             .map(NodeJson::from)

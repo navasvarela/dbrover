@@ -239,6 +239,17 @@ fn known(qualified: &[(&str, bool)], unqualified: bool) -> NamedSchemas {
             })
             .collect::<BTreeSet<_>>(),
         unqualified,
+        databases: BTreeSet::new(),
+    }
+}
+
+/// The parts before the schemas in the names `sql` uses.
+fn databases(sql: &str, dialect: Dialect) -> Vec<String> {
+    match schemas(sql, dialect) {
+        NamedSchemas::Known { databases, .. } => {
+            databases.into_iter().map(|part| part.value).collect()
+        }
+        NamedSchemas::Unknown => panic!("{sql}: unknown"),
     }
 }
 
@@ -300,6 +311,156 @@ fn finds_the_schemas_a_statement_names() {
     }
 }
 
+/// A `WITH` name hides a table of the same name only after its own definition, and only within
+/// its query.
+#[test]
+fn tells_with_names_from_tables() {
+    let none = known(&[], false);
+    let table = known(&[], true);
+    let cases = [
+        ("WITH a AS (SELECT 1) SELECT * FROM a", &none),
+        (
+            "WITH a AS (SELECT 1), b AS (SELECT * FROM a) SELECT * FROM b",
+            &none,
+        ),
+        (
+            "WITH a AS (SELECT 1) SELECT * FROM (SELECT * FROM a) s",
+            &none,
+        ),
+        (
+            "WITH a AS (WITH b AS (SELECT 1) SELECT * FROM b) SELECT * FROM a",
+            &none,
+        ),
+        (
+            "WITH RECURSIVE a AS (SELECT 1 UNION ALL SELECT * FROM a) SELECT * FROM a",
+            &none,
+        ),
+        (
+            "WITH users AS (SELECT * FROM users) SELECT * FROM users",
+            &table,
+        ),
+        (
+            "WITH a AS (SELECT * FROM users), users AS (SELECT 1) SELECT * FROM a",
+            &table,
+        ),
+        (
+            "WITH RECURSIVE a AS (SELECT * FROM users), users AS (SELECT 1) SELECT * FROM a",
+            &table,
+        ),
+        (
+            "SELECT * FROM users, (WITH users AS (SELECT 1) SELECT * FROM users) s",
+            &table,
+        ),
+        (
+            "SELECT * FROM (WITH users AS (SELECT 1) SELECT * FROM users) s, users",
+            &table,
+        ),
+        ("WITH \"USERS\" AS (SELECT 1) SELECT * FROM users", &table),
+    ];
+    for (sql, expected) in cases {
+        assert_eq!(schemas(sql, Dialect::Postgres), *expected, "{sql}");
+    }
+    assert_eq!(
+        schemas(
+            "WITH pg_stats AS (SELECT 1) \
+             SELECT query_to_xml('SELECT * FROM pg_stats', true, false, '') FROM pg_stats",
+            Dialect::Postgres
+        ),
+        known(&[("pg_catalog", false)], false),
+        "SQL in a string sees no WITH names around it"
+    );
+}
+
+/// Names the parser keeps out of the way of its visitor.
+#[test]
+fn finds_schemas_wherever_a_statement_names_them() {
+    let secret = |unqualified| known(&[("secret", false)], unqualified);
+    let cases = [
+        ("SELECT * INTO secret.t FROM shop", Dialect::Postgres),
+        ("CREATE TABLE t (LIKE secret.users)", Dialect::Postgres),
+        (
+            "CREATE TABLE t () INHERITS (secret.users)",
+            Dialect::Postgres,
+        ),
+        (
+            "CREATE TABLE t (id int REFERENCES secret.users)",
+            Dialect::Postgres,
+        ),
+        (
+            "CREATE TABLE t (id int, FOREIGN KEY (id) REFERENCES secret.users (id))",
+            Dialect::Postgres,
+        ),
+        (
+            "ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (id) REFERENCES secret.users (id)",
+            Dialect::Postgres,
+        ),
+        (
+            "ALTER TABLE t ADD COLUMN c int REFERENCES secret.users",
+            Dialect::Postgres,
+        ),
+        ("CREATE TABLE t LIKE secret.users", Dialect::Mysql),
+        ("ALTER TABLE t RENAME TO secret.users", Dialect::Mysql),
+        ("CREATE TABLE t CLONE secret.users", Dialect::Snowflake),
+        ("ALTER TABLE t SWAP WITH secret.users", Dialect::Snowflake),
+        (
+            "CREATE MATERIALIZED VIEW v TO secret.t AS SELECT 1",
+            Dialect::ClickHouse,
+        ),
+        (
+            "SELECT * FROM t WHERE a IN secret.users",
+            Dialect::ClickHouse,
+        ),
+        (
+            "SELECT * FROM t WHERE a NOT IN (secret.users)",
+            Dialect::ClickHouse,
+        ),
+    ];
+    for (sql, dialect) in cases {
+        assert_eq!(schemas(sql, dialect), secret(true), "{sql}");
+    }
+}
+
+#[test]
+fn says_when_a_table_is_named_out_of_sight() {
+    let cases = [
+        ("SELECT * FROM (TABLE secret.users) t", Dialect::Postgres),
+        ("SELECT 1 UNION ALL TABLE secret.users", Dialect::Postgres),
+        (
+            "SELECT * FROM query('SELECT * FROM secret.users')",
+            Dialect::DuckDb,
+        ),
+        ("SELECT * FROM query_table('secret.users')", Dialect::DuckDb),
+        ("SELECT * FROM merge('secret', '.*')", Dialect::ClickHouse),
+        ("SELECT dictGet('secret.d', 'x', 1)", Dialect::ClickHouse),
+        ("SELECT in(a, secret.users) FROM t", Dialect::ClickHouse),
+        ("SELECT * FROM TABLE('secret.users')", Dialect::Snowflake),
+        (
+            "SELECT * FROM IDENTIFIER('secret.users')",
+            Dialect::Snowflake,
+        ),
+        (
+            "SELECT * FROM IDENTIFIER('secret.users')",
+            Dialect::Databricks,
+        ),
+        (
+            "SELECT * FROM table_changes('secret.users', 1)",
+            Dialect::Databricks,
+        ),
+        (
+            "SELECT * FROM EXTERNAL_QUERY('c', 'SELECT 1')",
+            Dialect::BigQuery,
+        ),
+    ];
+    for (sql, dialect) in cases {
+        assert_eq!(schemas(sql, dialect), NamedSchemas::Unknown, "{sql}");
+        assert_eq!(classify(sql, dialect), Ok(Read), "{sql}");
+    }
+    assert_eq!(
+        schemas("SELECT * FROM TABLE(shop.f())", Dialect::Snowflake),
+        known(&[("shop", false)], false)
+    );
+}
+
 #[test]
 fn reads_each_dialects_qualified_names() {
     assert_eq!(
@@ -307,11 +468,56 @@ fn reads_each_dialects_qualified_names() {
         known(&[("shop", true)], false)
     );
     assert_eq!(
-        schemas("SELECT * FROM erp.[dbo].orders", Dialect::SqlServer),
-        known(&[("dbo", true)], false)
-    );
-    assert_eq!(
         schemas("SELECT * FROM main.orders", Dialect::Sqlite),
         known(&[("main", false)], false)
+    );
+}
+
+#[test]
+fn finds_the_databases_names_are_qualified_with() {
+    let cases = [
+        ("SELECT * FROM dbo.orders", vec![]),
+        ("SELECT * FROM erp.[dbo].orders", vec!["erp"]),
+        (
+            "SELECT * FROM [far away].erp.dbo.orders",
+            vec!["erp", "far away"],
+        ),
+        ("SELECT erp.dbo.price(1)", vec!["erp"]),
+        (
+            "INSERT INTO dbo.orders SELECT * FROM archive.dbo.orders",
+            vec!["archive"],
+        ),
+    ];
+    for (sql, expected) in cases {
+        assert_eq!(databases(sql, Dialect::SqlServer), expected, "{sql}");
+    }
+}
+
+/// PostgreSQL looks in `pg_catalog` before the search path, whatever the path is set to.
+#[test]
+fn finds_postgres_catalog_tables_without_their_schema() {
+    let catalog = known(&[("pg_catalog", false)], false);
+    for sql in [
+        "SELECT * FROM pg_stats",
+        "SELECT * FROM PG_Stats",
+        "SELECT * FROM \"pg_stats\"",
+        "SELECT * FROM (SELECT most_common_vals FROM pg_stats) s",
+    ] {
+        assert_eq!(schemas(sql, Dialect::Postgres), catalog, "{sql}");
+    }
+    let elsewhere = [
+        ("SELECT * FROM \"PG_stats\"", Dialect::Postgres),
+        ("SELECT * FROM pgbench_accounts", Dialect::Postgres),
+        ("SELECT * FROM pg_stats", Dialect::Mysql),
+    ];
+    for (sql, dialect) in elsewhere {
+        assert_eq!(schemas(sql, dialect), known(&[], true), "{sql}");
+    }
+    assert_eq!(
+        schemas(
+            "WITH pg_mine AS (SELECT 1) SELECT * FROM pg_mine",
+            Dialect::Postgres
+        ),
+        known(&[], false)
     );
 }

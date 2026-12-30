@@ -16,7 +16,7 @@ use std::borrow::Cow;
 use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
-    CopyIntoSnowflakeKind, Expr, FunctionArg, ObjectName, ObjectType, Query, SetExpr, Statement,
+    CopyIntoSnowflakeKind, Expr, FunctionArg, ObjectName, ObjectType, Query, Select, Statement,
     TableFactor, Visit, Visitor,
 };
 use sqlparser::parser::Parser;
@@ -100,7 +100,7 @@ pub enum Ambiguity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Analysis {
     pub kind: StatementKind,
-    /// The schemas the statement's tables, views and functions are qualified with.
+    /// The schemas the statement's tables, views and functions are in.
     pub schemas: NamedSchemas,
 }
 
@@ -127,7 +127,7 @@ pub fn analyze(sql: &str, dialect: Dialect) -> Result<Analysis, Unclassified> {
         dialect,
         nested: 0,
         kind: StatementKind::Read,
-        names: NameCollector::default(),
+        names: NameCollector::new(dialect),
     };
     // The visitor never breaks, so the flow it returns says nothing.
     let _ = statement.visit(&mut classifier);
@@ -332,10 +332,22 @@ impl Visitor for Classifier {
         if !query.locks.is_empty() {
             self.raise(StatementKind::Write);
         }
-        if selects_into(&query.body) {
+        self.names.query_starts(query);
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
+        self.names.query_ends();
+        ControlFlow::Continue(())
+    }
+
+    fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+        // `SELECT … INTO new_table` (PostgreSQL) creates a table; MySQL's `INTO @variable`
+        // sets variables. Neither only reads.
+        if select.into.is_some() {
             self.raise(StatementKind::Schema);
         }
-        self.names.query(query);
+        self.names.select(select);
         ControlFlow::Continue(())
     }
 
@@ -354,14 +366,27 @@ impl Visitor for Classifier {
                 args: Some(arguments),
                 ..
             } => self.call(name, &arguments.args),
+            // Snowflake's `TABLE('name')`. A function's call within is visited on its own.
+            TableFactor::TableFunction { expr, .. } if !matches!(expr, Expr::Function(_)) => {
+                self.names.hidden();
+            }
             _ => {}
         }
         ControlFlow::Continue(())
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if let Expr::Function(function) = expr {
-            self.call(&function.name, functions::arguments(function));
+        match expr {
+            Expr::Function(function) => {
+                self.call(&function.name, functions::arguments(function));
+            }
+            // What ClickHouse's `IN` compares with may be a table, by its name alone.
+            Expr::InList { list, .. } if self.dialect == Dialect::ClickHouse => {
+                if let [only] = list.as_slice() {
+                    self.names.expression(only);
+                }
+            }
+            _ => {}
         }
         ControlFlow::Continue(())
     }
@@ -370,8 +395,9 @@ impl Visitor for Classifier {
 impl Classifier {
     fn call(&mut self, name: &ObjectName, arguments: &[FunctionArg]) {
         self.names.function(name);
-        match functions::effect(name) {
+        match functions::effect(name, self.dialect) {
             Effect::Unknown => {}
+            Effect::ReadsNamed => self.names.hidden(),
             Effect::Administers => self.raise(StatementKind::Admin),
             Effect::RunsSql { texts } => {
                 for sql in functions::sql_texts(arguments, texts) {
@@ -390,21 +416,13 @@ impl Classifier {
         match statement {
             Some(statement) => {
                 self.nested += 1;
+                let queries = self.names.set_aside();
                 let _ = statement.visit(self);
+                self.names.resume(queries);
                 self.nested -= 1;
             }
             None => self.raise(StatementKind::Admin),
         }
-    }
-}
-
-/// `SELECT … INTO new_table` (PostgreSQL) creates a table; MySQL's `INTO @variable` sets
-/// variables. Neither only reads.
-fn selects_into(body: &SetExpr) -> bool {
-    match body {
-        SetExpr::Select(select) => select.into.is_some(),
-        SetExpr::SetOperation { left, right, .. } => selects_into(left) || selects_into(right),
-        _ => false,
     }
 }
 

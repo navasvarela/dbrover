@@ -9,6 +9,8 @@ use sqlparser::ast::{
     Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Ident, ObjectName, Value,
 };
 
+use crate::dialect::Dialect;
+
 /// What calling a function does, as far as its name tells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Effect {
@@ -17,6 +19,9 @@ pub(super) enum Effect {
     /// What [`super::StatementKind::Admin`] stands for: ends other sessions, changes server
     /// settings, reads and writes the server's files, or reaches other servers.
     Administers,
+    /// Reads a table that its arguments name in a string, or in some other way the parser
+    /// doesn't show.
+    ReadsNamed,
     /// Runs the SQL in its leading arguments, of which it takes up to `texts`.
     RunsSql { texts: usize },
 }
@@ -134,9 +139,50 @@ const SQL_RUNNING_FUNCTIONS: &[(&str, usize)] = &[
     ("ts_stat", 1),
 ];
 
+/// Each dialect's own functions that read a table their arguments name; PostgreSQL's are among
+/// [`ADMIN_FUNCTIONS`].
+fn named_readers(dialect: Dialect) -> &'static [&'static str] {
+    match dialect {
+        Dialect::DuckDb => &["query", "query_table"],
+        Dialect::ClickHouse => &[
+            "cluster",
+            "clusterallreplicas",
+            "dictionary",
+            "joinget",
+            "joingetornull",
+            "loop",
+            "merge",
+            "mergetreeindex",
+            "mergetreeprojection",
+            "remote",
+            "remotesecure",
+            // The operators of the same names, whose second argument may be a table.
+            "in",
+            "notin",
+            "globalin",
+            "globalnotin",
+            "nullin",
+            "notnullin",
+            "globalnullin",
+            "globalnotnullin",
+        ],
+        Dialect::BigQuery => &["external_query"],
+        Dialect::Databricks => &["identifier", "table_changes"],
+        _ => &[],
+    }
+}
+
+/// ClickHouse's functions that read a dictionary, `dictGet` and its kin.
+const CLICKHOUSE_DICTIONARY_PREFIX: &str = "dict";
+
+fn reads_named(function: &str, dialect: Dialect) -> bool {
+    named_readers(dialect).contains(&function)
+        || dialect == Dialect::ClickHouse && function.starts_with(CLICKHOUSE_DICTIONARY_PREFIX)
+}
+
 /// What calling the function named `name` does. The last part of the name decides, so a
 /// schema-qualified call (`pg_catalog.set_config`) is caught too.
-pub(super) fn effect(name: &ObjectName) -> Effect {
+pub(super) fn effect(name: &ObjectName, dialect: Dialect) -> Effect {
     let mut parts = name.0.iter().rev().map(|part| part.as_ident().map(folded));
     let Some(Some(function)) = parts.next() else {
         return Effect::Unknown;
@@ -149,6 +195,9 @@ pub(super) fn effect(name: &ObjectName) -> Effect {
         || schema.is_some_and(|schema| ADMIN_SCHEMAS.contains(&schema.as_str()));
     if administers {
         return Effect::Administers;
+    }
+    if reads_named(&function, dialect) {
+        return Effect::ReadsNamed;
     }
     SQL_RUNNING_FUNCTIONS
         .iter()

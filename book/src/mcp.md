@@ -14,8 +14,8 @@ sent. Each project can allow more; see [Permissions](#permissions). A data sourc
 
 > **Data leaves your machine.** Whatever a query returns goes to the assistant, and from there
 > to the company that runs its model. Only allow projects whose data you are happy to share
-> that way. Keep sensitive databases in projects of their own, or limit a project to some of
-> its schemas.
+> that way. Keep sensitive databases in projects of their own. Where one database holds both,
+> give the assistant an [MCP login](#the-mcp-login) that can't read the sensitive part.
 
 ## Setting up a client
 
@@ -144,7 +144,7 @@ defaults in **View › Settings… › MCP**; they apply to every project that d
 | **Server activity** | Listing a data source's sessions with `server_activity`, other users' statements included (with passwords taken out); with **Admin** too, stopping one with `stop_session`. See [Server activity](server-activity.md#for-ai-assistants) | off |
 | **Row limit** | The most rows one call returns; the reply says `"truncated": true` when there were more | 500 |
 | **Statement timeout** | How long one statement may run before it is cancelled | 30 s |
-| **Schemas** | All, or only the schemas listed: the catalog tools show only those, and statements may only name those | all |
+| **Schemas** | All, or only the schemas listed: the catalog tools show only those, and statements may only name those. See [Limiting the schemas](#limiting-the-schemas) | all |
 
 With **Write**, **Schema** or **Admin** on, the assistant gets the `execute` tool. It takes one
 or more statements and checks every one before running any. If one needs a permission the
@@ -152,6 +152,21 @@ project lacks, the whole call is refused, and the log says which permission was 
 Otherwise the statements run in one transaction, committed only if they all succeed. The
 exception is MySQL and MariaDB, which commit DDL on their own; there the reply says the call
 wasn't atomic. `query` still only reads, whatever the project allows.
+
+### Limiting the schemas
+
+With **Schemas** set to **Only**, DbRover reads the names in each statement and refuses one that
+names a schema outside the list, or another database than the data source's own where a server
+has several (`other_db.dbo.orders` on SQL Server). It also refuses a statement whose tables it
+can't be sure of: one that names a table in a string, such as DuckDB's
+`query_table('other.orders')`, or a grant or a procedure. PostgreSQL's own catalog counts as a
+schema too, `pg_stats` and its samples of your data included; add `pg_catalog` to the list to
+let an assistant read it.
+
+This keeps an assistant on topic; it isn't a wall. A view or a function in an allowed schema can
+read any other, and DbRover sees only its name. To keep an assistant out of a schema for certain,
+use an [MCP login](#the-mcp-login) without access to it: the database then refuses, however the
+statement is written.
 
 ### Safety levels and assistants
 

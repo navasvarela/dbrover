@@ -287,6 +287,7 @@ impl Tables {
         NamedSchemas::Known {
             qualified,
             unqualified,
+            databases: BTreeSet::new(),
         }
     }
 }
@@ -313,6 +314,7 @@ mod tests {
                 })
                 .collect(),
             unqualified,
+            databases: BTreeSet::new(),
         }
     }
 
