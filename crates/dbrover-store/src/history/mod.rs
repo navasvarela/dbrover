@@ -868,6 +868,14 @@ mod tests {
             format!("SELECT dblink_connect('host=db password={SECRET}')"),
             format!("ATTACH 'postgresql://app:{SECRET}@db/crm' AS crm"),
             format!("SELECT 'Server=db;Pwd={SECRET};'"),
+            format!("ALTER USER app IDENTIFIED BY \"{SECRET}\""),
+            format!("ALTER ROLE app PASSWORD $${SECRET}$$"),
+            format!("CHANGE MASTER TO MASTER_PASSWORD='{SECRET}'"),
+            format!("COPY t FROM 's3://b/k' SECRET_ACCESS_KEY '{SECRET}'"),
+            format!("SELECT * FROM s3('https://b/k', 'AKIA', '{SECRET}')"),
+            format!("db.createUser({{user: \"app\", pwd: \"{SECRET}\"}})"),
+            format!("AUTH app {SECRET}"),
+            format!("{{\"password\": \"{SECRET}\"}}"),
         ];
         let sources = [
             HistorySource::Console,
