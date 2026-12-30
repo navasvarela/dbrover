@@ -120,7 +120,7 @@ impl Header {
         (0..count)
             .map(|_| {
                 let part = Self::read(cursor)?;
-                part.body(cursor, curved)
+                cursor.nested(|cursor| part.body(cursor, curved))
             })
             .collect()
     }

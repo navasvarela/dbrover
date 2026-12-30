@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::cursor::{NotThisForm, Read};
+use crate::cursor::{MAX_DEPTH, NotThisForm, Read};
 use crate::model::{Coord, Form, Geometry, Line, Spatial, WGS_84};
 
 /// `text` as GeoJSON, if it is a geometry, a `Feature` or a `FeatureCollection`.
@@ -15,20 +15,26 @@ pub(crate) fn read(text: &str) -> Read<Spatial> {
     let value: Value = serde_json::from_str(trimmed).map_err(|_| NotThisForm)?;
     Ok(Spatial {
         srid: Some(WGS_84),
-        ..Spatial::new(geometry_of(&value)?, Form::GeoJson)
+        ..Spatial::new(geometry_of(&value, 0)?, Form::GeoJson)
     })
 }
 
 /// A JSON object read as GeoJSON, for a document's field that holds one (MongoDB's, a search
 /// engine's `geo_shape`).
 pub fn from_json(value: &Value) -> Option<Spatial> {
-    Some(Spatial {
+    let geometry = geometry_of(value, 0).ok()?;
+    let spatial = Spatial {
         srid: Some(WGS_84),
-        ..Spatial::new(geometry_of(value).ok()?, Form::GeoJson)
-    })
+        ..Spatial::new(geometry, Form::GeoJson)
+    };
+    spatial.is_drawable().then_some(spatial)
 }
 
-fn geometry_of(value: &Value) -> Read<Geometry> {
+fn geometry_of(value: &Value, depth: usize) -> Read<Geometry> {
+    if depth > MAX_DEPTH {
+        return Err(NotThisForm);
+    }
+    let nested = |value| geometry_of(value, depth + 1);
     let object = value.as_object().ok_or(NotThisForm)?;
     let kind = object
         .get("type")
@@ -50,17 +56,17 @@ fn geometry_of(value: &Value) -> Read<Geometry> {
         "GeometryCollection" => Geometry::Collection(
             array(object.get("geometries").ok_or(NotThisForm)?)?
                 .iter()
-                .map(geometry_of)
+                .map(nested)
                 .collect::<Read<_>>()?,
         ),
         "Feature" => match object.get("geometry").ok_or(NotThisForm)? {
             Value::Null => Geometry::Collection(Vec::new()),
-            geometry => geometry_of(geometry)?,
+            geometry => nested(geometry)?,
         },
         "FeatureCollection" => Geometry::Collection(
             array(object.get("features").ok_or(NotThisForm)?)?
                 .iter()
-                .map(geometry_of)
+                .map(nested)
                 .collect::<Read<_>>()?,
         ),
         _ => return Err(NotThisForm),

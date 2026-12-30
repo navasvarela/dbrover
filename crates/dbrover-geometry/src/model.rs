@@ -175,6 +175,11 @@ pub struct Spatial {
     pub form: Form,
 }
 
+/// The largest x or y of a value that is taken for a geometry. No reference system comes near
+/// it. The map multiplies two differences of positions, which this keeps far from infinity, and
+/// its triangulation panics on a ring whose every x is infinite, or the largest `f64` there is.
+const FURTHEST_POSITION: f64 = 1e100;
+
 /// WGS 84, the longitude and latitude of GPS and GeoJSON.
 pub const WGS_84: i32 = 4326;
 
@@ -187,6 +192,15 @@ impl Spatial {
             curved: false,
             form,
         }
+    }
+
+    /// Whether every position can be drawn: none is infinite, NaN, or past
+    /// [`FURTHEST_POSITION`].
+    pub(crate) fn is_drawable(&self) -> bool {
+        let is_near = |number: f64| number.abs() <= FURTHEST_POSITION;
+        self.geometry
+            .coords()
+            .all(|coord| is_near(coord.x) && is_near(coord.y))
     }
 
     /// Whether its x and y are longitude and latitude: a geography, or a geographic SRID.

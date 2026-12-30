@@ -855,6 +855,49 @@ mod tests {
         assert!(!inside(&square(0.0, 4.0), (5.0, 0.5)));
     }
 
+    /// Whatever `dbrover_geometry` takes for a geometry, the map has to draw: a panic here
+    /// closes the window.
+    #[test]
+    fn draws_the_oddest_shapes_a_value_may_hold() {
+        const ODD: [&str; 8] = ["0", "-0", "1", "1e100", "-1e100", "5e-324", "2e-16", "90"];
+        let ring = |seed: usize, points: usize| {
+            let points: Vec<String> = (0..points)
+                .map(|at| {
+                    let pick = seed * 31 + at * at * 7 + at;
+                    format!("{} {}", ODD[pick % 8], ODD[(pick / 8 + at) % 8])
+                })
+                .collect();
+            format!("({})", points.join(","))
+        };
+        let far = "(1e100 0,1e100 1,1e100 2,1e100 0)".to_owned();
+        let mut polygons = vec![format!("POLYGON({far})"), format!("POLYGON({far},{far})")];
+        for seed in 0..300 {
+            for points in [1, 2, 3, 5, 90] {
+                let hole = ring(seed + 1, points / 2 + 1);
+                polygons.push(format!("POLYGON({},{hole})", ring(seed, points)));
+            }
+        }
+        let osm = Basemap::from_setting(&dbrover_store::MapBackground::OpenStreetMap).unwrap();
+        let ctx = egui::Context::default();
+        for polygon in polygons {
+            for srid in ["", "SRID=4326;"] {
+                let spatial = dbrover_geometry::from_text(&format!("{srid}{polygon}"))
+                    .unwrap_or_else(|| panic!("{polygon} reads"));
+                for basemap in [None, Some(&osm)] {
+                    let mut frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+                        let shape = MapShape {
+                            spatial: &spatial,
+                            selected: true,
+                        };
+                        show(ui, &[shape], &mut MapState::default(), basemap);
+                    });
+                    frame.textures_delta.clear();
+                    let _ = ctx.tessellate(frame.shapes, frame.pixels_per_point);
+                }
+            }
+        }
+    }
+
     #[test]
     fn finds_the_shape_under_the_pointer() {
         let view = View {
