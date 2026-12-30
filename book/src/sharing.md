@@ -40,8 +40,12 @@ anything is saved:
 
 ![The import preview: a new project, a data source that differs, and a missing file](images/import-preview.png)
 
-- Each project and data source is **new**, **unchanged**, or **differs**, with each setting that
-  differs shown as *this machine's value → the file's*.
+- Each project and data source is **new**, **unchanged**, or **differs**. Under a new one is every
+  setting the file gives it: where it connects, how it signs in, the command it would run for a
+  password, its safety level, and what an AI assistant may do in its project. Under one that
+  differs is each setting that does, as *this machine's value → the file's*.
+- Read those lines before importing a file someone else wrote: a data source's password goes to
+  the host they name.
 - Entries are matched by their id, which every export keeps, so importing a file twice never
   duplicates anything. Projects are matched by id, and then by their slug.
 - A database or CA file this machine doesn't have is shown in amber. Import it anyway, and change

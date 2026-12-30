@@ -8,6 +8,7 @@
 mod file;
 mod paths;
 mod preview;
+mod settings;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,7 @@ pub use preview::{
     DataSourceImport, Difference, EntryStatus, ImportChoice, ImportChoices, ImportPlan,
     ImportPreview, MissingPath, ProjectImport,
 };
+pub use settings::{ImportedSetting, on_one_line};
 
 const HEADER: &str = "\
 # DbRover data sources, exported to recreate them on another machine:

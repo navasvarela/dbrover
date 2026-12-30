@@ -2032,7 +2032,7 @@ fn import_preview(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture)
     let file = fixture.dir.path().join("team.toml");
     dbrover_store::write_export(
         &file,
-        &[teams_shop, analytics, archive],
+        &[teams_shop, archive, analytics],
         std::slice::from_ref(&reporting),
         None,
     )

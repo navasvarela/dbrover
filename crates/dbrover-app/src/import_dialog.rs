@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use dbrover_engine::{Command, Event};
 use dbrover_store::{
     DataSourceImport, Difference, EntryStatus, ImportChoice, ImportChoices, ImportPlan,
-    ImportPreview, MissingPath, ProjectImport,
+    ImportPreview, ImportedSetting, MissingPath, ProjectImport, on_one_line,
 };
 use egui::{Align, Id, Layout, RichText, ScrollArea, Ui};
 
@@ -17,6 +17,9 @@ use crate::theme::Palette;
 use crate::widgets;
 
 const CHOICE_WIDTH: f32 = 140.0;
+
+/// The setting an entry's own row shows.
+const NAME_SETTING: &str = "Name";
 
 pub enum ImportAction {
     Apply(ImportPlan),
@@ -125,8 +128,8 @@ impl ImportDialog {
                     icons::CHECK_CIRCLE,
                     palette.success,
                     &format!(
-                        "Imported {}. Each data source asks for its password when it first \
-                         connects.",
+                        "Imported {}. A new data source that signs in with a password asks for \
+                         it when it first connects.",
                         counted(*projects, *data_sources)
                     ),
                 );
@@ -165,7 +168,9 @@ fn entries(ui: &mut Ui, preview: &ImportPreview, choices: &mut ImportChoices, pa
             .zip(&mut choices.projects)
             .enumerate()
         {
-            project_entry(ui, index, entry, choice, palette);
+            ui.push_id(("project", index), |ui| {
+                project_entry(ui, entry, choice, palette);
+            });
         }
         ui.add_space(ui.spacing().item_spacing.y);
     }
@@ -180,19 +185,15 @@ fn entries(ui: &mut Ui, preview: &ImportPreview, choices: &mut ImportChoices, pa
         .zip(&mut choices.data_sources)
         .enumerate()
     {
-        data_source_entry(ui, index, entry, choice, palette);
+        ui.push_id(("data source", index), |ui| {
+            data_source_entry(ui, entry, choice, palette);
+        });
     }
 }
 
-fn project_entry(
-    ui: &mut Ui,
-    index: usize,
-    entry: &ProjectImport,
-    choice: &mut ImportChoice,
-    palette: &Palette,
-) {
-    let name = &entry.incoming.name;
-    entry_row(ui, ("project", index), name, &entry.status, choice, palette);
+fn project_entry(ui: &mut Ui, entry: &ProjectImport, choice: &mut ImportChoice, palette: &Palette) {
+    let name = on_one_line(&entry.incoming.name);
+    entry_row(ui, &name, &entry.status, choice, palette);
     if let Some(local) = entry
         .local
         .as_ref()
@@ -204,26 +205,18 @@ fn project_entry(
             palette.text_weak,
         );
     }
-    differences(ui, &entry.status, palette);
+    changes(ui, &entry.status, &entry.settings, palette);
 }
 
 fn data_source_entry(
     ui: &mut Ui,
-    index: usize,
     entry: &DataSourceImport,
     choice: &mut ImportChoice,
     palette: &Palette,
 ) {
-    let name = &entry.incoming.name;
-    entry_row(
-        ui,
-        ("data source", index),
-        name,
-        &entry.status,
-        choice,
-        palette,
-    );
-    differences(ui, &entry.status, palette);
+    let name = on_one_line(&entry.incoming.name);
+    entry_row(ui, &name, &entry.status, choice, palette);
+    changes(ui, &entry.status, &entry.settings, palette);
     for MissingPath {
         setting,
         path,
@@ -232,7 +225,7 @@ fn data_source_entry(
     {
         detail(
             ui,
-            &format!("{setting} {}: {problem}", path.display()),
+            &on_one_line(&format!("{setting} {}: {problem}", path.display())),
             palette.warning,
         );
     }
@@ -241,7 +234,6 @@ fn data_source_entry(
 /// The entry's name and status, and its choice on the right.
 fn entry_row(
     ui: &mut Ui,
-    id: (&str, usize),
     name: &str,
     status: &EntryStatus,
     choice: &mut ImportChoice,
@@ -256,7 +248,7 @@ fn entry_row(
         };
         ui.label(RichText::new(text).small().color(color));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let combo = egui::ComboBox::from_id_salt(id)
+            let combo = egui::ComboBox::from_id_salt("choice")
                 .width(CHOICE_WIDTH)
                 .selected_text(choice_label(status, *choice))
                 .show_ui(ui, |ui| {
@@ -283,21 +275,29 @@ fn choice_label(status: &EntryStatus, choice: ImportChoice) -> &'static str {
     }
 }
 
-fn differences(ui: &mut Ui, status: &EntryStatus, palette: &Palette) {
-    let EntryStatus::Differs(differences) = status else {
-        return;
+/// What importing the entry sets: every setting the file gives a new one, and those that differ
+/// of one that is here already.
+fn changes(ui: &mut Ui, status: &EntryStatus, settings: &[ImportedSetting], palette: &Palette) {
+    let lines: Vec<String> = match status {
+        EntryStatus::New => settings
+            .iter()
+            .filter(|setting| setting.is_set && setting.name != NAME_SETTING)
+            .map(|ImportedSetting { name, value, .. }| format!("{name}: {value}"))
+            .collect(),
+        EntryStatus::Unchanged => Vec::new(),
+        EntryStatus::Differs(differences) => differences
+            .iter()
+            .map(
+                |Difference {
+                     setting,
+                     current,
+                     incoming,
+                 }| format!("{setting}: {current} → {incoming}"),
+            )
+            .collect(),
     };
-    for Difference {
-        setting,
-        current,
-        incoming,
-    } in differences
-    {
-        detail(
-            ui,
-            &format!("{setting}: {current} → {incoming}"),
-            palette.text_weak,
-        );
+    for line in lines {
+        detail(ui, &line, palette.text_weak);
     }
 }
 
