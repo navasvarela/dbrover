@@ -567,7 +567,7 @@ fn held_by(step: &StepMetrics) -> Option<(Phase, f64)> {
     };
     let total: u64 = phases.iter().map(|(_, ms)| ms).sum();
     let (phase, ms) = phases.into_iter().max_by_key(|(_, ms)| *ms)?;
-    (total > 0).then(|| (phase, ms as f64 / total as f64))
+    (total > 0).then_some((phase, ms as f64 / total as f64))
 }
 
 fn millis(duration: std::time::Duration) -> u64 {

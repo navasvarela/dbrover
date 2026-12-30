@@ -53,7 +53,7 @@ impl Change {
     /// both numbers, or from nothing.
     pub fn ratio(&self) -> Option<f64> {
         let (before, after) = (self.before?, self.after?);
-        (before > 0).then(|| (after as f64 - before as f64) / before as f64)
+        (before > 0).then_some((after as f64 - before as f64) / before as f64)
     }
 
     /// Whether the change is large enough to mark.
