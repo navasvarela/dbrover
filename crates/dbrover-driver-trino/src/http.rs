@@ -143,12 +143,20 @@ impl Client {
     /// A coordinator names itself as it sees itself (`http://trino-0.internal:8080/…`), which a
     /// client behind an SSH tunnel or a load balancer can't reach; the path is the part that
     /// matters, as the request still goes to the same coordinator.
-    fn address(&self, uri: &str) -> String {
+    ///
+    /// # Errors
+    ///
+    /// When the path doesn't start with `/`: written after the host as it is, it would be read
+    /// as part of it.
+    fn address(&self, uri: &str) -> Result<String, BoxError> {
         let path = match uri.split_once("://") {
             Some((_, rest)) => rest.find('/').map_or("/", |at| &rest[at..]),
             None => uri,
         };
-        format!("{}{path}", self.base)
+        if !path.starts_with('/') {
+            return Err("the server gave an address for the next answer that isn't a path".into());
+        }
+        Ok(format!("{}{path}", self.base))
     }
 
     /// Sends a request with the user, the credentials and `headers`, and reads the whole
@@ -156,8 +164,8 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// When the coordinator can't be reached or the answer can't be read; an answer with an
-    /// error status is an [`Answer`] all the same.
+    /// When `uri` isn't an address on the coordinator, the coordinator can't be reached, or the
+    /// answer can't be read; an answer with an error status is an [`Answer`] all the same.
     pub(crate) async fn send(
         &self,
         method: Method,
@@ -167,7 +175,7 @@ impl Client {
     ) -> Result<Answer, BoxError> {
         let mut request = Request::builder()
             .method(method)
-            .uri(self.address(uri))
+            .uri(self.address(uri)?)
             .header(self.headers.name("User"), self.user.as_str())
             .header(self.headers.name("Source"), SOURCE);
         if let Some(authorization) = &self.authorization {
@@ -229,7 +237,29 @@ mod tests {
             ("/v1/statement", "http://127.0.0.1:4100/v1/statement"),
             ("https://lb.example.com", "http://127.0.0.1:4100/"),
         ] {
-            assert_eq!(client.address(uri), expected);
+            assert_eq!(client.address(uri).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn a_next_uri_stays_on_the_coordinator() {
+        let client = Client::new(&config(TlsMode::Disable), None, "trino.internal:8080").unwrap();
+        for uri in [
+            "@elsewhere:8080/v1/statement",
+            ".example/v1/statement",
+            "0/v1/statement",
+            "?next",
+            "",
+        ] {
+            assert!(client.address(uri).is_err(), "{uri}");
+        }
+        for uri in [
+            "http://@elsewhere/v1",
+            "//elsewhere/v1",
+            "http:///elsewhere",
+        ] {
+            let address: hyper::Uri = client.address(uri).unwrap().parse().unwrap();
+            assert_eq!(address.host(), Some("trino.internal"), "{uri}");
         }
     }
 
