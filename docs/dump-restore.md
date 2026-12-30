@@ -202,7 +202,9 @@ The programs DbRover finds in the places above run without asking: DbRover chose
 dialog shows which. A path typed in **Settings › Dumps › Programs** is kept in `settings.toml`,
 which can come from a synced or copied settings folder, so it asks once before its first run and
 is trusted by its exact path in `trusted_commands.toml`, in the data folder, as command actions
-are ([Hackability](hackability.md)). A changed path asks again.
+are ([Hackability](hackability.md)). A changed path asks again. `ProgramVersions::find` is the one
+check: it comes before a program's `--version`, and before the `pg_restore --list` that reads a
+dump just chosen.
 
 ## Running a program for a data source
 

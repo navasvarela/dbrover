@@ -77,7 +77,8 @@ Every copy found is asked its version, and the one that fits the server is chose
 
 A path you type in **Settings › Dumps › Programs** is trusted to run, as DbRover records in
 `trusted_commands.toml` in the data folder. A path that came in a copied or synced
-`settings.toml` isn't, and the dump says so; set it again in Settings to trust it.
+`settings.toml` isn't: it doesn't run, not even to read a dump you choose to restore, and the
+dialog says so. Set it again in Settings to trust it.
 
 ## Passwords, TLS and tunnels
 

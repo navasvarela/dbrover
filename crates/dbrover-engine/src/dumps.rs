@@ -28,7 +28,7 @@ use dbrover_store::{HistoryEntry, HistoryOutcome, HistorySource};
 use tokio::sync::oneshot;
 
 use crate::Event;
-use crate::dump_programs::ProgramPaths;
+use crate::dump_programs::{ProgramPaths, UntrustedProgram};
 use crate::program_run::{
     ProgramRun, ProgramServices, RunFolder, RunInput, RunOutput, reach_server, remove_any, secret,
     size_of, target,
@@ -101,11 +101,8 @@ pub enum DumpFailure {
     /// The data source couldn't be reached; the app has been told what it needs, if anything.
     #[error("{0}")]
     Connect(String),
-    #[error(
-        "{program} at {}, set in Settings, isn't trusted to run yet; trust it in Settings › Dumps",
-        path.display()
-    )]
-    Untrusted { program: String, path: PathBuf },
+    #[error(transparent)]
+    Untrusted(#[from] UntrustedProgram),
     #[error("{} already exists; choose another name", .0.display())]
     Exists(PathBuf),
     #[error("{0}")]
@@ -263,18 +260,6 @@ pub(crate) async fn choose_program(
     archive_made_by: Option<Version>,
     paths: &ProgramPaths,
 ) -> Result<ChosenProgram, DumpFailure> {
-    for &program in Program::for_role(engine, role) {
-        let Some(path) = paths.0.get(&program) else {
-            continue;
-        };
-        let trusted = dbrover_store::TrustedCommand::dump_program(program.setting_key(), path);
-        if !services.trusted.borrow().contains(&trusted) {
-            return Err(DumpFailure::Untrusted {
-                program: program.name().to_owned(),
-                path: path.clone(),
-            });
-        }
-    }
     let need = Need {
         engine,
         role,
@@ -283,8 +268,8 @@ pub(crate) async fn choose_program(
     };
     let found = services
         .versions
-        .find(Program::for_role(engine, role), paths)
-        .await;
+        .find(Program::for_role(engine, role), paths, &services.trusted)
+        .await?;
     let choice = dbrover_dump::choose(&found, &need, Os::current())?;
     Ok(ChosenProgram {
         program: choice.program.clone(),
