@@ -36,7 +36,7 @@ jobs:
       - if: env.TAP_TOKEN == ''
         run: echo "::notice::HOMEBREW_TAP_TOKEN isn't set; update Casks/dbrover.rb in navasvarela/homebrew-tap by hand."
       - if: env.TAP_TOKEN != ''
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: navasvarela/homebrew-tap
           token: ${{ env.TAP_TOKEN }}

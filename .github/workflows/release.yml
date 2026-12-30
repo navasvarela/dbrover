@@ -10,6 +10,10 @@ name: Release
 # - A pull request that touches packaging: the builds and smoke tests only, so a broken package
 #   fails the PR rather than the release.
 #
+# Only the `sign` job of a release gets the update-signing key, and it builds nothing. What
+# makes the packages is pinned: actions by commit, with the version in a comment, and
+# cargo-packager and its tools in .github/actions/cargo-packager and packaging/tools.
+#
 # Why not a tag push: a run saves its Rust cache under its own ref, and a run can only restore
 # caches from its own ref or from main. A run on tag v0.25.0 saved caches no later tag could
 # read, so every release compiled every dependency from scratch (about 25 minutes on Windows).
@@ -24,6 +28,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/actions/cargo-packager/**
       - .github/actions/duckdb/**
       - packaging/**
       - crates/dbrover-app/Cargo.toml
@@ -50,10 +55,15 @@ env:
   CI: "true"
   # Recorded by crates/dbrover-app/build.rs and shown by `dbrover --version`.
   DBROVER_COMMIT: ${{ github.sha }}
-  CARGO_PACKAGER_VERSION: 0.11.8
   # Link DuckDB's prebuilt library rather than compile it; each job runs packaging/duckdb/fetch.sh
   # for its targets first. See docs/duckdb-prebuilt.md.
   RUSTFLAGS: --cfg dbrover_prebuilt_duckdb
+
+# Named, bash runs with `pipefail`, which GitHub's default for Linux and macOS leaves out: there,
+# a failed `packaging/tools/fetch.sh … | tee` would pass.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   version:
@@ -61,7 +71,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - id: version
         run: |
           version=$(cargo metadata --format-version 1 --no-deps \
@@ -91,17 +101,16 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
+          toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       # Only main saves, so the next release restores this one's dependencies; see the top.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-packager@${{ env.CARGO_PACKAGER_VERSION }}
+      - uses: ./.github/actions/cargo-packager
       - uses: ./.github/actions/duckdb
         with:
           targets: aarch64-apple-darwin x86_64-apple-darwin
@@ -122,28 +131,18 @@ jobs:
             target/aarch64-apple-darwin/release/dbrover \
             target/x86_64-apple-darwin/release/dbrover
           lipo -archs target/universal/release/dbrover
-      # With the signing key set, cargo-packager also writes the update package the app
-      # installs (DbRover.app.tar.gz) and its signature. Pull requests from forks get no
-      # secrets and skip both; the release job refuses a release without them.
       - name: Package
-        env:
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
           mkdir -p target/release
           cp target/universal/release/dbrover target/release/dbrover
           cargo packager -p dbrover-app --release --formats app --out-dir "$GITHUB_WORKSPACE/dist"
           packaging/macos-dmg.sh dist/DbRover.app "dist/dbrover-$VERSION-macos-universal.dmg"
-          # cargo-packager writes the update package and its signature itself; both only need
-          # the names users download. Up to 0.35 the archive was made again here, to carry a
-          # `dbdesk` link added to the bundle after packaging for clients configured before the
-          # rename; the link's promise ran out at 0.16.
-          if [[ -f dist/DbRover.app.tar.gz ]]; then
-            mv dist/DbRover.app.tar.gz "dist/dbrover-$VERSION-macos-universal.app.tar.gz"
-            mv dist/DbRover.app.tar.gz.sig "dist/dbrover-$VERSION-macos-universal.app.tar.gz.sig"
-            # The updater unpacks the archive's top folder as the new DbRover.app.
-            tar -tzf "dist/dbrover-$VERSION-macos-universal.app.tar.gz" | head -1 | grep -qx 'DbRover.app/'
-          fi
+          # The update package. cargo-packager makes one only when it has the signing key. The
+          # updater unpacks the archive's top folder as the new DbRover.app, so macOS's extra
+          # `._` files are left out.
+          update="dist/dbrover-$VERSION-macos-universal.app.tar.gz"
+          COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$update" -C dist DbRover.app
+          [[ "$(tar -tzf "$update" | cut -d/ -f1 | sort -u)" == DbRover.app ]]
       - name: Smoke test the disk image
         run: |
           mount=$(hdiutil attach -nobrowse -readonly "dist/dbrover-$VERSION-macos-universal.dmg" \
@@ -154,13 +153,12 @@ jobs:
           "$binary" --version | tee version.txt
           grep -q "dbrover $VERSION" version.txt
           hdiutil detach -quiet "$mount"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
           path: |
             dist/*.dmg
             dist/*.app.tar.gz
-            dist/*.app.tar.gz.sig
           if-no-files-found: error
 
   linux:
@@ -173,54 +171,38 @@ jobs:
       # linuxdeploy and appimagetool are AppImages themselves; this runs them without FUSE.
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with:
+          toolchain: stable
       # Only main saves, so the next release restores this one's dependencies; see the top.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-packager@${{ env.CARGO_PACKAGER_VERSION }}
+      - uses: ./.github/actions/cargo-packager
       - run: |
           sudo apt-get update
           sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev file
       - uses: ./.github/actions/duckdb
       - run: packaging/duckdb/fetch.sh x86_64-unknown-linux-gnu "$RUNNER_TEMP/duckdb" | tee -a "$GITHUB_ENV"
       - run: cargo build --release --locked -p dbrover-app
-      # appimagetool refuses an AppDir whose AppRun some users can't execute; the copy that
-      # cargo-packager fetches (inside linuxdeploy-plugin-appimage's continuous build) started
-      # checking this after 0.43.0 was built on 2026-12-02. cargo-packager 0.11.8 saves AppRun
-      # in its tools folder with mode 0764, and its script copies it into the AppDir with `cp`,
-      # which keeps only the bits the umask allows (0744 here), so the 0.44.0 run failed.
-      # cargo-packager downloads only the tools its folder lacks, so placing AppRun there first
-      # with mode 0755 gives the AppDir an AppRun everyone can run. Its URL is the one
-      # cargo-packager 0.11.8 uses; check it when CARGO_PACKAGER_VERSION changes.
-      - name: Place AppRun, executable by everyone
+      - name: Fetch the AppImage tools
         run: |
-          tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
-          mkdir -p "$tools"
-          curl -fsSL --retry 3 -o "$tools/AppRun-x86_64" \
-            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
-          chmod 755 "$tools/AppRun-x86_64"
-      # With the signing key set, cargo-packager signs the AppImage, which the app installs as
-      # its update as is. The .deb's signature is dropped: the package manager updates it.
+          packaging/tools/fetch.sh appimage "${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager" \
+            >> "$GITHUB_ENV"
+      # The AppImage is also the Linux update: installed copies replace themselves with it.
       - name: Package
-        env:
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
+          find "$PACKAGER_TOOLS" -type f | sort > "$RUNNER_TEMP/packager-tools.txt"
           cargo packager -p dbrover-app --release --formats appimage,deb \
             --out-dir "$GITHUB_WORKSPACE/dist"
+          # A new file here is a tool cargo-packager downloaded itself, unchecked.
+          find "$PACKAGER_TOOLS" -type f | sort | diff "$RUNNER_TEMP/packager-tools.txt" -
           # Rename to the names the release notes and manual use. cargo-packager's .deb name
           # already matches, and `mv` refuses to move a file onto itself.
           rename() { [[ "$1" == "$2" ]] || mv "$1" "$2"; }
           rename dist/*.AppImage "dist/dbrover-$VERSION-x86_64.AppImage"
           rename dist/*.deb "dist/dbrover_${VERSION}_amd64.deb"
-          if compgen -G "dist/*.AppImage.sig" > /dev/null; then
-            rename dist/*.AppImage.sig "dist/dbrover-$VERSION-x86_64.AppImage.sig"
-          fi
-          rm -f dist/*.deb.sig
       - name: Smoke test the AppImage and the .deb
         run: |
           "dist/dbrover-$VERSION-x86_64.AppImage" --appimage-extract-and-run --version | tee appimage.txt
@@ -229,12 +211,11 @@ jobs:
           dpkg-deb -x "dist/dbrover_${VERSION}_amd64.deb" deb-root
           deb-root/usr/bin/dbrover --version | tee deb.txt
           grep -q "dbrover $VERSION" deb.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: |
             dist/*.AppImage
-            dist/*.AppImage.sig
             dist/*.deb
           if-no-files-found: error
 
@@ -243,22 +224,23 @@ jobs:
     runs-on: windows-2022
     env:
       VERSION: ${{ needs.version.outputs.version }}
-    defaults:
-      run:
-        shell: bash
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with:
+          toolchain: stable
       # Only main saves, so the next release restores this one's dependencies; see the top.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-packager@${{ env.CARGO_PACKAGER_VERSION }}
+      - uses: ./.github/actions/cargo-packager
       - uses: ./.github/actions/duckdb
       - run: packaging/duckdb/fetch.sh x86_64-pc-windows-msvc "$RUNNER_TEMP/duckdb" | tee -a "$GITHUB_ENV"
       - run: cargo build --release --locked -p dbrover-app
+      - name: Fetch the NSIS tools
+        run: |
+          packaging/tools/fetch.sh nsis "$(cygpath -m "$LOCALAPPDATA")/.cargo-packager" \
+            >> "$GITHUB_ENV"
       # dbrover.exe loads duckdb.dll, and both load the Visual C++ runtime, from its own folder:
       # a clean Windows has no runtime (packaging/windows/vc-runtime.sh). cargo-packager's
       # resources apply to every platform, so the Windows package gets a configuration of its
@@ -281,25 +263,12 @@ jobs:
               + {name: "dbrover-app", version: $version, binariesDir: $bin}
               | .resources += $dlls' \
             > crates/dbrover-app/packager-windows.json
+          find "$PACKAGER_TOOLS" -type f | sort > "$RUNNER_TEMP/packager-tools.txt"
           cargo packager --config crates/dbrover-app/packager-windows.json --release --formats nsis \
             --out-dir "$(cygpath -m "$GITHUB_WORKSPACE/dist")"
+          # A new file here is a tool cargo-packager downloaded itself, unchecked.
+          find "$PACKAGER_TOOLS" -type f | sort | diff "$RUNNER_TEMP/packager-tools.txt" -
           mv dist/*-setup.exe "dist/dbrover-$VERSION-windows-x64-setup.exe"
-      # The installer is also the Windows update: installed copies download it, check this
-      # signature, and run it once DbRover has quit. It's signed in a step of its own, after
-      # the rename, so the signature names the file users download and nothing changes the
-      # bytes after it. Pull requests from forks get no secrets and skip it; the release job
-      # refuses a release without it.
-      - name: Sign the update package
-        env:
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
-        run: |
-          if [[ -z "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]]; then
-            echo "No update signing key, so the installer isn't signed as an update."
-            exit 0
-          fi
-          cargo packager signer sign "dist/dbrover-$VERSION-windows-x64-setup.exe"
-          test -s "dist/dbrover-$VERSION-windows-x64-setup.exe.sig"
       - name: Smoke test
         run: |
           target/release/dbrover.exe --version | tee version.txt
@@ -321,17 +290,62 @@ jobs:
           $version = & "$env:RUNNER_TEMP\dbrover-installed\dbrover.exe" --version
           $version
           if ("$version" -notlike "dbrover $env:VERSION*") { throw "unexpected version: $version" }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: |
             dist/*-setup.exe
-            dist/*-setup.exe.sig
+          if-no-files-found: error
+
+  # Signs the packages installed copies update themselves with: they check the signature before
+  # they replace anything. A job of its own, which runs nothing but GitHub's actions, Ubuntu's
+  # minisign and packaging/signing, so that no build script, action or packaging tool runs where
+  # the key is. By now the packages have the names users download, which the signatures cover.
+  sign:
+    needs: [version, macos, linux, windows]
+    runs-on: ubuntu-latest
+    env:
+      UPDATES: >-
+        dist/dbrover-${{ needs.version.outputs.version }}-macos-universal.app.tar.gz
+        dist/dbrover-${{ needs.version.outputs.version }}-x86_64.AppImage
+        dist/dbrover-${{ needs.version.outputs.version }}-windows-x64-setup.exe
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      # Tries signing before a release needs it, with a key DbRover doesn't trust.
+      - name: Sign with the throwaway key
+        if: ${{ !inputs.release }}
+        run: |
+          export UPDATE_SIGNING_KEY UPDATE_SIGNING_KEY_PASSWORD=throwaway
+          UPDATE_SIGNING_KEY=$(cat packaging/signing/throwaway.key)
+          # shellcheck disable=SC2086 # UPDATES is a list.
+          packaging/signing/sign-updates.sh "$(cat packaging/signing/throwaway.key.pub)" $UPDATES
+      - name: Sign
+        if: inputs.release
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          UPDATE_SIGNING_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: |
+          public_key=$(sed -n 's/^pub const UPDATE_PUBLIC_KEY: &str = "\(.*\)";$/\1/p' \
+            crates/dbrover-app/src/updates.rs)
+          # shellcheck disable=SC2086 # UPDATES is a list.
+          packaging/signing/sign-updates.sh "$public_key" $UPDATES
+      - if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures
+          path: dist/*.sig
           if-no-files-found: error
 
   release:
     if: inputs.release
-    needs: [version, macos, linux, windows]
+    needs: [version, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -340,8 +354,8 @@ jobs:
       TAG: v${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
