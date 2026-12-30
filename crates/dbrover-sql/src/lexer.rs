@@ -700,15 +700,49 @@ mod tests {
     /// as one identifier, a literal as one string, whatever quotes and backslashes they hold.
     #[test]
     fn generated_quoting_reads_back_as_one_token() {
-        let awkward = r#"it's "a" `b` \ c"#;
         for dialect in Dialect::ALL {
             let quoting = dialect.quoting();
-            let cases = [
-                (quoting.identifier(awkward), TokenKind::QuotedIdentifier),
-                (quoting.string_literal(awkward), TokenKind::String),
-            ];
-            for (sql, kind) in cases {
-                assert_eq!(kinds(&sql, dialect), [(kind, sql.as_str())], "{dialect:?}");
+            for awkward in AWKWARD {
+                let cases = [
+                    (quoting.identifier(awkward), TokenKind::QuotedIdentifier),
+                    (quoting.string_literal(awkward), TokenKind::String),
+                ];
+                for (sql, kind) in cases {
+                    assert_eq!(kinds(&sql, dialect), [(kind, sql.as_str())], "{dialect:?}");
+                }
+            }
+        }
+    }
+
+    const AWKWARD: [&str; 9] = [
+        r#"it's "a" `b` \ c"#,
+        "'",
+        "''",
+        "\"",
+        "`",
+        "]",
+        r"\",
+        r"\'; DROP TABLE t; -- ",
+        r"\`; DROP TABLE t; -- ",
+    ];
+
+    /// Two of them in one statement can't pair their quotes with each other's.
+    #[test]
+    fn generated_quoting_keeps_a_statement_whole() {
+        for dialect in Dialect::ALL {
+            let quoting = dialect.quoting();
+            for first in AWKWARD {
+                for second in ["'; DROP TABLE t; -- ", "`; DROP TABLE t; -- "] {
+                    let sql = format!(
+                        "SELECT * FROM {} WHERE {} = {} AND b = {}",
+                        quoting.identifier(first),
+                        quoting.identifier(second),
+                        quoting.string_literal(first),
+                        quoting.string_literal(second),
+                    );
+                    let statements = crate::split_statements(&sql, dialect);
+                    assert_eq!(statements.len(), 1, "{dialect:?}: {sql}");
+                }
             }
         }
     }

@@ -8,9 +8,11 @@
 pub struct Quoting {
     /// Opens a quoted identifier.
     pub identifier_open: char,
-    /// Closes a quoted identifier; doubled inside one to stand for itself. The same as
-    /// `identifier_open` except for SQL Server's `[brackets]`.
+    /// Closes a quoted identifier. The same as `identifier_open` except for SQL Server's
+    /// `[brackets]`.
     pub identifier_close: char,
+    /// How `identifier_close` is written inside a quoted identifier.
+    pub identifier_escape: QuoteEscape,
     /// Whether a backslash inside a string literal escapes the next character, so a literal
     /// backslash has to be written twice.
     pub backslash_escapes: bool,
@@ -24,13 +26,16 @@ pub struct Quoting {
     pub quote_escape: QuoteEscape,
 }
 
-/// How a dialect writes a quote inside a string literal.
+/// How a dialect writes the closing quote inside a string literal or a quoted identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuoteEscape {
     /// Doubled, as the SQL standard writes it: `'it''s'`.
     Doubled,
     /// After a backslash: `'it\'s'`. Databricks reads `'it''s'` as two strings side by side,
-    /// which Spark joins into `its`.
+    /// which Spark joins into `its`. BigQuery refuses that, and reads two quotes in a row at
+    /// the start of a string as the start of a `'''…'''` one, which ends elsewhere.
+    ///
+    /// Inside a quoted identifier, a backslash itself is then written twice.
     Backslash,
 }
 
@@ -52,6 +57,7 @@ impl Quoting {
     pub const STANDARD: Self = Self {
         identifier_open: '"',
         identifier_close: '"',
+        identifier_escape: QuoteEscape::Doubled,
         backslash_escapes: false,
         string_prefix: "",
         bare_names: BareNames::Lowercase,
@@ -62,8 +68,13 @@ impl Quoting {
     /// on whether a name happens to be a keyword.
     pub fn identifier(self, name: &str) -> String {
         let (open, close) = (self.identifier_open, self.identifier_close);
-        let doubled = format!("{close}{close}");
-        format!("{open}{}{close}", name.replace(close, &doubled))
+        let escaped = match self.identifier_escape {
+            QuoteEscape::Doubled => name.replace(close, &format!("{close}{close}")),
+            QuoteEscape::Backslash => name
+                .replace('\\', "\\\\")
+                .replace(close, &format!("\\{close}")),
+        };
+        format!("{open}{escaped}{close}")
     }
 
     /// Quotes `name` unless it reads the same without quotes (see [`BareNames`]). For text a
@@ -121,15 +132,23 @@ mod tests {
     const BACKTICKS: Quoting = Quoting {
         identifier_open: '`',
         identifier_close: '`',
+        identifier_escape: QuoteEscape::Doubled,
         backslash_escapes: true,
         string_prefix: "",
         bare_names: BareNames::Lowercase,
         quote_escape: QuoteEscape::Doubled,
     };
 
+    const BACKSLASHES: Quoting = Quoting {
+        identifier_escape: QuoteEscape::Backslash,
+        quote_escape: QuoteEscape::Backslash,
+        ..BACKTICKS
+    };
+
     const BRACKETS: Quoting = Quoting {
         identifier_open: '[',
         identifier_close: ']',
+        identifier_escape: QuoteEscape::Doubled,
         backslash_escapes: false,
         string_prefix: "N",
         bare_names: BareNames::Lowercase,
@@ -144,7 +163,7 @@ mod tests {
     };
 
     #[test]
-    fn quotes_identifiers_doubling_the_quote_inside() {
+    fn quotes_identifiers_escaping_the_quote_inside() {
         let cases = [
             (Quoting::STANDARD, "users", "\"users\"", "users"),
             (
@@ -156,6 +175,9 @@ mod tests {
             (BACKTICKS, "order`s", "`order``s`", "`order``s`"),
             (BACKTICKS, "Users", "`Users`", "`Users`"),
             (BACKTICKS, "users_2", "`users_2`", "users_2"),
+            (BACKTICKS, r"a\`b", r"`a\``b`", r"`a\``b`"),
+            (BACKSLASHES, r"a\`b", r"`a\\\`b`", r"`a\\\`b`"),
+            (BACKSLASHES, r"a\", r"`a\\`", r"`a\\`"),
             (BRACKETS, "a]b[c", "[a]]b[c]", "[a]]b[c]"),
             (BRACKETS, "order", "[order]", "order"),
             (UPPERCASE, "ORDERS", "\"ORDERS\"", "ORDERS"),
@@ -180,6 +202,7 @@ mod tests {
 
         assert_eq!(Quoting::STANDARD.string_literal(text), r"'it''s C:\temp'");
         assert_eq!(BACKTICKS.string_literal(text), r"'it''s C:\\temp'");
+        assert_eq!(BACKSLASHES.string_literal(text), r"'it\'s C:\\temp'");
         assert_eq!(BRACKETS.string_literal("José"), "N'José'");
     }
 }

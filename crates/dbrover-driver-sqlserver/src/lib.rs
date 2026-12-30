@@ -43,6 +43,7 @@ const APPLICATION_NAME: &str = "dbrover";
 pub(crate) const SQL_SERVER_QUOTING: Quoting = Quoting {
     identifier_open: '[',
     identifier_close: ']',
+    identifier_escape: QuoteEscape::Doubled,
     backslash_escapes: false,
     string_prefix: "N",
     bare_names: BareNames::Lowercase,

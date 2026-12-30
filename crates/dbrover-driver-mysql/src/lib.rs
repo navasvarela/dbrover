@@ -40,6 +40,7 @@ const APPLICATION_NAME: &str = "dbrover";
 pub(crate) const MYSQL_QUOTING: Quoting = Quoting {
     identifier_open: '`',
     identifier_close: '`',
+    identifier_escape: QuoteEscape::Doubled,
     backslash_escapes: true,
     string_prefix: "",
     bare_names: BareNames::Lowercase,

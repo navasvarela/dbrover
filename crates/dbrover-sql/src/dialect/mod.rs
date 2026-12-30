@@ -63,6 +63,18 @@ pub enum Dialect {
     Databricks,
 }
 
+/// Names in backquotes, and strings in which a backslash escapes: MySQL's quoting, which the
+/// other dialects with such names differ from in how they write a quote.
+const BACKTICK_QUOTING: Quoting = Quoting {
+    identifier_open: '`',
+    identifier_close: '`',
+    identifier_escape: QuoteEscape::Doubled,
+    backslash_escapes: true,
+    string_prefix: "",
+    bare_names: BareNames::Lowercase,
+    quote_escape: QuoteEscape::Doubled,
+};
+
 /// The lexical rules that differ between dialects. Strings in `'…'`, `--` line comments and
 /// `/* … */` block comments are common to every dialect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +110,7 @@ pub(crate) struct LexicalRules {
     /// `##` (temporary tables), and may hold `@`, `#` and `$` after their first character.
     pub sigil_identifiers: bool,
     /// Whether a backslash escapes the next character in a quoted identifier too, as in
-    /// GoogleSQL, where `` `a\`b` `` names `` a`b ``.
+    /// GoogleSQL and ClickHouse, where `` `a\`b` `` names `` a`b ``.
     pub backslash_escapes_in_identifiers: bool,
     /// `'''…'''` and `"""…"""` strings, which may hold quotes and newlines.
     pub triple_quoted_strings: bool,
@@ -321,7 +333,7 @@ impl Dialect {
                 bracket_identifiers: false,
                 national_strings: false,
                 sigil_identifiers: false,
-                backslash_escapes_in_identifiers: false,
+                backslash_escapes_in_identifiers: true,
                 triple_quoted_strings: false,
                 string_prefixes: false,
             },
@@ -990,23 +1002,23 @@ impl Dialect {
             Self::Postgres | Self::Sqlite | Self::DuckDb | Self::Cassandra | Self::Trino => {
                 Quoting::STANDARD
             }
-            // TODO: GoogleSQL escapes a quote with a backslash only, and refuses the doubled
-            // quote `Quoting` writes (`'it''s'`, `` `a``b` ``), so a literal or a name holding
-            // its own quote fails there: refused by BigQuery, not misread. **Open data**
-            // (`dbrover-language`) and the BigQuery driver write their own names with
-            // backslashes; the generic paths (Find, foreign keys, the grid's filters) need a
-            // backslash style in `Quoting`.
-            Self::Mysql | Self::ClickHouse | Self::BigQuery => Quoting {
-                identifier_open: '`',
-                identifier_close: '`',
-                backslash_escapes: true,
-                string_prefix: "",
-                bare_names: BareNames::Lowercase,
-                quote_escape: QuoteEscape::Doubled,
+            Self::Mysql => BACKTICK_QUOTING,
+            // A backslash escapes in a name too, so one there must be written twice, and a
+            // quote after one.
+            Self::ClickHouse => Quoting {
+                identifier_escape: QuoteEscape::Backslash,
+                ..BACKTICK_QUOTING
+            },
+            // GoogleSQL has no doubled quotes, in strings or in names.
+            Self::BigQuery => Quoting {
+                identifier_escape: QuoteEscape::Backslash,
+                quote_escape: QuoteEscape::Backslash,
+                ..BACKTICK_QUOTING
             },
             Self::SqlServer => Quoting {
                 identifier_open: '[',
                 identifier_close: ']',
+                identifier_escape: QuoteEscape::Doubled,
                 backslash_escapes: false,
                 string_prefix: "N",
                 bare_names: BareNames::Lowercase,
@@ -1023,12 +1035,8 @@ impl Dialect {
             // Spark reads `'it''s'` as two strings side by side, joined: `its`. A quote is
             // escaped with a backslash instead, and so is a backslash.
             Self::Databricks => Quoting {
-                identifier_open: '`',
-                identifier_close: '`',
-                backslash_escapes: true,
-                string_prefix: "",
-                bare_names: BareNames::Lowercase,
                 quote_escape: QuoteEscape::Backslash,
+                ..BACKTICK_QUOTING
             },
         }
     }

@@ -386,6 +386,7 @@ mod tests {
     const BACKTICKS: Quoting = Quoting {
         identifier_open: '`',
         identifier_close: '`',
+        identifier_escape: QuoteEscape::Doubled,
         backslash_escapes: true,
         string_prefix: "",
         bare_names: BareNames::Lowercase,
@@ -395,6 +396,7 @@ mod tests {
     const BRACKETS: Quoting = Quoting {
         identifier_open: '[',
         identifier_close: ']',
+        identifier_escape: QuoteEscape::Doubled,
         backslash_escapes: false,
         string_prefix: "N",
         bare_names: BareNames::Lowercase,

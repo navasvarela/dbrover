@@ -544,9 +544,8 @@ fn read_bigquery_table(path: &CatalogPath) -> Option<String> {
         path.name_of(NodeKind::Schema)?,
         object.name
     );
-    // GoogleSQL escapes a quote inside a quoted name with a backslash, never by doubling it.
-    let quoted = name.replace('\\', "\\\\").replace('`', "\\`");
-    Some(format!("SELECT * FROM `{quoted}` LIMIT {OPEN_DATA_LIMIT};"))
+    let quoted = Dialect::BigQuery.quoting().identifier(&name);
+    Some(format!("SELECT * FROM {quoted} LIMIT {OPEN_DATA_LIMIT};"))
 }
 
 /// `SELECT *` of the table, view or materialized view at `path` by its catalog, schema and
