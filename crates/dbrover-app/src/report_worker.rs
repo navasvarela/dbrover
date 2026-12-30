@@ -198,7 +198,9 @@ pub(crate) fn settings_paths(config_dir: Option<&Path>) -> Result<AppPaths, RunF
     if let Some(unavailable) = decision.unavailable() {
         return Err(fail(describe_error(unavailable)));
     }
-    Ok(decision.prepare(Vec::new()).paths().clone())
+    let session = decision.prepare(Vec::new());
+    session.keep_private();
+    Ok(session.paths().clone())
 }
 
 /// The report read, planned against the saved data sources and presets, and the request's

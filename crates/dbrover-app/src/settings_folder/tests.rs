@@ -214,3 +214,34 @@ fn writes_the_history_gitignore_only_into_a_folder_this_start_creates_or_fills()
     );
     assert!(chosen.join("data_sources.toml").is_file());
 }
+
+#[cfg(unix)]
+#[test]
+fn closes_the_default_folders_to_other_accounts_and_leaves_a_chosen_one() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mode = |folder: &Path| fs::metadata(folder).unwrap().permissions().mode() & 0o777;
+    let open = |folder: &Path| {
+        fs::create_dir_all(folder).unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let (home, paths) = home_with_settings();
+    let folders = paths.folders();
+    open(&folders.settings);
+    open(&folders.data);
+    decide_without_overrides(&paths)
+        .prepare(Vec::new())
+        .keep_private();
+    assert_eq!(mode(&folders.settings), 0o700);
+    assert_eq!(mode(&folders.data), 0o700);
+
+    let chosen = home.path().join("work");
+    open(&chosen);
+    open(&folders.settings);
+    choose(&paths, &chosen, None);
+    decide_without_overrides(&paths)
+        .prepare(Vec::new())
+        .keep_private();
+    assert_eq!(mode(&chosen), 0o755);
+    assert_eq!(mode(&folders.settings), 0o755, "not in use");
+}

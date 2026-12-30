@@ -13,6 +13,8 @@ use dbrover_core::DataSourceId;
 use jiff::Timestamp;
 use rusqlite::params;
 
+use crate::private::create_private;
+
 pub use change::{NamedCell, ReplacedCell, RowChange, RowChangeKind};
 pub use export::HistoryExportError;
 pub use redact::redact_secrets;
@@ -93,6 +95,12 @@ pub enum HistoryError {
         #[source]
         source: std::io::Error,
     },
+    #[error("could not create {}", path.display())]
+    CreateFile {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("the query history database failed")]
     Database(#[from] rusqlite::Error),
     #[error("could not write a report run as JSON")]
@@ -114,12 +122,14 @@ impl HistoryFile {
         &self.path
     }
 
-    /// Opens the database, creating it and its folder if needed.
+    /// Opens the database, creating it and its folder if needed. A new one is its owner's alone,
+    /// since it holds what was run and changed, and SQLite gives its `-wal` and `-shm` files the
+    /// same mode.
     ///
     /// # Errors
     ///
-    /// [`HistoryError::CreateFolder`] or [`HistoryError::Open`] if it can't be created or
-    /// isn't a usable database.
+    /// [`HistoryError::CreateFolder`], [`HistoryError::CreateFile`] or [`HistoryError::Open`] if
+    /// it can't be created or isn't a usable database.
     pub fn open(&self) -> Result<History, HistoryError> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(|source| HistoryError::CreateFolder {
@@ -127,6 +137,10 @@ impl HistoryFile {
                 source,
             })?;
         }
+        create_private(&self.path).map_err(|source| HistoryError::CreateFile {
+            path: self.path.clone(),
+            source,
+        })?;
         let open_error = |source| HistoryError::Open {
             path: self.path.clone(),
             source,
@@ -847,6 +861,26 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, 7);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_history_is_its_owners_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = HistoryFile::new(dir.path().join("history.sqlite"));
+        let history = file.open().unwrap();
+        history
+            .record(&entry(DataSourceId::generate(), 0, "SELECT 1"))
+            .unwrap();
+        for name in ["history.sqlite", "history.sqlite-wal", "history.sqlite-shm"] {
+            let mode = std::fs::metadata(dir.path().join(name))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{name}");
+        }
     }
 
     /// The guard against secrets in the history: statements carrying one in every form
