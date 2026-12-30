@@ -7,7 +7,8 @@
 //! as other statements than the check does; the server holds the file only while a call runs, so
 //! another program can write it between calls, and a call fails while one does; and a database in
 //! memory, which DuckDB can't open read-only, isn't served. And `generate_ddl` (W20h) writes a
-//! table without the columns the data source's rules leave out.
+//! table without the columns the data source's rules leave out. And a project limited to some
+//! schemas refuses the ways DuckDB has of reading another one without naming it plainly.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -20,12 +21,15 @@ use dbrover_core::{
     Connection, ConnectionConfig, DdlRules, DuckDbConfig, DuckDbDatabase, ProjectId,
 };
 use dbrover_driver_duckdb::DuckDbConnection;
-use dbrover_store::{McpOverrides, Project, ProjectSlug, Projects};
+use dbrover_store::{McpOverrides, Project, ProjectSlug, Projects, SchemaScope};
 use serde_json::{Value, json};
 use support::{Client, SLUG, Server, data_source, failure, ok};
 
 fn main() {
-    support::run("duckdb", reads_a_duckdb_file_read_only);
+    support::run("duckdb", || async {
+        reads_a_duckdb_file_read_only().await;
+        keeps_to_the_allowed_schemas().await;
+    });
 }
 
 /// A connection of the test's own, outside the server, as another program's would be.
@@ -228,4 +232,73 @@ async fn reads_a_duckdb_file_read_only() {
         log.contains("scratch") && log.contains("can't open this database read-only"),
         "{log}"
     );
+}
+
+async fn keeps_to_the_allowed_schemas() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shop.duckdb");
+    dbrover_driver_duckdb::create_database(&path).await.unwrap();
+    // Each reads `secret.users`: DuckDB runs them all below.
+    let hidden = [
+        "SELECT * FROM (TABLE secret.users) t",
+        "SELECT * FROM query('SELECT * FROM secret.users')",
+        "SELECT * FROM query_table('secret.users')",
+    ];
+    let mut writer = open_for_writing(&path).await;
+    run(&mut writer, "CREATE TABLE orders (id integer)").await;
+    run(&mut writer, "CREATE SCHEMA secret").await;
+    run(&mut writer, "CREATE TABLE secret.users (id integer)").await;
+    for sql in hidden {
+        run(&mut writer, sql).await;
+    }
+    Box::new(writer).close().await.unwrap();
+
+    let project_id = ProjectId::generate();
+    let shop = data_source(
+        "shop",
+        project_id,
+        ConnectionConfig::DuckDb(DuckDbConfig::new(DuckDbDatabase::File {
+            path,
+            read_only: false,
+        })),
+    );
+    let mut project = Project::new(
+        project_id,
+        "Test".to_owned(),
+        ProjectSlug::try_from(SLUG.to_owned()).unwrap(),
+    );
+    project.mcp_enabled = true;
+    project.mcp = McpOverrides {
+        schemas: Some(SchemaScope::Only(vec!["main".to_owned()])),
+        ..McpOverrides::default()
+    };
+    support::write_files(
+        dir.path(),
+        &[shop],
+        Projects {
+            projects: vec![project],
+            ..Projects::default()
+        },
+        &HashMap::new(),
+    );
+
+    let server = Server::start(dir.path()).await;
+    let query = |sql: &'static str| json!({ "data_source": "shop", "sql": sql });
+    for sql in [
+        "SELECT count(*) FROM orders",
+        "SELECT count(*) FROM main.orders",
+        "SELECT count(*) FROM shop.main.orders",
+    ] {
+        let read = ok(&server.client, "query", query(sql)).await;
+        assert_eq!(read["rows"], json!([["0"]]), "{sql}: {read}");
+    }
+    for sql in hidden.into_iter().chain([
+        "SELECT * FROM secret.users",
+        "SELECT * FROM shop.secret.users",
+        "SELECT * FROM system.main.duckdb_tables",
+    ]) {
+        let refused = failure(&server.client, "query", query(sql)).await;
+        assert_eq!(refused["kind"], "refused", "{sql}: {refused}");
+    }
+    server.stop().await;
 }

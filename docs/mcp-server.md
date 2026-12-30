@@ -280,7 +280,9 @@ permissions with their fallback to the defaults. Also the separate MCP login per
   (`crates/dbrover-sql/tests/classify/`) pins all this.
 - **`schemas`** is `"all"` or a list, in `[mcp_defaults]` and each project. It hides other
   schemas from `list_objects`, refuses paths, tables and statements that name them, and refuses
-  statements whose names can't all be read (grants, procedures, anything unparseable). On
+  statements whose names can't all be read (grants, procedures, tables named in a string,
+  anything unparseable). The database before a schema must be the data source's own, on the
+  engines that open one, and PostgreSQL's `pg_…` tables count as `pg_catalog`'s. On
   PostgreSQL each call sets `search_path` to the list, so unqualified names resolve there;
   elsewhere unqualified names need the connection's default schema in the list.
 - **The MCP login** is `mcp_login = { user = "…" }` on a data source, with its password in the
@@ -355,8 +357,9 @@ Proposed defaults; each is confirmed when its milestone starts.
   defaults only read, `execute` is a separate tool that clients can gate, and the timeout and row
   limits cap the cost of a runaway query.
 - **Data leaving the machine.** Whatever `query` returns goes to the assistant's model. The
-  manual says this next to the setup steps, and suggests separate projects (or the `schemas`
-  allow-list) for sensitive data.
+  manual says this next to the setup steps, and suggests separate projects, or an MCP login
+  without access, for sensitive data. The `schemas` allow-list reads names, so a view or a
+  function can get round it, and the manual says that too.
 - **Two processes sharing files.** The app and the MCP server both read the data source files and
   write the history. Reads are already safe while the app writes atomically. The history is
   SQLite, which handles several writers when opened in WAL mode; this is checked with a test
