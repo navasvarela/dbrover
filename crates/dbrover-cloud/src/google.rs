@@ -390,10 +390,11 @@ fn read_token(
     if answer.status == 200 {
         let token: TokenAnswer = serde_json::from_slice(&answer.body)
             .map_err(|error| GoogleError::Refused(format!("its answer can't be read: {error}")))?;
-        return Ok(AccessToken {
-            secret: Password::new(token.access_token),
-            expires_at: asked_at + Duration::from_secs(token.expires_in),
-        });
+        return Ok(AccessToken::lasting(
+            Password::new(token.access_token),
+            asked_at,
+            Duration::from_secs(token.expires_in),
+        ));
     }
     let Ok(refusal) = serde_json::from_slice::<ErrorAnswer>(&answer.body) else {
         return Err(GoogleError::Refused(format!(

@@ -11,6 +11,7 @@ mod config_files;
 mod console_files;
 mod data_search;
 mod diagram_files;
+mod driver_panic;
 mod dump_programs;
 mod dumps;
 mod environment;

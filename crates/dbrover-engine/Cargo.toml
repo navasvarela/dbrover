@@ -45,6 +45,7 @@ dbrover-ssh.workspace = true
 dbrover-store.workspace = true
 # Gzips a plain SQL dump as it is written (W17).
 flate2.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true

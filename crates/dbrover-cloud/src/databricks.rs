@@ -166,10 +166,11 @@ impl ServicePrincipalSignIn {
         let lifetime = token
             .expires_in
             .map_or(DEFAULT_LIFETIME, Duration::from_secs);
-        Ok(AccessToken {
-            secret: Password::new(token.access_token),
-            expires_at: now + lifetime,
-        })
+        Ok(AccessToken::lasting(
+            Password::new(token.access_token),
+            now,
+            lifetime,
+        ))
     }
 }
 

@@ -5,8 +5,8 @@
 //! `tiberius`'s `chrono` or `time` features.
 
 use dbrover_core::{BinarySpelling, Cell, ColumnInfo, HexCase, KeptInGrid, Row};
-use jiff::ToSpan;
 use jiff::civil::{Date as CivilDate, DateTime as CivilDateTime};
+use jiff::{Span, ToSpan};
 use tiberius::ColumnType;
 use tiberius::time::{Date, DateTime, DateTime2, DateTimeOffset, SmallDateTime, Time};
 use tiberius::{Column, ColumnData};
@@ -112,7 +112,9 @@ fn cell(value: ColumnData<'static>, column_type: ColumnType, kept: KeptInGrid) -
 /// `days` after `from`, or `None` past the calendar's end, which no value SQL Server sends
 /// reaches.
 fn day(from: CivilDate, days: i64) -> Option<CivilDate> {
-    from.checked_add(days.days()).ok()
+    // `days.days()` panics past what a span holds, 20,000 years, which three bytes can exceed.
+    let days = Span::new().try_days(days).ok()?;
+    from.checked_add(days).ok()
 }
 
 /// `2026-10-24`.
@@ -251,6 +253,35 @@ mod tests {
         for (written, expected) in cases {
             assert_eq!(written, expected);
         }
+    }
+
+    /// SQL Server sends no such day, but what isn't one may.
+    #[test]
+    fn names_a_day_past_the_calendars_end() {
+        let last = (1 << 24) - 1;
+        let midnight = Time::new(0, 0);
+        assert_eq!(date(Date::new(last)), "<16777215 days after 0001-01-01>");
+        assert_eq!(
+            datetime2(DateTime2::new(Date::new(last), midnight)),
+            "<16777215 days after 0001-01-01> 00:00:00"
+        );
+        assert_eq!(
+            datetime_offset(DateTimeOffset::new(
+                DateTime2::new(Date::new(last), midnight),
+                60
+            )),
+            "<16777215 days after 0001-01-01> 00:00:00 +01:00 (UTC)"
+        );
+        for days in [i32::MIN, i32::MAX] {
+            assert_eq!(
+                datetime(DateTime::new(days, 7)),
+                format!("<datetime {days} days, 7 ticks>")
+            );
+        }
+        assert_eq!(
+            datetime(DateTime::new(0, u32::MAX)),
+            "1900-06-15 16:49:17.650"
+        );
     }
 
     #[test]

@@ -14,6 +14,7 @@ use dbrover_core::{
 };
 
 use super::{SessionContext, SessionOwner, SessionRequest};
+use crate::driver_panic::caught;
 use crate::{
     DdlFailure, DescribedTable, EditFailure, Event, ExportAll, ImportFailure, RunOutcome,
     SearchEnd, StatementCheck, StatementFailure, TableExport,
@@ -29,10 +30,18 @@ impl Loss {
         self.lock().clone()
     }
 
-    /// Passes `result` on, noting the first loss it reports. The reason is the driver's own
+    /// Passes on what `call` gives, noting the first loss it reports. The reason is the driver's own
     /// error, without `DriverError::Lost`'s "the connection was lost", which whoever shows
     /// the reason says in their own words.
-    fn watch<T>(&self, result: Result<T, DriverError>) -> Result<T, DriverError> {
+    ///
+    /// A call that panics loses the connection too: what it left behind can't be trusted.
+    async fn watch<T>(
+        &self,
+        call: impl Future<Output = Result<T, DriverError>>,
+    ) -> Result<T, DriverError> {
+        let result = caught(call)
+            .await
+            .unwrap_or_else(|panic| Err(DriverError::Lost(Box::new(panic))));
         if let Err(DriverError::Lost(source)) = &result {
             self.lock()
                 .get_or_insert_with(|| describe_error(source.as_ref()));
@@ -65,11 +74,11 @@ impl Connection for Watched {
     }
 
     async fn ping(&mut self) -> Result<(), DriverError> {
-        self.loss.watch(self.connection.ping().await)
+        self.loss.watch(self.connection.ping()).await
     }
 
     async fn children(&mut self, path: &CatalogPath) -> Result<Vec<CatalogNode>, DriverError> {
-        self.loss.watch(self.connection.children(path).await)
+        self.loss.watch(self.connection.children(path)).await
     }
 
     async fn children_page(
@@ -78,7 +87,8 @@ impl Connection for Watched {
         query: &ChildrenQuery,
     ) -> Result<ChildrenPage, DriverError> {
         self.loss
-            .watch(self.connection.children_page(path, query).await)
+            .watch(self.connection.children_page(path, query))
+            .await
     }
 
     async fn search_catalog(
@@ -86,15 +96,16 @@ impl Connection for Watched {
         search: &CatalogSearch,
     ) -> Result<Option<CatalogMatches>, DriverError> {
         self.loss
-            .watch(self.connection.search_catalog(search).await)
+            .watch(self.connection.search_catalog(search))
+            .await
     }
 
     async fn definition(&mut self, path: &CatalogPath) -> Result<String, DriverError> {
-        self.loss.watch(self.connection.definition(path).await)
+        self.loss.watch(self.connection.definition(path)).await
     }
 
     async fn execute(&mut self, sql: &str) -> Result<Box<dyn ResultCursor>, DriverError> {
-        let cursor = self.loss.watch(self.connection.execute(sql).await)?;
+        let cursor = self.loss.watch(self.connection.execute(sql)).await?;
         Ok(Box::new(WatchedCursor {
             cursor,
             loss: self.loss.clone(),
@@ -108,7 +119,8 @@ impl Connection for Watched {
     ) -> Result<Box<dyn ResultCursor>, DriverError> {
         let cursor = self
             .loss
-            .watch(self.connection.execute_bound(sql, values).await)?;
+            .watch(self.connection.execute_bound(sql, values))
+            .await?;
         Ok(Box::new(WatchedCursor {
             cursor,
             loss: self.loss.clone(),
@@ -119,7 +131,7 @@ impl Connection for Watched {
         &mut self,
         table: &RelationName,
     ) -> Result<Option<TableDescription>, DriverError> {
-        self.loss.watch(self.connection.describe_table(table).await)
+        self.loss.watch(self.connection.describe_table(table)).await
     }
 
     async fn describe_constraints(
@@ -127,15 +139,16 @@ impl Connection for Watched {
         table: &TableName,
     ) -> Result<TableConstraints, DriverError> {
         self.loss
-            .watch(self.connection.describe_constraints(table).await)
+            .watch(self.connection.describe_constraints(table))
+            .await
     }
 
     async fn describe_role(&mut self, path: &CatalogPath) -> Result<RoleDescription, DriverError> {
-        self.loss.watch(self.connection.describe_role(path).await)
+        self.loss.watch(self.connection.describe_role(path)).await
     }
 
     async fn user_management(&mut self) -> Result<UserManagement, DriverError> {
-        self.loss.watch(self.connection.user_management().await)
+        self.loss.watch(self.connection.user_management()).await
     }
 
     async fn describe_principal(
@@ -143,7 +156,8 @@ impl Connection for Watched {
         path: &CatalogPath,
     ) -> Result<PrincipalDescription, DriverError> {
         self.loss
-            .watch(self.connection.describe_principal(path).await)
+            .watch(self.connection.describe_principal(path))
+            .await
     }
 
     async fn describe_table_detail(
@@ -151,7 +165,8 @@ impl Connection for Watched {
         table: &TableName,
     ) -> Result<TableDetail, DriverError> {
         self.loss
-            .watch(self.connection.describe_table_detail(table).await)
+            .watch(self.connection.describe_table_detail(table))
+            .await
     }
 
     async fn describe_schema(
@@ -159,7 +174,8 @@ impl Connection for Watched {
         schema: &str,
     ) -> Result<Option<SchemaDescription>, DriverError> {
         self.loss
-            .watch(self.connection.describe_schema(schema).await)
+            .watch(self.connection.describe_schema(schema))
+            .await
     }
 
     async fn searchable_tables(
@@ -167,23 +183,24 @@ impl Connection for Watched {
         tables: &TablesToSearch,
     ) -> Result<Vec<SearchableTable>, DriverError> {
         self.loss
-            .watch(self.connection.searchable_tables(tables).await)
+            .watch(self.connection.searchable_tables(tables))
+            .await
     }
 
     async fn server_activity(&mut self) -> Result<ServerActivity, DriverError> {
-        self.loss.watch(self.connection.server_activity().await)
+        self.loss.watch(self.connection.server_activity()).await
     }
 
     async fn stop_session(&mut self, stop: &SessionStop) -> Result<StopOutcome, DriverError> {
-        self.loss.watch(self.connection.stop_session(stop).await)
+        self.loss.watch(self.connection.stop_session(stop)).await
     }
 
     async fn own_session(&mut self) -> Result<Option<SessionId>, DriverError> {
-        self.loss.watch(self.connection.own_session().await)
+        self.loss.watch(self.connection.own_session()).await
     }
 
     async fn validate(&mut self, sql: &str) -> Result<Option<Rejection>, DriverError> {
-        self.loss.watch(self.connection.validate(sql).await)
+        self.loss.watch(self.connection.validate(sql)).await
     }
 
     async fn estimate_cost(
@@ -191,7 +208,8 @@ impl Connection for Watched {
         statement: &str,
     ) -> Result<Option<CostEstimate>, DriverError> {
         self.loss
-            .watch(self.connection.estimate_cost(statement).await)
+            .watch(self.connection.estimate_cost(statement))
+            .await
     }
 
     fn allow_next_past_limit(&mut self) {
@@ -203,7 +221,7 @@ impl Connection for Watched {
     }
 
     async fn transaction_status(&mut self) -> Result<TransactionStatus, DriverError> {
-        self.loss.watch(self.connection.transaction_status().await)
+        self.loss.watch(self.connection.transaction_status()).await
     }
 
     fn cancel_handle(&self) -> Arc<dyn CancelHandle> {
@@ -215,7 +233,7 @@ impl Connection for Watched {
     }
 
     async fn close(self: Box<Self>) -> Result<(), DriverError> {
-        self.connection.close().await
+        self.loss.watch(self.connection.close()).await
     }
 }
 
@@ -235,7 +253,7 @@ impl ResultCursor for WatchedCursor {
     }
 
     async fn next_page(&mut self, max_rows: usize) -> Result<Vec<Row>, DriverError> {
-        self.loss.watch(self.cursor.next_page(max_rows).await)
+        self.loss.watch(self.cursor.next_page(max_rows)).await
     }
 
     fn is_exhausted(&self) -> bool {
@@ -248,7 +266,7 @@ impl ResultCursor for WatchedCursor {
 
     async fn finish(self: Box<Self>) -> Result<Option<u64>, DriverError> {
         let Self { cursor, loss } = *self;
-        loss.watch(cursor.finish().await)
+        loss.watch(cursor.finish()).await
     }
 }
 
@@ -426,4 +444,47 @@ pub(super) fn refuse(context: &SessionContext, request: SessionRequest, reason: 
         ) => return,
     };
     context.send(event);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cursor whose driver panics on the first page, as on a value it can't write.
+    struct Panicking;
+
+    #[async_trait]
+    impl ResultCursor for Panicking {
+        fn columns(&self) -> &[ColumnInfo] {
+            &[]
+        }
+
+        async fn next_page(&mut self, _max_rows: usize) -> Result<Vec<Row>, DriverError> {
+            panic!("no such day")
+        }
+
+        fn is_exhausted(&self) -> bool {
+            false
+        }
+
+        async fn finish(self: Box<Self>) -> Result<Option<u64>, DriverError> {
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_driver_that_panics_loses_the_connection() {
+        let loss = Loss::default();
+        let mut cursor = WatchedCursor {
+            cursor: Box::new(Panicking),
+            loss: loss.clone(),
+        };
+        let failure = cursor.next_page(10).await.unwrap_err();
+        let reason = "DbRover failed on what the server sent: no such day";
+        assert_eq!(
+            describe_error(&failure),
+            format!("the connection was lost: {reason}")
+        );
+        assert_eq!(loss.reason().as_deref(), Some(reason));
+    }
 }

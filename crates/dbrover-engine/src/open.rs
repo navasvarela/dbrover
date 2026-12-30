@@ -17,6 +17,7 @@ use tokio::task::JoinError;
 use tokio::time::timeout;
 
 use crate::cloud_sign_in::{self, CloudSignInError, DatabaseLogin};
+use crate::driver_panic::{DriverPanic, caught};
 use crate::environment::ProcessEnvironment;
 use crate::events::EventSink;
 use crate::password_commands::{PasswordCommandError, PasswordCommands};
@@ -120,9 +121,11 @@ pub(crate) async fn open(
     let route = tunnel
         .as_ref()
         .map_or(Route::Direct, |tunnel| Route::Tunnel(tunnel.local_addr()));
-    let connected = timeout(CONNECT_TIMEOUT, connect(&config, password.as_ref(), route))
+    let connecting = caught(connect(&config, password.as_ref(), route));
+    let connected = timeout(CONNECT_TIMEOUT, connecting)
         .await
-        .map_err(|_| OpenError::TimedOut(CONNECT_TIMEOUT))?;
+        .map_err(|_| OpenError::TimedOut(CONNECT_TIMEOUT))?
+        .unwrap_or_else(|panic| Err(could_not_connect(panic)));
     let Some(tunnel) = tunnel else {
         return Ok(connected?);
     };
@@ -381,6 +384,10 @@ pub async fn open_data_source_for_mcp(
     open(&as_mcp, &typed, connector).await
 }
 
+fn could_not_connect(panic: DriverPanic) -> DriverError {
+    DriverError::Connect(Box::new(panic))
+}
+
 /// The one place that maps a configuration to its driver.
 async fn connect(
     config: &ConnectionConfig,
@@ -496,7 +503,9 @@ pub(crate) async fn test_connection(
         commands: &commands,
         prompting: Prompting::Never,
     };
-    let result = open_ping_close(&data_source, &typed, connector).await;
+    let result = caught(open_ping_close(&data_source, &typed, connector))
+        .await
+        .unwrap_or_else(|panic| Err(could_not_connect(panic).into()));
     match &result {
         Ok(server) => tracing::info!(
             data_source = %data_source.name,
