@@ -9,7 +9,8 @@ use std::path::Path;
 
 use dbrover_core::{
     ByteCount, ConnectionConfig, CostGuard, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase,
-    ObjectStorage, Password, S3Bucket, S3SignIn, SafetyLevel, SqliteConfig,
+    GcsBucket, GoogleCloudSignIn, ObjectStorage, Password, S3Bucket, S3SignIn, SafetyLevel,
+    SqliteConfig,
 };
 
 use super::*;
@@ -114,6 +115,23 @@ impl SourceOpener for LakeOpener {
     }
 }
 
+/// An opener whose data sources' settings the user hasn't accepted.
+struct RefusingOpener(MemoryOpener);
+
+const REFUSAL: &str = "the data source's settings changed";
+
+impl SourceOpener for RefusingOpener {
+    type Reader = MemoryReader;
+
+    async fn open(&self, statement: &SourceStatement<'_>) -> Result<MemoryReader, SourceError> {
+        self.0.open(statement).await
+    }
+
+    async fn password(&self, _data_source: &DataSource) -> Result<Option<Password>, SourceError> {
+        Err(SourceError::new(REFUSAL.to_owned()))
+    }
+}
+
 /// Two items of the MinIO fixtures' `sales` lake, each in a region, as a loaded source: the
 /// fixtures hold `item 1` to `item 15`, whose amounts are 2.50 each item (see
 /// `docker/minio/README.md`).
@@ -154,13 +172,21 @@ async fn run_lake(
         sources: MemoryOpener::of(vec![("regions", regions())]),
         secret,
     };
+    Some(run_plan(&plan, &opener, folder).await)
+}
+
+async fn run_plan(
+    plan: &Plan,
+    opener: &impl SourceOpener,
+    folder: &Path,
+) -> (Result<RunSummary, RunFailure>, Vec<RunEvent>) {
     let staging = folder.join(".run");
     let work = staging.with_extension("work");
     let mut events = Vec::new();
     let outcome = crate::run(
-        &plan,
+        plan,
         &plan.values(&BTreeMap::new()).unwrap(),
-        &opener,
+        opener,
         RunFolders {
             cache: None,
             folder,
@@ -170,7 +196,32 @@ async fn run_lake(
         &mut |event| events.push(event),
     )
     .await;
-    Some((outcome, events))
+    (outcome, events)
+}
+
+/// A bucket signed in to with the machine's own Google account has no password to find, and its
+/// opener still has the say.
+#[tokio::test]
+async fn an_opener_can_refuse_a_bucket_that_has_no_password() {
+    let config = DuckDbConfig {
+        storage: Some(ObjectStorage::Gcs(GcsBucket {
+            bucket: "shop".to_owned(),
+            endpoint: "https://storage.invalid".to_owned(),
+            sign_in: GoogleCloudSignIn::Google,
+        })),
+        ..DuckDbConfig::new(DuckDbDatabase::InMemory)
+    };
+    let lake = data_source("lake", ConnectionConfig::DuckDb(config));
+    let plan = plan_of("sales/*.parquet", "", &[ledger(), lake]).unwrap();
+    let opener = RefusingOpener(MemoryOpener::of(vec![("regions", regions())]));
+    let folder = tempfile::tempdir().unwrap();
+
+    let (outcome, _) = run_plan(&plan, &opener, folder.path()).await;
+
+    assert_eq!(
+        outcome.unwrap_err().message,
+        format!("could not read the lake \"sales\": {REFUSAL}")
+    );
 }
 
 #[tokio::test]

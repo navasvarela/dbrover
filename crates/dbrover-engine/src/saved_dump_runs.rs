@@ -19,8 +19,7 @@ use tokio::sync::oneshot;
 use crate::Event;
 use crate::dump_programs::ProgramPaths;
 use crate::dumps::{self, DumpDone, DumpFailure, DumpRun, DumpRunId};
-use crate::open::{Connector, TypedSecrets, open};
-use crate::passwords::Prompting;
+use crate::open::{TypedSecrets, open};
 use crate::program_run::{ProgramServices, remove_any};
 
 /// How often the engine looks for a due schedule, and how long after start it first looks,
@@ -224,13 +223,7 @@ async fn server_info(
             "",
         ));
     }
-    let connector = Connector {
-        secrets: &services.secrets,
-        tunnels: &services.tunnels,
-        commands: &services.commands,
-        prompting: Prompting::Ask(&services.passwords),
-    };
-    let connection = open(data_source, &TypedSecrets::default(), connector)
+    let connection = open(data_source, &TypedSecrets::default(), services.connector())
         .await
         .map_err(|error| DumpFailure::Connect(describe_error(&error)))?;
     let server = connection.server_info().clone();
@@ -245,6 +238,7 @@ pub struct HeadlessDump {
     pub data_sources: dbrover_store::DataSourceFile,
     pub settings: dbrover_store::SettingsFile,
     pub trusted_commands: dbrover_store::TrustedCommandsFile,
+    pub accepted_settings: dbrover_store::AcceptedSettingsFile,
     pub known_hosts: PathBuf,
     pub history: dbrover_store::HistoryFile,
     pub secrets: Arc<dyn dbrover_store::SecretStore>,
@@ -300,6 +294,7 @@ pub async fn run_saved_dump(name: &str, headless: HeadlessDump) -> Result<DumpDo
         passwords: crate::passwords::SessionPasswords::default(),
         tunnels: crate::Tunnels::new(headless.known_hosts),
         commands: crate::PasswordCommands::recorded(trusted.clone(), runner),
+        settings: crate::SettingsCheck::load(&headless.accepted_settings).await,
         events,
         history,
         versions: crate::dump_programs::ProgramVersions::default(),

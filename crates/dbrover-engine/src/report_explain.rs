@@ -14,12 +14,15 @@ use dbrover_core::{
     ScanEstimate, describe_error,
 };
 use dbrover_plan::PlanFormat;
-use dbrover_report::{Estimate, ExplainedPlan, SourceExplained, SourceExplainer, SourceStatement};
+use dbrover_report::{
+    Estimate, ExplainedPlan, SourceError, SourceExplained, SourceExplainer, SourceStatement,
+};
 use dbrover_sql::{Dialect, ExplainDepth, ExplainSetting};
 
-use crate::open_data_source;
+use crate::open::OpenError;
 use crate::read_only::{self, Guard, Storage};
-use crate::report_source::{SourceAccess, password_hint};
+use crate::report_source::password_hint;
+use crate::{SourceAccess, open_data_source};
 
 /// Rows of an `EXPLAIN`'s answer read at most: a text plan of a few hundred lines.
 const PLAN_ROWS: usize = 1_000;
@@ -114,9 +117,12 @@ fn explaining(
 }
 
 impl SourceExplainer for SourceAccess<'_> {
-    async fn password(&self, data_source: &DataSource) -> Option<Password> {
-        match crate::report_source::bucket_password(data_source, self.secrets).await {
-            Ok(password) => password,
+    async fn password(&self, data_source: &DataSource) -> Result<Option<Password>, SourceError> {
+        match crate::report_source::bucket_password(data_source, *self).await {
+            Ok(password) => Ok(password),
+            Err(error @ OpenError::SettingsNotAccepted(_)) => {
+                Err(SourceError::new(describe_error(&error)))
+            }
             // Explaining a report shows what it would do; a keychain that won't answer is
             // left to the lake's own read to report.
             Err(error) => {
@@ -125,7 +131,7 @@ impl SourceExplainer for SourceAccess<'_> {
                     data_source.name,
                     describe_error(&error)
                 );
-                None
+                Ok(None)
             }
         }
     }
@@ -157,8 +163,7 @@ impl SourceExplainer for SourceAccess<'_> {
         }
         let data_source = read_only::connection_config(source.data_source.clone());
         let config = &data_source.config;
-        let connected =
-            open_data_source(&data_source, self.secrets, self.tunnels, self.commands).await;
+        let connected = open_data_source(&data_source, *self).await;
         let mut connection = match connected {
             Ok(connection) => connection,
             Err(error) => {
@@ -166,7 +171,7 @@ impl SourceExplainer for SourceAccess<'_> {
                     "could not connect to {:?}: {}{}",
                     data_source.name,
                     describe_error(&error),
-                    password_hint(config.uses_password())
+                    password_hint(config.uses_password(), &error)
                 );
                 return failed(checked, message);
             }

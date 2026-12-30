@@ -261,6 +261,8 @@ impl AppState {
             | Event::PasswordNeeded { .. }
             | Event::HostKeyUnknown { .. }
             | Event::PasswordCommandUntrusted { .. }
+            | Event::SettingsNotAccepted { .. }
+            | Event::SettingsAccepted(_)
             | Event::HostKeyTrusted { .. }
             | Event::DataSourcesExported { .. }
             | Event::ImportPreviewed { .. }

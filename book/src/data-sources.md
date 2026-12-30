@@ -501,6 +501,36 @@ On a Mac, an app opened from the Finder doesn't see your shell's `PATH`, so `aws
 trusted it in DbRover: it has nobody to ask. A data source's [MCP login](mcp.md#the-mcp-login)
 signs in with its own saved password, never the command's.
 
+## When settings change outside DbRover
+
+A `git pull`, a synced folder or an import can change where a data source connects, and the
+password you saved for it would go there too. So DbRover remembers, on each computer, the
+settings you last accepted for every data source, and asks before it connects with others:
+
+![Connecting to a data source whose host and user changed shows both, before and now](images/settings-prompt.png)
+
+**Connect** accepts the new settings and connects; **Cancel** connects to nothing and sends
+nothing, and the next connection asks again. These are the settings it compares: the engine, the
+host and port (or a cloud service's address), the user, the TLS mode, the SSH server, how it
+signs in, where Athena writes its results, and the names of any
+[environment variables](#placeholders-variable) it didn't use before. A new name, colour,
+database or schema doesn't ask.
+
+- **Saving in the data source dialog** accepts what you save, so your own edits never ask.
+- **A new data source**, from an import or a pull, connects without asking, unless something
+  would be sent that you haven't seen it ask for: a password the keychain already has for it, or
+  the value of an environment variable. Typing its password when DbRover asks for it, or choosing
+  **Run and connect** for its [password command](#password-from-a-command), accepts where it
+  connects.
+- **[`dbrover mcp`](mcp.md), [`dbrover report run`](reports.md#from-the-command-line),
+  [`dbrover dump run`](dump-restore.md) and scheduled dumps** have nobody to ask, so they stop
+  and say so: *the data source's settings changed since you last accepted them*. Connect to the
+  data source once in DbRover, and they go on.
+
+What you accepted is in `accepted_settings.toml`, in the [data folder](files.md) rather than
+beside `data_sources.toml`, so a copied or shared settings folder never brings it along. The
+first start of a DbRover that has this file accepts the data sources you have, as they are.
+
 ## Editing, connecting and deleting
 
 Right-click a data source in the explorer for:

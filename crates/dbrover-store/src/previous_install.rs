@@ -24,7 +24,8 @@ use directories::ProjectDirs;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::paths::{
-    APP_NAME, HISTORY_FILE_NAME, TRUSTED_COMMANDS_FILE_NAME, WINDOW_STATE_FILE_NAME,
+    ACCEPTED_SETTINGS_FILE_NAME, APP_NAME, HISTORY_FILE_NAME, TRUSTED_COMMANDS_FILE_NAME,
+    WINDOW_STATE_FILE_NAME,
 };
 
 /// Not copied: the logs would never be pruned under the new log file names.
@@ -37,8 +38,12 @@ const WAL_SUFFIX: &str = "-wal";
 const HISTORY_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Files that belong to one machine, in the data folder: never copied into a settings folder,
-/// which the user may share or sync, since the trusted commands must not travel.
-const MACHINE_FILES: [&str; 2] = [WINDOW_STATE_FILE_NAME, TRUSTED_COMMANDS_FILE_NAME];
+/// which the user may share or sync, since what was trusted or accepted must not travel.
+const MACHINE_FILES: [&str; 3] = [
+    WINDOW_STATE_FILE_NAME,
+    TRUSTED_COMMANDS_FILE_NAME,
+    ACCEPTED_SETTINGS_FILE_NAME,
+];
 
 /// The two folders an install keeps its files in. Earlier versions on macOS used the same
 /// folder for both.

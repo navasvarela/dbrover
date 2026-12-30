@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime};
 
 use dbrover_core::{
     CatalogMatches, CatalogPath, CatalogSearch, ChildrenPage, ChildrenQuery, ColumnInfo,
-    CostEstimate, DataSource, DataSourceId, DdlRules, DriverKind, JobProgress, Password,
-    PasswordCommand, PrincipalDescription, ProjectId, ReadPace, Rejection, RelationName,
+    ConnectionConfig, CostEstimate, DataSource, DataSourceId, DdlRules, DriverKind, JobProgress,
+    Password, PasswordCommand, PrincipalDescription, ProjectId, ReadPace, Rejection, RelationName,
     ResultShape, RoleDescription, Row, SearchableTable, ServerActivity, ServerInfo, SessionId,
     StopKind, StopOutcome, TableDescription, TableName, TablesToSearch, TransactionStatus,
     UserManagement, ValueAddress,
@@ -29,7 +29,7 @@ use crate::{
     DumpDone, DumpFailure, DumpFileFound, DumpProgress, DumpRun, DumpRunId, DumpStart, Export,
     ExportAll, ExportProgramRequest, HostKey, InstalledUpdate, Noticed, PasswordNeeded,
     ProgramFailure, ProgramId, ProgramLine, ProgramOutput, ProgramPaths, ProgramQuery,
-    ProgramRequest, Release, RestoreDone, RestoreRun, WatchedFile,
+    ProgramRequest, Release, RestoreDone, RestoreRun, SettingsToReview, WatchedFile,
 };
 
 /// A file in the settings folder that the app shows as one document, which the engine
@@ -63,6 +63,12 @@ pub enum Command {
         data_source: DataSource,
         password: PasswordUpdate,
         ssh_secret: PasswordUpdate,
+    },
+    /// Replaces a data source's DDL rules, leaving the rest of its settings as they are.
+    /// Answered by [`Event::DataSourceSaved`] or [`Event::DataSourceSaveFailed`].
+    SaveDdlRules {
+        data_source: DataSourceId,
+        rules: Box<DdlRules>,
     },
     /// Disconnects, forgets the data source and removes its saved password.
     DeleteDataSource(DataSourceId),
@@ -134,6 +140,9 @@ pub enum Command {
     /// [`Event::PasswordProvided`].
     ProvidePassword {
         data_source: DataSourceId,
+        /// The settings the prompt named, which typing a password for them accepts if the data
+        /// source is new to this computer.
+        shown: Box<ConnectionConfig>,
         secret: Secret,
         password: Password,
         save: bool,
@@ -150,7 +159,16 @@ pub enum Command {
     /// again afterwards. Answered by [`Event::TrustedCommandsLoaded`].
     TrustPasswordCommand {
         data_source: DataSourceId,
+        /// The settings the prompt named, accepted as [`Command::ProvidePassword`]'s are.
+        shown: Box<ConnectionConfig>,
         command: PasswordCommand,
+    },
+    /// Accepts the settings that [`Event::SettingsNotAccepted`] showed, as they were shown, by
+    /// recording them in `accepted_settings.toml`. The UI connects again afterwards. Answered
+    /// by [`Event::SettingsAccepted`].
+    AcceptSettings {
+        data_source: DataSourceId,
+        config: Box<ConnectionConfig>,
     },
     /// Disconnects the explorer's connection and every console's connection to the data
     /// source, rolling back their open transactions.
@@ -1121,6 +1139,16 @@ pub enum Event {
         data_source: DataSourceId,
         command: PasswordCommand,
     },
+    /// A connection to the data source was not attempted because its settings lead somewhere
+    /// the user hasn't accepted on this computer. The session reports
+    /// [`SessionState::Failed`] too; the UI shows what changed and, if the user agrees, answers
+    /// with [`Command::AcceptSettings`].
+    SettingsNotAccepted {
+        data_source: DataSourceId,
+        review: Box<SettingsToReview>,
+    },
+    /// The answer to [`Command::AcceptSettings`]: connecting uses the settings from now on.
+    SettingsAccepted(DataSourceId),
     /// The answer to [`Command::TrustHostKey`]: whether `known_hosts` now holds the key.
     HostKeyTrusted {
         data_source: DataSourceId,

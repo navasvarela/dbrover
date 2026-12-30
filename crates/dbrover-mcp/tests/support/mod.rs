@@ -17,11 +17,13 @@ use dbrover_core::{
     ConnectionConfig, DataSource, DataSourceId, MysqlConfig, Password, PostgresConfig, ProjectId,
     ServerConfig, SqliteConfig, TlsMode, describe_error,
 };
-use dbrover_engine::{PasswordCommands, ProcessRunner, Tunnels, open_data_source};
+use dbrover_engine::{
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, open_data_source,
+};
 use dbrover_mcp::{McpConfig, serve_stdio};
 use dbrover_store::{
-    DataSourceFile, HistoryFile, ProjectFile, Projects, Secret, SecretError, SecretStore,
-    TrustedCommands, TrustedCommandsFile,
+    AcceptedSettingsFile, DataSourceFile, HistoryFile, ProjectFile, Projects, Secret, SecretError,
+    SecretStore, TrustedCommands, TrustedCommandsFile,
 };
 use rmcp::ServiceExt as _;
 use rmcp::model::CallToolRequestParams;
@@ -119,6 +121,7 @@ fn serve_as_child(dir: &Path) {
         secrets: Arc::new(secrets),
         known_hosts: dir.join("known_hosts"),
         trusted_commands: TrustedCommandsFile::new(dir.join("trusted_commands.toml")),
+        accepted_settings: AcceptedSettingsFile::new(dir.join("accepted_settings.toml")),
         reports: Some(Arc::new(StandInReports)),
     };
     tokio::runtime::Runtime::new()
@@ -362,9 +365,17 @@ pub async fn run_directly(engine: &Engine, statements: &[String]) -> Vec<Vec<Opt
     // The fixtures' data sources have no SSH server, so no `known_hosts` is ever read.
     let tunnels = Tunnels::new(std::path::PathBuf::from("known_hosts"));
     let commands = PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner));
-    let mut connection = open_data_source(&writable, &secrets, &tunnels, &commands)
-        .await
-        .unwrap();
+    let mut connection = open_data_source(
+        &writable,
+        SourceAccess {
+            secrets: &secrets,
+            tunnels: &tunnels,
+            commands: &commands,
+            settings: &SettingsCheck::as_they_are(),
+        },
+    )
+    .await
+    .unwrap();
     let mut last = Vec::new();
     for statement in statements {
         let mut cursor = connection
@@ -390,9 +401,17 @@ pub async fn refused_directly(engine: &Engine, statement: &str) -> String {
     ));
     let tunnels = Tunnels::new(std::path::PathBuf::from("known_hosts"));
     let commands = PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner));
-    let mut connection = open_data_source(&engine.data_source, &secrets, &tunnels, &commands)
-        .await
-        .unwrap();
+    let mut connection = open_data_source(
+        &engine.data_source,
+        SourceAccess {
+            secrets: &secrets,
+            tunnels: &tunnels,
+            commands: &commands,
+            settings: &SettingsCheck::as_they_are(),
+        },
+    )
+    .await
+    .unwrap();
     let error = match connection.execute(statement).await {
         Ok(cursor) => match cursor.finish().await {
             Ok(_) => panic!("{statement} ran"),

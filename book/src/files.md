@@ -26,6 +26,7 @@ settings folder can also be one you choose; see [Choosing the settings folder](#
 | `reports/*.toml` (settings folder) | Your reports, one file each, for every project. See [Reports](reports.md). |
 | `.gitignore` (settings folder) | Keeps `history.sqlite` out of Git commits. Written once, when DbRover creates the folder or you choose one in **Settings › Files**, and never replaced. See [Keeping your settings in Git](#keeping-your-settings-in-git). |
 | `trusted_commands.toml` (data folder) | The command actions, password commands and export programs you chose **Run** for, each as it was then. See [Commands](customising.md#the-first-run), [Password from a command](data-sources.md#password-from-a-command) and [Programs](export-formats.md#programs). |
+| `accepted_settings.toml` (data folder) | Each data source's settings as you last accepted them on this computer. DbRover asks before connecting with others. No passwords. See [When settings change outside DbRover](data-sources.md#when-settings-change-outside-dbrover). |
 | `report-runs/` (data folder) | Each running report's DuckDB file and what it spills, in a folder per run, removed when the run ends, or kept for a week when a run that stopped can resume; unless **Settings › Reports** picks another **Work folder**. See [Memory and disk](reports.md#memory-and-disk). |
 | `settings_folder.toml` (data folder) | The settings folder you chose in **Settings › Files**, if you chose one. |
 | `app.ron` (data folder) | The window's size and position, the panel layout, the theme you picked, the recent `.sql` files and which file each console tab shows. |
@@ -38,7 +39,8 @@ name `dbrover`. See [Data sources](data-sources.md#passwords-and-the-keychain).
 
 The settings folder holds what you would want on another machine, and nothing that trusts
 anything: a command in `actions.toml` or `exports.toml`, or a password command in `data_sources.toml`, still asks
-before its first run on each machine, because what you trusted is in the data folder.
+before its first run on each machine, because what you trusted is in the data folder. So is where
+you agreed each data source may connect: one that a pull or a sync changed asks before it is used.
 
 Up to version 0.20, DbRover kept its files in the platform's own folders:
 `~/Library/Application Support/dbrover/` on macOS, and `%APPDATA%\dbrover\` on Windows. The
@@ -256,7 +258,8 @@ folder is in a Git repository and, while it has no `.gitignore`, offers **Add a 
 commands you trusted to run (command actions, password commands, export programs) are trusted
 in each machine's data folder. A settings folder cloned onto another machine, or pulled with
 someone else's changes, asks for each password once there and asks before running any command
-for the first time.
+for the first time. A pull that changes where a data source connects shows you the change
+[before it connects](data-sources.md#when-settings-change-outside-dbrover).
 
 **Pulling while DbRover runs.** DbRover reads the folder's files again when its window comes
 back to the front, and again just before it saves one, so a `git pull` in a terminal is never

@@ -14,7 +14,9 @@ use std::time::Instant;
 
 use common::{MemorySecrets, postgres_test_server, sqlite_data_source};
 use dbrover_core::{ConnectionConfig, DataSource, DataSourceId, SafetyLevel};
-use dbrover_engine::{PasswordCommands, ProcessRunner, ReportSource, SourceAccess, Tunnels};
+use dbrover_engine::{
+    PasswordCommands, ProcessRunner, ReportSource, SettingsCheck, SourceAccess, Tunnels,
+};
 use dbrover_report::{
     CostCheck, LimitDefaults, Logic, Plan, RunEvent, RunFolders, RunValues, SourceError,
     SourceOpener, SourceRows, SourceStatement, read_report, run,
@@ -105,6 +107,7 @@ struct Access {
     secrets: Arc<dyn SecretStore>,
     tunnels: Tunnels,
     commands: PasswordCommands,
+    settings: SettingsCheck,
 }
 
 impl Access {
@@ -113,6 +116,7 @@ impl Access {
             secrets,
             tunnels: Tunnels::new(folder.join("known_hosts")),
             commands: PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+            settings: SettingsCheck::as_they_are(),
         }
     }
 
@@ -121,6 +125,7 @@ impl Access {
             secrets: &self.secrets,
             tunnels: &self.tunnels,
             commands: &self.commands,
+            settings: &self.settings,
         }
     }
 }

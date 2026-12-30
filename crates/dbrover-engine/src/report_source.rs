@@ -25,12 +25,12 @@ use dbrover_report::{
     SourceStatement,
 };
 use dbrover_sql::Prepared;
-use dbrover_store::{Secret, SecretStore};
+use dbrover_store::Secret;
 
 use crate::open::OpenError;
-use crate::passwords::Prompting;
+use crate::passwords::{Lookup, Prompting};
 use crate::read_only::{self, Guard, ReadOnlyMode, Storage};
-use crate::{PasswordCommands, PasswordUpdate, Tunnels, open_data_source};
+use crate::{PasswordUpdate, SourceAccess, open_data_source};
 
 /// Rows asked for at a time: a few hundred kilobytes of a typical row, few enough round trips
 /// to keep a million-row source fast, and what the caps are counted in steps of.
@@ -46,14 +46,6 @@ const BATCH_ROWS: usize = 8_192;
 /// exits after a failed run, which ends the connection either way.
 const CANCEL_GRACE: Duration = Duration::from_secs(5);
 
-/// What opening a source needs to connect, as the app and `dbrover mcp` connect.
-#[derive(Clone, Copy)]
-pub struct SourceAccess<'a> {
-    pub secrets: &'a Arc<dyn SecretStore>,
-    pub tunnels: &'a Tunnels,
-    pub commands: &'a PasswordCommands,
-}
-
 impl SourceOpener for SourceAccess<'_> {
     type Reader = ReportSource;
 
@@ -62,28 +54,39 @@ impl SourceOpener for SourceAccess<'_> {
     }
 
     async fn password(&self, data_source: &DataSource) -> Result<Option<Password>, SourceError> {
-        bucket_password(data_source, self.secrets)
+        bucket_password(data_source, *self)
             .await
             .map_err(|error| SourceError::new(describe_error(&error)))
     }
 }
 
-/// The data source's saved password, which C2 keeps a bucket's access key's secret as.
+/// The data source's saved password, which C2 keeps a bucket's access key's secret as; `None`
+/// for a bucket whose sign-in is the machine's own.
 ///
 /// A report's run can't be asked for one, so an empty keychain gives `None` and the lake's
 /// read fails with the store's own refusal, which says more than a guess here would.
+///
+/// # Errors
+///
+/// [`OpenError::SettingsNotAccepted`], whatever the bucket signs in with, and [`OpenError`]
+/// when the keychain can't be read.
 pub(crate) async fn bucket_password(
     data_source: &DataSource,
-    secrets: &Arc<dyn SecretStore>,
+    access: SourceAccess<'_>,
 ) -> Result<Option<Password>, OpenError> {
-    crate::passwords::resolve(
-        data_source.id,
-        Secret::Database,
-        secrets,
-        &PasswordUpdate::Keep,
-        Prompting::Never,
-    )
-    .await
+    let standing = access.settings.standing(data_source)?;
+    if !data_source.config.uses_password() {
+        return Ok(None);
+    }
+    let lookup = Lookup {
+        id: data_source.id,
+        secrets: access.secrets,
+        prompting: Prompting::Never,
+        standing,
+    };
+    lookup
+        .resolve(Secret::Database, &PasswordUpdate::Keep)
+        .await
 }
 
 /// A report's source, open and running its statement.
@@ -129,21 +132,16 @@ impl ReportSource {
         let data_source = read_only::connection_config(source.data_source.clone());
         let config = &data_source.config;
         let connecting = Instant::now();
-        let mut connection = open_data_source(
-            &data_source,
-            access.secrets,
-            access.tunnels,
-            access.commands,
-        )
-        .await
-        .map_err(|error| {
-            SourceError::new(format!(
-                "could not connect to {:?}: {}{}",
-                data_source.name,
-                describe_error(&error),
-                password_hint(config.uses_password())
-            ))
-        })?;
+        let mut connection = open_data_source(&data_source, access)
+            .await
+            .map_err(|error| {
+                SourceError::new(format!(
+                    "could not connect to {:?}: {}{}",
+                    data_source.name,
+                    describe_error(&error),
+                    password_hint(config.uses_password(), &error)
+                ))
+            })?;
         let connect = connecting.elapsed();
         let starting = Instant::now();
         let mode = match read_only::guard(config.driver(), Storage::of(config)) {
@@ -442,9 +440,10 @@ async fn check_cost(
     }
 }
 
-/// What a failed connection may be missing, on an engine that signs in with a password.
-pub(crate) fn password_hint(uses_password: bool) -> &'static str {
-    if uses_password {
+/// What a failed connection may be missing, on an engine that signs in with a password. One
+/// that stopped at settings nobody accepted says what to do itself.
+pub(crate) fn password_hint(uses_password: bool, error: &OpenError) -> &'static str {
+    if uses_password && !matches!(error, OpenError::SettingsNotAccepted(_)) {
         ". A report's run can't ask for a password: save it in the data source's settings, or \
          use a password command or a cloud sign-in"
     } else {

@@ -78,6 +78,7 @@ mod screenshots;
 mod search_tab;
 mod settings;
 mod settings_folder;
+mod settings_prompt;
 mod settings_tab;
 mod split;
 mod sql_files;
@@ -204,6 +205,7 @@ fn open_window(session: Session, log_feed: LogFeed, files: Vec<PathBuf>) -> anyh
         settings: SettingsFile::new(paths.settings_file()),
         custom_files: paths.custom_files(),
         trusted_commands: paths.trusted_commands_file(),
+        accepted_settings: paths.accepted_settings_file(),
         programs: Arc::new(ProcessRunner),
         releases: Arc::new(GithubReleases::new(
             updates::RELEASES_REPOSITORY,

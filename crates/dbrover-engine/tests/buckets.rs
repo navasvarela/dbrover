@@ -14,7 +14,10 @@ use dbrover_core::{
     ConnectionConfig, CostGuard, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase,
     ObjectStorage, Password, S3Bucket, S3SignIn, SafetyLevel, describe_error,
 };
-use dbrover_engine::{OpenError, PasswordCommands, ProcessRunner, Tunnels, open_data_source};
+use dbrover_engine::{
+    OpenError, PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels,
+    open_data_source,
+};
 use dbrover_store::{Secret, SecretStore, TrustedCommands};
 
 const TEST_URL_VAR: &str = "DBROVER_TEST_S3_URL";
@@ -61,9 +64,12 @@ async fn open(
     let dir = tempfile::tempdir().unwrap();
     open_data_source(
         data_source,
-        secrets,
-        &Tunnels::new(dir.path().join("known_hosts")),
-        &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+        SourceAccess {
+            secrets,
+            tunnels: &Tunnels::new(dir.path().join("known_hosts")),
+            commands: &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+            settings: &SettingsCheck::as_they_are(),
+        },
     )
     .await
 }

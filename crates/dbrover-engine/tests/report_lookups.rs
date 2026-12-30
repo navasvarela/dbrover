@@ -16,7 +16,7 @@ use common::{
     sqlite_data_source,
 };
 use dbrover_core::{Connection, ConnectionConfig, DataSource, DataSourceId, Route, SafetyLevel};
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_report::{
     LimitDefaults, Plan, RunFailure, RunFolders, RunSummary, Step, read_report, run,
 };
@@ -87,6 +87,7 @@ async fn run_report(
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let staging: PathBuf = out.join(".run");
     let work = staging.with_extension("work");

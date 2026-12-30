@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use dbrover_core::{DataSource, DdlRules, describe_error};
 use dbrover_engine::{
-    PasswordCommands, ProcessRunner, SourceAccess, Tunnels, read_schema, read_snapshot_file,
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, read_schema,
+    read_snapshot_file,
 };
 use dbrover_schema::{Schema, Sides, compare, script, write_snapshot};
 use dbrover_store::{AppPaths, DataSourceFile, os_keychain};
@@ -174,10 +175,12 @@ impl Settings {
         let commands =
             PasswordCommands::load(&self.paths.trusted_commands_file(), Arc::new(ProcessRunner))
                 .await;
+        let settings = SettingsCheck::load(&self.paths.accepted_settings_file()).await;
         let access = SourceAccess {
             secrets: &secrets,
             tunnels: &tunnels,
             commands: &commands,
+            settings: &settings,
         };
         read_schema(data_source, schema, &access).await
     }

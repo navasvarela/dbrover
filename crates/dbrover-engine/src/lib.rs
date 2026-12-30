@@ -5,6 +5,7 @@
 //! It sends commands with [`EngineHandle::send`] and drains events with
 //! [`EngineHandle::try_recv`] once per frame. See `docs/adr/0003-ui-engine-message-passing.md`.
 
+mod accepted_settings;
 mod cloud_sign_in;
 mod command_loop;
 mod config_files;
@@ -60,6 +61,7 @@ mod tunnels;
 mod updater;
 mod value_files;
 
+pub use accepted_settings::{SettingsCheck, SettingsToReview};
 pub use data_search::{
     BilledCost, PlannedTable, SearchEnd, SearchLimits, SearchPlan, SearchQuestion, SearchRequest,
     TABLE_TIME_LIMIT, TableOutcome, TableSearched,
@@ -76,7 +78,7 @@ pub use kept_runs::{
     DEFAULT_KEPT_RUNS_TOTAL, KEPT_FOR, KeptRun, clear_results, discard, discard_superseded,
     kept_runs, sweep, sweep_results,
 };
-pub use open::{OpenError, open_data_source, open_data_source_for_mcp};
+pub use open::{OpenError, SourceAccess, open_data_source, open_data_source_for_mcp};
 pub use outside_changes::Noticed;
 pub use password_commands::{PASSWORD_COMMAND_TIMEOUT, PasswordCommandError, PasswordCommands};
 pub use passwords::PasswordNeeded;
@@ -94,7 +96,7 @@ pub use protocol::{
 pub use releases::{GithubReleases, Release, ReleaseError, ReleaseFeed};
 pub use repaint::Repaint;
 pub use report_disk::disk_budget;
-pub use report_source::{ReportSource, SourceAccess};
+pub use report_source::ReportSource;
 pub use report_worker::{RunStopper, RunWatch, WorkerRun};
 pub use restores::{DumpFileFound, RestoreDone, RestoreRun};
 pub use saved_dump_runs::{HeadlessDump, run_saved_dump};

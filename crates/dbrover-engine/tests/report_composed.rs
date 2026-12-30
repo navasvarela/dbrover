@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::{MemorySecrets, sqlite_data_source};
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_report::{
     LimitDefaults, NamedReport, Plan, ResultCache, RunFolders, plan_text, read_report, run,
 };
@@ -91,6 +91,7 @@ async fn run_example(
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let staging = out.join(".run");
     let work = staging.with_extension("work");
@@ -274,6 +275,7 @@ async fn a_second_run_inside_the_age_takes_the_kept_result() {
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let mut written = Vec::new();
     for run_number in 0..2 {

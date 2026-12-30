@@ -12,7 +12,7 @@ use common::MemorySecrets;
 use dbrover_core::{
     ConnectionConfig, DataSource, DataSourceId, DuckDbConfig, DuckDbDatabase, Password, SafetyLevel,
 };
-use dbrover_engine::{PasswordCommands, ProcessRunner, SourceAccess, Tunnels};
+use dbrover_engine::{PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels};
 use dbrover_report::{LimitDefaults, Plan, RunEvent, RunFolders, read_report, run};
 use dbrover_store::{Secret, SecretStore, TrustedCommands};
 
@@ -85,6 +85,7 @@ async fn run_report(
         secrets: &secrets,
         tunnels: &tunnels,
         commands: &commands,
+        settings: &SettingsCheck::as_they_are(),
     };
     let staging = folder.join(".run");
     let work = staging.with_extension("work");

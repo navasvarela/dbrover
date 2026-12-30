@@ -26,9 +26,9 @@ use dbrover_engine::{
 use dbrover_language::QueryLanguage;
 use dbrover_sql::Dialect;
 use dbrover_store::{
-    ConsoleFiles, CustomFile, CustomFileKind, CustomFiles, DataSourceFile, DiagramFiles,
-    HistoryFile, KeymapBindings, KeymapFile, ProjectFile, Projects, Secret, SecretError,
-    SecretStore, Settings, SettingsFile, TrustedCommands, TrustedCommandsFile,
+    AcceptedSettingsFile, ConsoleFiles, CustomFile, CustomFileKind, CustomFiles, DataSourceFile,
+    DiagramFiles, HistoryFile, KeymapBindings, KeymapFile, ProjectFile, Projects, Secret,
+    SecretError, SecretStore, Settings, SettingsFile, TrustedCommands, TrustedCommandsFile,
 };
 
 pub const EVENT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -231,6 +231,7 @@ impl TestEngine {
             settings: SettingsFile::new(dir.join("settings.toml")),
             custom_files: CustomFiles::new(dir),
             trusted_commands: TrustedCommandsFile::new(dir.join("trusted_commands.toml")),
+            accepted_settings: AcceptedSettingsFile::new(dir.join("accepted_settings.toml")),
             programs: Arc::new(ProcessRunner),
             releases: Arc::new(releases),
             updater: Arc::new(installer),

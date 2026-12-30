@@ -93,6 +93,7 @@ fn asks_for_a_missing_password_and_saves_it_to_the_keychain() {
     expect_password_needed(&mut engine, id, &PasswordNeeded::NoneSaved);
     engine.send(Command::ProvidePassword {
         data_source: id,
+        shown: Box::new(data_source.config.clone()),
         password: Password::new("typed once"),
         save: true,
         secret: Secret::Database,
@@ -117,6 +118,7 @@ fn keeps_an_unsaved_password_for_the_session_only() {
     expect_password_needed(&mut engine, id, &PasswordNeeded::NoneSaved);
     engine.send(Command::ProvidePassword {
         data_source: id,
+        shown: Box::new(data_source.config.clone()),
         password: Password::new("not saved"),
         save: false,
         secret: Secret::Database,
@@ -150,6 +152,7 @@ fn asks_when_the_keychain_is_locked_and_keeps_the_password_it_refuses() {
     }
     engine.send(Command::ProvidePassword {
         data_source: id,
+        shown: Box::new(data_source.config.clone()),
         password: Password::new("typed once"),
         save: true,
         secret: Secret::Database,
@@ -200,6 +203,7 @@ fn connects_to_postgres_with_the_password_given_at_the_prompt() {
     expect_password_needed(&mut engine, id, &PasswordNeeded::NoneSaved);
     engine.send(Command::ProvidePassword {
         data_source: id,
+        shown: Box::new(data_source.config.clone()),
         password: server.password.clone(),
         save: true,
         secret: Secret::Database,

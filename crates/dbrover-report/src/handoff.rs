@@ -213,20 +213,16 @@ pub(crate) async fn remove_this_runs<O: SourceOpener>(
 /// never the engine's. `None` when its password can't be found, which the run's own statement
 /// reports properly a moment later.
 async fn sign_in<O: SourceOpener>(handoff: &PlannedHandoff, opener: &O) -> Option<BucketSignIn> {
-    let password = if handoff.storage.uses_password() {
-        match opener.password(&handoff.data_source).await {
-            Ok(password) => password,
-            Err(error) => {
-                tracing::debug!(
-                    "could not read the password of {:?} for its handoff: {}",
-                    handoff.data_source.name,
-                    error.message
-                );
-                return None;
-            }
+    let password = match opener.password(&handoff.data_source).await {
+        Ok(password) => password,
+        Err(error) => {
+            tracing::debug!(
+                "could not read the password of {:?} for its handoff: {}",
+                handoff.data_source.name,
+                error.message
+            );
+            return None;
         }
-    } else {
-        None
     };
     Some(BucketSignIn::new(handoff.storage.clone(), password))
 }

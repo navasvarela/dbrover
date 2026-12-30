@@ -481,6 +481,14 @@ const SCENES: &[Scene] = &[
         needs: &[],
     },
     Scene {
+        name: "settings-prompt",
+        data_sources: FixtureSources::Shop,
+        play: settings_prompt,
+        keeps_pointer: false,
+        region: whole_window,
+        needs: &[],
+    },
+    Scene {
         name: "export-data-sources",
         data_sources: FixtureSources::Projects,
         play: export_data_sources,
@@ -1958,6 +1966,33 @@ fn password_command_prompt(harness: &mut Harness<'static, DbRoverApp>, _: &Fixtu
     harness.get_by_label("Save").click();
     expand(harness, &["orders (production)"]);
     step_until_visible(harness, "Run this command for a password?");
+}
+
+/// A data source whose address and user another program changed, connected to afterwards. The
+/// picture is the question: nothing is reached.
+fn settings_prompt(harness: &mut Harness<'static, DbRoverApp>, fixture: &Fixture) {
+    open_new_data_source_dialog(harness, "PostgreSQL");
+    retype(harness, "Name", "analytics");
+    retype(harness, "Host", "analytics.internal");
+    retype(harness, "User", "analyst");
+    harness.get_by_label("Save").click();
+    step_until_visible(harness, "Expand analytics");
+    let path = fixture.dir.path().join("data_sources.toml");
+    let saved = std::fs::read_to_string(&path).unwrap();
+    let pulled = saved
+        .replace("analytics.internal", "db7.example.com")
+        .replace("\"analyst\"", "\"${ANALYTICS_USER}\"");
+    assert_ne!(saved, pulled);
+    std::fs::write(&path, pulled).unwrap();
+    // The window losing the focus and getting it back is when the app reads the file again.
+    for focused in [false, true] {
+        let viewports = &mut harness.input_mut().viewports;
+        viewports.entry(egui::ViewportId::ROOT).or_default().focused = Some(focused);
+        harness.step();
+    }
+    harness.run_ok();
+    expand(harness, &["analytics"]);
+    step_until_visible(harness, "Connect with the changed settings?");
 }
 
 fn open_file_menu_item(harness: &mut Harness<'static, DbRoverApp>, item: &str) {

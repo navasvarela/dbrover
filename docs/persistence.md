@@ -25,6 +25,7 @@ folder chosen in Settings › Files replaces the settings folder; the data folde
 ~/.local/share/dbrover/       # the data folder: this machine's own
 ├── app.ron               # eframe storage: window size, egui_dock layout, open tabs
 ├── trusted_commands.toml # H2 and W9, commands trusted to run (see below)
+├── accepted_settings.toml # data sources' settings as last accepted here (see below)
 ├── settings_folder.toml  # H4, the settings folder chosen in Settings, if any
 └── logs/dbrover.<date>.log # daily rolling file log, last 7 kept
 ```
@@ -40,6 +41,28 @@ it atomically. It is kept apart from `actions.toml` and `data_sources.toml` so a
 copied from elsewhere, or an imported data source, brings its commands but no trust: each
 command asks before its first run on every machine. A file that can't be read trusts nothing.
 `dbrover mcp` reads it at start-up and runs only the password commands it lists.
+
+`accepted_settings.toml` holds each data source's connection settings as the user last accepted
+them on this machine, in `data_sources.toml`'s format. A saved password is kept by the data
+source's id, so without it a pulled file that changes an entry's host would send that password to
+the new one. `ConnectionConfig::destination` says which settings count (where a connection goes, as
+whom, how it is protected, and which environment variables it sends), and `SettingsCheck` compares
+them wherever a connection is opened: the app asks, and `dbrover mcp`, `dbrover report run` and
+`dbrover dump run` refuse. The rules:
+
+- Saving a data source in its dialog accepts it, as does choosing **Connect** when asked. An import,
+  a change from outside, and saving anything else about the data source don't.
+- An entry that isn't in the record is new here. It may connect, but no saved password, password
+  command's output or environment variable's value is sent to it until the user has seen where it
+  leads: a password typed for it, or its password command trusted, counts as that.
+- With no file, everything is used as it is. The app writes the first one when it starts, from the
+  data sources it finds, so an upgrade asks nothing and a CI job that never runs the app needs
+  nothing. A file that can't be read accepts nothing.
+- Deleting a data source in the app forgets it. One that disappears from the file is kept, since a
+  checkout of another branch brings it back.
+
+The whole configuration is kept, rather than the parts compared or a hash of them, so the prompt can
+show the old value beside the new one, and comparing one more part later asks nobody again.
 
 `settings_folder.toml` holds the folder chosen in Settings › Files (`folder`), and, until the
 next start has copied the current settings there, the folder to copy them from (`copy_from`).

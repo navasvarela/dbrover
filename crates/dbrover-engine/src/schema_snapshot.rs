@@ -53,16 +53,15 @@ pub async fn read_schema(
                 data_source.name
             )
         })?;
-    let mut connection =
-        open_data_source(data_source, access.secrets, access.tunnels, access.commands)
-            .await
-            .map_err(|error| {
-                format!(
-                    "could not connect to {}: {}",
-                    data_source.name,
-                    describe_error(&error)
-                )
-            })?;
+    let mut connection = open_data_source(data_source, *access)
+        .await
+        .map_err(|error| {
+            format!(
+                "could not connect to {}: {}",
+                data_source.name,
+                describe_error(&error)
+            )
+        })?;
     let described = connection.describe_schema(schema).await;
     if let Err(error) = connection.close().await {
         tracing::warn!(

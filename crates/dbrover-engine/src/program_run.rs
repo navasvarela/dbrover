@@ -18,13 +18,13 @@ use dbrover_dump::{
 };
 use dbrover_store::SecretStore;
 
-use crate::Event;
+use crate::accepted_settings::SettingsCheck;
 use crate::dump_programs::ProgramVersions;
 use crate::dumps::{DumpFailure, DumpProgress};
 use crate::events::EventSink;
 use crate::history::HistoryLog;
 use crate::keep_awake::KeepAwake;
-use crate::open::{Connector, OpenError, Reach, TypedSecrets, reach};
+use crate::open::{Connector, Reach, TypedSecrets, reach};
 use crate::password_commands::PasswordCommands;
 use crate::passwords::{Prompting, SessionPasswords};
 use crate::tunnels::Tunnels;
@@ -36,6 +36,7 @@ pub(crate) struct ProgramServices {
     pub(crate) passwords: SessionPasswords,
     pub(crate) tunnels: Tunnels,
     pub(crate) commands: PasswordCommands,
+    pub(crate) settings: SettingsCheck,
     pub(crate) events: EventSink,
     pub(crate) history: HistoryLog,
     pub(crate) versions: ProgramVersions,
@@ -44,6 +45,19 @@ pub(crate) struct ProgramServices {
     pub(crate) trusted: tokio::sync::watch::Receiver<dbrover_store::TrustedCommands>,
     /// Where each run's password and filter files go: a folder in the data folder.
     pub(crate) run_files: PathBuf,
+}
+
+impl ProgramServices {
+    /// What the run connects with, asking the app for a password it doesn't find.
+    pub(crate) fn connector(&self) -> Connector<'_> {
+        Connector {
+            secrets: &self.secrets,
+            tunnels: &self.tunnels,
+            commands: &self.commands,
+            settings: &self.settings,
+            prompting: Prompting::Ask(&self.passwords),
+        }
+    }
 }
 
 /// The folder in the data folder that runs' own files go in, emptied at each start.
@@ -66,42 +80,14 @@ pub(crate) async fn reach_server(
     data_source: &DataSource,
     services: &ProgramServices,
 ) -> Result<Reach, DumpFailure> {
-    let connector = Connector {
-        secrets: &services.secrets,
-        tunnels: &services.tunnels,
-        commands: &services.commands,
-        prompting: Prompting::Ask(&services.passwords),
-    };
+    let connector = services.connector();
     let reached = reach(data_source, &TypedSecrets::default(), connector).await;
     reached.map_err(|error| {
-        tell_what_is_needed(data_source, &error, &services.events);
+        if let Some(question) = error.question(data_source.id) {
+            services.events.send(question);
+        }
         DumpFailure::Connect(describe_error(&error))
     })
-}
-
-/// Asks the app for what connecting lacked, as a session does: the password, the SSH host
-/// key's trust, the password command's trust.
-fn tell_what_is_needed(data_source: &DataSource, error: &OpenError, events: &EventSink) {
-    let data_source = data_source.id;
-    if let Some(key) = error.unknown_host_key() {
-        events.send(Event::HostKeyUnknown {
-            data_source,
-            key: key.clone(),
-        });
-    }
-    if let Some(command) = error.untrusted_password_command() {
-        events.send(Event::PasswordCommandUntrusted {
-            data_source,
-            command: command.clone(),
-        });
-    }
-    if let OpenError::PasswordNeeded { secret, reason } = error {
-        events.send(Event::PasswordNeeded {
-            data_source,
-            secret: *secret,
-            reason: reason.clone(),
-        });
-    }
 }
 
 /// Where the program connects, for `database`, through the tunnel `reached` holds.

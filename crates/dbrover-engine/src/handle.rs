@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dbrover_store::{
-    ConsoleFiles, CustomFiles, DataSourceFile, DiagramFiles, HistoryFile, KeymapFile, ProjectFile,
-    SecretStore, SettingsFile, TrustedCommandsFile,
+    AcceptedSettingsFile, ConsoleFiles, CustomFiles, DataSourceFile, DiagramFiles, HistoryFile,
+    KeymapFile, ProjectFile, SecretStore, SettingsFile, TrustedCommandsFile,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, error::TryRecvError};
@@ -46,6 +46,8 @@ pub struct EngineConfig {
     pub custom_files: CustomFiles,
     /// The command actions the user trusted to run.
     pub trusted_commands: TrustedCommandsFile,
+    /// The data sources' settings the user accepted on this computer.
+    pub accepted_settings: AcceptedSettingsFile,
     /// What starts command actions' programs, normally [`crate::ProcessRunner`].
     pub programs: Arc<dyn ProgramRunner>,
     pub releases: Arc<dyn ReleaseFeed>,

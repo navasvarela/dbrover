@@ -57,3 +57,7 @@ anything is saved:
 New and changed entries start on **Import** or **Update**, unchanged ones on **Skip**, so
 importing a file you imported before changes nothing. **Import** saves the projects, then the
 data sources.
+
+An updated data source that now connects somewhere else, or as someone else, shows both settings
+and asks the next time you connect to it. See
+[When settings change outside DbRover](data-sources.md#when-settings-change-outside-dbrover).

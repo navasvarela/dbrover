@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use directories::{BaseDirs, ProjectDirs};
 
 use crate::{
-    ChosenFolderFile, CustomFileKind, CustomFiles, InstallFolders, ReportFiles, TrustedCommandsFile,
+    AcceptedSettingsFile, ChosenFolderFile, CustomFileKind, CustomFiles, InstallFolders,
+    ReportFiles, TrustedCommandsFile,
 };
 
 /// The application name used for DbRover's folders and the OS keychain. Also the eframe app
@@ -42,6 +43,9 @@ pub(crate) const WINDOW_STATE_FILE_NAME: &str = "app.ron";
 
 /// The commands the user trusted, in the data folder.
 pub(crate) const TRUSTED_COMMANDS_FILE_NAME: &str = "trusted_commands.toml";
+
+/// The data sources' settings the user accepted, in the data folder.
+pub(crate) const ACCEPTED_SETTINGS_FILE_NAME: &str = "accepted_settings.toml";
 
 /// The folder chosen in Settings, in the data folder.
 const CHOSEN_FOLDER_FILE_NAME: &str = "settings_folder.toml";
@@ -192,6 +196,12 @@ impl AppPaths {
     /// `actions.toml`, so a config folder copied from elsewhere brings no trust with it.
     pub fn trusted_commands_file(&self) -> TrustedCommandsFile {
         TrustedCommandsFile::new(self.folders.data.join(TRUSTED_COMMANDS_FILE_NAME))
+    }
+
+    /// The data sources' settings the user accepted. In the data folder for the same reason as
+    /// [`Self::trusted_commands_file`].
+    pub fn accepted_settings_file(&self) -> AcceptedSettingsFile {
+        AcceptedSettingsFile::new(self.folders.data.join(ACCEPTED_SETTINGS_FILE_NAME))
     }
 
     /// The query history database. Not guaranteed to exist yet.

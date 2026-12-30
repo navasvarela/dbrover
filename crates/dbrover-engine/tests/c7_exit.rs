@@ -28,7 +28,9 @@ use dbrover_core::{
     RedshiftSignIn, RedshiftTarget, SafetyLevel, ServerConfig, TimeLimit, TlsMode, describe_error,
 };
 use dbrover_driver_redshift::stand_in::DataApiOnPostgres;
-use dbrover_engine::{PasswordCommands, ProcessRunner, Tunnels, open_data_source};
+use dbrover_engine::{
+    PasswordCommands, ProcessRunner, SettingsCheck, SourceAccess, Tunnels, open_data_source,
+};
 use dbrover_store::{SecretStore, TrustedCommands};
 
 const IAM_USER: &str = "IAM:dbrover_c7_exit";
@@ -53,9 +55,12 @@ async fn open(data_source: &DataSource) -> Box<dyn Connection> {
     let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
     open_data_source(
         data_source,
-        &secrets,
-        &Tunnels::new(folder.path().join("known_hosts")),
-        &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+        SourceAccess {
+            secrets: &secrets,
+            tunnels: &Tunnels::new(folder.path().join("known_hosts")),
+            commands: &PasswordCommands::new(TrustedCommands::default(), Arc::new(ProcessRunner)),
+            settings: &SettingsCheck::as_they_are(),
+        },
     )
     .await
     .unwrap_or_else(|error| panic!("{}", describe_error(&error)))

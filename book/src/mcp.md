@@ -360,6 +360,11 @@ The client's log for the server shows what DbRover said when it stopped:
   [from a command](data-sources.md#password-from-a-command), which the server only runs once
   you have trusted it in DbRover. Connect to the data source in DbRover once, choose
   **Run and connect**, then restart the server.
+- **"the data source's settings changed since you last accepted them"**, or **"the data source is
+  new on this computer"**: `data_sources.toml` changed outside DbRover, and the server can't ask
+  you about it. Connect to the data source in DbRover once, look at the settings it shows, choose
+  **Connect**, then restart the server. See
+  [When settings change outside DbRover](data-sources.md#when-settings-change-outside-dbrover).
 - **"… is Read-only in DbRover, so MCP clients can't change it"**: the data source's
   [safety level](data-sources.md#safety-levels) is Read-only. That is the reply to `execute`
   or `stop_session`, not a reason the server stops. Change the level with **Edit…** on the data
@@ -369,8 +374,8 @@ The client's log for the server shows what DbRover said when it stopped:
   drive that isn't connected, or was moved. Connect it, or choose another in **Settings ›
   Files**. The server stops rather than serve the default folder's projects.
 
-The server reads `projects.toml`, `data_sources.toml` and `trusted_commands.toml` when it
-starts. After changing any of them, restart the server.
+The server reads `projects.toml`, `data_sources.toml`, `trusted_commands.toml` and
+`accepted_settings.toml` when it starts. After changing any of them, restart the server.
 
 ## Try it on the shop
 

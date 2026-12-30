@@ -15,6 +15,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
 
+use crate::accepted_settings::AcceptedRecord;
 use crate::config_files;
 use crate::console_files;
 use crate::diagram_files;
@@ -110,6 +111,10 @@ pub(crate) async fn run(
     let projects = ProjectRegistry::load(config.projects).await;
     events.send(projects.loaded_event());
     let registry = Registry::load(config.data_sources).await;
+    let accepted = AcceptedRecord::load(config.accepted_settings).await;
+    if let Ok(data_sources) = registry.data_sources() {
+        accepted.start(data_sources).await;
+    }
     events.send(registry.loaded_event());
     events.send(console_files::load(&config.consoles, &mut documents).await);
     events.send(diagram_files::load(&config.diagrams, &mut documents).await);
@@ -134,6 +139,7 @@ pub(crate) async fn run(
         custom_files: config.custom_files,
         trusted_file: config.trusted_commands,
         trusted,
+        accepted,
         program_runner: config.programs,
         programs: HashMap::new(),
         dumps: HashMap::new(),
@@ -200,6 +206,8 @@ struct Engine {
     /// The commands the user trusted, actions' and password commands'; the engine runs no
     /// others. Sessions watch it, since they run password commands from their own tasks.
     trusted: watch::Sender<TrustedCommands>,
+    /// The data sources' settings the user accepted on this computer.
+    accepted: AcceptedRecord,
     program_runner: Arc<dyn ProgramRunner>,
     /// How to stop each program that may still be running. Dropping one stops its program,
     /// which is how shutting down stops them all.
@@ -243,7 +251,7 @@ impl Engine {
     /// Anything that waits on a network (connecting, testing) runs in its own task.
     async fn handle(&mut self, command: Command) {
         self.handle_command(command).await;
-        self.follow_outside_changes();
+        self.follow_outside_changes().await;
     }
 
     /// Reads again what other programs may have changed in the settings folder.
@@ -272,7 +280,7 @@ impl Engine {
 
     /// Tells the app what other programs changed in `data_sources.toml` and `projects.toml`,
     /// found by the last command, as the events of the same changes made in the app.
-    fn follow_outside_changes(&mut self) {
+    async fn follow_outside_changes(&mut self) {
         match self.projects.take_outside_changes() {
             Some(ProjectChanges::Entries {
                 projects,
@@ -304,7 +312,12 @@ impl Engine {
                     self.events.send(Event::DataSourceSaved(data_source));
                 }
             }
-            Some(DataSourceChanges::Readable) => self.events.send(self.registry.loaded_event()),
+            Some(DataSourceChanges::Readable) => {
+                if let Ok(data_sources) = self.registry.data_sources() {
+                    self.accepted.start(data_sources).await;
+                }
+                self.events.send(self.registry.loaded_event());
+            }
             None => {}
         }
     }
@@ -316,6 +329,10 @@ impl Engine {
                 password,
                 ssh_secret,
             } => self.save(data_source, password, ssh_secret).await,
+            Command::SaveDdlRules { data_source, rules } => {
+                let result = self.registry.set_ddl_rules(data_source, rules).await;
+                self.report_data_source(data_source, result);
+            }
             Command::DeleteDataSource(id) => self.delete(id).await,
             Command::CreateProject { id, name } => {
                 let result = self.projects.create(id, &name).await;
@@ -382,21 +399,34 @@ impl Engine {
             Command::Connect(id) => self.connect(id),
             Command::ProvidePassword {
                 data_source,
+                shown,
                 secret,
                 password,
                 save,
             } => {
+                self.accepted.accept_if_new(data_source, *shown).await;
                 self.provide_password(data_source, secret, password, save)
                     .await
             }
             Command::TrustHostKey { data_source, key } => {
                 self.trust_host_key(data_source, key).await;
             }
+            Command::AcceptSettings {
+                data_source,
+                config,
+            } => {
+                self.let_go_of_failed_session(data_source);
+                self.accepted.accept(data_source, *config).await;
+                tracing::info!(%data_source, "accepted the data source's settings");
+                self.events.send(Event::SettingsAccepted(data_source));
+            }
             Command::TrustPasswordCommand {
                 data_source,
+                shown,
                 command,
             } => {
                 self.let_go_of_failed_session(data_source);
+                self.accepted.accept_if_new(data_source, *shown).await;
                 self.trust_command(TrustedCommand::password(data_source, &command))
                     .await;
             }
@@ -902,7 +932,10 @@ impl Engine {
                 self.save_secret(data_source.id, secret, value).await?;
             }
         }
-        self.registry.upsert(data_source).await?;
+        self.registry.upsert(data_source.clone()).await?;
+        self.accepted
+            .accept(data_source.id, data_source.config)
+            .await;
         Ok(())
     }
 
@@ -927,6 +960,7 @@ impl Engine {
             Ok(true) => {
                 self.passwords.remove_all(id);
                 self.delete_secrets(id).await;
+                self.accepted.forget(id).await;
                 tracing::info!(%id, "deleted data source");
                 self.events.send(Event::DataSourceDeleted(id));
             }
@@ -984,24 +1018,26 @@ impl Engine {
     }
 
     async fn move_to_project(&mut self, id: DataSourceId, project: Option<ProjectId>) {
-        let result = match project {
-            Some(project) if !self.projects.contains(project) => {
-                Err(describe_error(&ProjectError::Unknown))
-            }
-            _ => self
-                .registry
-                .move_to_project(id, project)
-                .await
-                .map_err(|error| describe_error(&error)),
-        };
+        if project.is_some_and(|project| !self.projects.contains(project)) {
+            let error = describe_error(&ProjectError::Unknown);
+            tracing::error!(%id, "could not move data source: {error}");
+            self.events.send(Event::DataSourceSaveFailed { id, error });
+            return;
+        }
+        let result = self.registry.move_to_project(id, project).await;
+        self.report_data_source(id, result);
+    }
+
+    /// Tells the app how changing one setting of a saved data source went.
+    fn report_data_source(&self, id: DataSourceId, result: Result<DataSource, RegistryError>) {
         match result {
             Ok(data_source) => {
-                let project = project.map_or_else(|| "none".to_owned(), |id| id.to_string());
-                tracing::info!(data_source = %data_source.name, %project, "moved data source");
+                tracing::info!(data_source = %data_source.name, "saved data source");
                 self.events.send(Event::DataSourceSaved(data_source));
             }
             Err(error) => {
-                tracing::error!(%id, "could not move data source: {error}");
+                let error = describe_error(&error);
+                tracing::error!(%id, "could not save data source: {error}");
                 self.events.send(Event::DataSourceSaveFailed { id, error });
             }
         }
@@ -1514,6 +1550,7 @@ impl Engine {
             passwords: self.passwords.clone(),
             tunnels: self.tunnels.clone(),
             commands: self.password_commands(),
+            settings: self.accepted.check(),
             events: self.events.clone(),
             history: self.history.clone(),
             versions: self.program_versions.clone(),
@@ -1533,6 +1570,7 @@ impl Engine {
             passwords: self.passwords.clone(),
             tunnels: self.tunnels.clone(),
             commands: self.password_commands(),
+            settings: self.accepted.check(),
             events: self.events.clone(),
             history: self.history.clone(),
             own_sessions: self.own_sessions.clone(),
