@@ -15,7 +15,7 @@ use dbrover_core::{DataSource, DumpContent, DumpFormat};
 use dbrover_engine::{Command, Event, HeadlessDump, PasswordUpdate, run_saved_dump};
 use dbrover_store::{
     AcceptedSettingsFile, DataSourceFile, HistoryFile, HistoryQuery, HistorySourceKind, SavedDump,
-    SavedDumpsFile, Schedule, ScheduleState, SettingsFile, TrustedCommandsFile,
+    SavedDumpsFile, Schedule, ScheduleState, ScheduleStatesFile, SettingsFile, TrustedCommandsFile,
 };
 
 fn shop(dir: &Path) -> DataSource {
@@ -149,6 +149,64 @@ fn runs_a_saved_dump_now_and_keeps_its_newest_files() {
     engine.shut_down();
 }
 
+/// A schedule that is due stops at a `dumps.toml` changed while DbRover was closed, and goes on
+/// once it is turned on again.
+#[test]
+fn a_changed_dump_pauses_its_schedule_until_it_is_turned_on_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_source = shop(dir.path());
+    DataSourceFile::new(dir.path().join("data_sources.toml"))
+        .save(std::slice::from_ref(&data_source))
+        .unwrap();
+    let dumps_file = SavedDumpsFile::new(dir.path().join("dumps.toml"));
+    let states_file = ScheduleStatesFile::new(dir.path().join("dump_schedules.toml"));
+    let agreed = saved(&data_source, &dir.path().join("nightly"), 7);
+    dumps_file.save(std::slice::from_ref(&agreed)).unwrap();
+    // As a DbRover that didn't keep what was agreed to left it.
+    let yesterday = jiff::Timestamp::now()
+        .checked_sub(jiff::SignedDuration::from_hours(24))
+        .unwrap();
+    let mut state = ScheduleState::new(&agreed.id, yesterday);
+    state.on = true;
+    states_file.save(&[state]).unwrap();
+    let start = || {
+        let mut engine = TestEngine::start(
+            &dir.path().join("data_sources.toml"),
+            Arc::new(MemorySecrets::default()),
+        );
+        engine.expect_started(vec![data_source.clone()]);
+        engine
+    };
+
+    let mut engine = start();
+    engine.send(Command::LoadSavedDumps);
+    let (_, states) = loaded(&mut engine);
+    assert!(states[0].runs(&agreed), "what is there is agreed to, once");
+    engine.shut_down();
+
+    let elsewhere = dir.path().join("elsewhere");
+    let pulled = SavedDump {
+        folder: elsewhere.clone(),
+        ..agreed.clone()
+    };
+    dumps_file.save(std::slice::from_ref(&pulled)).unwrap();
+    let mut engine = start();
+    engine.send(Command::CheckDumpSchedules);
+    engine.send(Command::LoadSavedDumps);
+    let (_, states) = loaded(&mut engine);
+    assert_eq!(states[0].paused_by(&pulled), ["folder"]);
+
+    engine.send(Command::SetDumpSchedule {
+        id: pulled.id.clone(),
+        on: true,
+    });
+    let (_, states) = loaded(&mut engine);
+    assert!(states[0].runs(&pulled));
+    engine.shut_down();
+    assert_eq!(states_file.load().unwrap(), states);
+    assert!(!elsewhere.exists(), "nothing ran while it was paused");
+}
+
 #[test]
 fn dbrover_dump_run_runs_a_saved_dump_without_the_app() {
     let dir = tempfile::tempdir().unwrap();
@@ -181,7 +239,7 @@ fn dbrover_dump_run_runs_a_saved_dump_without_the_app() {
         "There is no saved dump named \u{201c}weekly\u{201d}."
     );
 
-    let states = dbrover_store::ScheduleStatesFile::new(dir.path().join("dump_schedules.toml"))
+    let states = ScheduleStatesFile::new(dir.path().join("dump_schedules.toml"))
         .load()
         .unwrap();
     assert_eq!(states[0].files, std::slice::from_ref(&done.file));

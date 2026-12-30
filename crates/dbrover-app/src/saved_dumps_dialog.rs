@@ -143,9 +143,18 @@ fn row(
         };
         ui.label(RichText::new(outcome).small().color(color));
     }
+    let paused_by = state.map_or_else(Vec::new, |state| state.paused_by(dump));
+    if !paused_by.is_empty() {
+        let note = format!(
+            "Paused: dumps.toml was changed outside DbRover ({}). Switch it on here to run it as \
+             it is now.",
+            paused_by.join(", ")
+        );
+        ui.label(RichText::new(note).small().color(palette.warning));
+    }
     ui.horizontal(|ui| {
         if dump.schedule.is_some() {
-            let mut on = state.is_some_and(|state| state.on);
+            let mut on = state.is_some_and(|state| state.runs(dump));
             let label = format!("Run {}'s schedule here", dump.name);
             if form::toggle(ui, &mut on, &label).changed() {
                 action = Some(SavedDumpsAction::Send(Box::new(Command::SetDumpSchedule {

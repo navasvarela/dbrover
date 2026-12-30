@@ -158,6 +158,10 @@ default; 0 keeps them all). Right-click the data source → **Saved dumps…** l
 
 - **On here** turns the schedule on, on this machine. A schedule runs only while DbRover is open;
   one missed while it was closed runs once, a minute after it opens, never once per missed day.
+- A schedule that is on **pauses when `dumps.toml` changes outside DbRover**, by a `git pull` or an
+  edit by hand, so that it doesn't start writing somewhere else, or keeping fewer files, on its
+  own. Its row says what changed; switch it on again to run it as it is now. A new name doesn't
+  pause it.
 - **Run now** runs it at once, in the status bar.
 - After a run that works, the files past **keep** are removed: only files that saved dump wrote,
   never anything else in its folder.
@@ -185,9 +189,9 @@ at = "02:00"
 ```
 
 `schedule` can also be `{ every = "week", on = "monday", at = "07:00" }` or
-`{ every = "hours", hours = 6 }`. Whether a schedule is on, and the files each one wrote, are kept
-in the data folder (`dump_schedules.toml`), so a settings folder synced to a second machine
-doesn't dump twice.
+`{ every = "hours", hours = 6 }`. Whether a schedule is on, the settings you switched it on with,
+and the files each one wrote are kept in the data folder (`dump_schedules.toml`), so a settings
+folder synced to a second machine doesn't dump twice.
 
 ### From the command line
 
