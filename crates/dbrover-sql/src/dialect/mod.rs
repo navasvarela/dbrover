@@ -17,7 +17,7 @@ pub use capabilities::{
     Capabilities, ForeignKeySwitch, SchemaCreation, TableChange, UserModel, ViewReplacement,
 };
 
-use dbrover_core::{BareNames, ManagedService, QuoteEscape, Quoting, ServerInfo};
+use dbrover_core::{BareNames, ManagedService, QuoteEscape, Quoting, RoutineNames, ServerInfo};
 use dbrover_plan::PlanFormat;
 use sqlparser::dialect::{
     BigQueryDialect, ClickHouseDialect, DatabricksDialect, DuckDbDialect, GenericDialect,
@@ -73,6 +73,7 @@ const BACKTICK_QUOTING: Quoting = Quoting {
     string_prefix: "",
     bare_names: BareNames::Lowercase,
     quote_escape: QuoteEscape::Doubled,
+    routine_names: RoutineNames::Stored,
 };
 
 /// The lexical rules that differ between dialects. Strings in `'…'`, `--` line comments and
@@ -999,9 +1000,11 @@ impl Dialect {
     /// case, only an uppercase name that isn't reserved is left bare.
     pub fn quoting(self) -> Quoting {
         match self {
-            Self::Postgres | Self::Sqlite | Self::DuckDb | Self::Cassandra | Self::Trino => {
-                Quoting::STANDARD
-            }
+            Self::Sqlite | Self::DuckDb | Self::Trino => Quoting::STANDARD,
+            Self::Postgres | Self::Cassandra => Quoting {
+                routine_names: RoutineNames::Signature,
+                ..Quoting::STANDARD
+            },
             Self::Mysql => BACKTICK_QUOTING,
             // A backslash escapes in a name too, so one there must be written twice, and a
             // quote after one.
@@ -1023,6 +1026,7 @@ impl Dialect {
                 string_prefix: "N",
                 bare_names: BareNames::Lowercase,
                 quote_escape: QuoteEscape::Doubled,
+                routine_names: RoutineNames::Stored,
             },
             // A backslash escapes in Snowflake's strings as in MySQL's, and `''` too.
             Self::Snowflake => Quoting {

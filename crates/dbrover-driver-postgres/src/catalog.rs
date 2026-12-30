@@ -403,18 +403,26 @@ impl Relations {
     }
 }
 
-/// Functions are named with their argument list, `add(integer, integer)`, because overloads
-/// share a name and the path must identify exactly one.
+/// A function's signature, `add(integer, integer)`, because overloads share a name and the path
+/// must identify exactly one. Quoted as [`RoutineNames::Signature`] asks; `quote_ident` also
+/// quotes the names that are keywords.
+///
+/// [`RoutineNames::Signature`]: dbrover_core::RoutineNames::Signature
+const SIGNATURE: &str =
+    "quote_ident(p.proname) || '(' || pg_get_function_identity_arguments(p.oid) || ')'";
+
 async fn functions(
     client: &Client,
     path: &CatalogPath,
     schema: &str,
 ) -> Result<Vec<CatalogNode>, DriverError> {
     // Aggregates (prokind 'a') are left out: pg_get_functiondef can't show them.
-    let sql = "SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' \
-               FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
-               WHERE n.nspname = $1 AND p.prokind IN ('f', 'p', 'w') ORDER BY 1";
-    query(client, sql, &[(&schema, Type::TEXT)])
+    let sql = format!(
+        "SELECT {SIGNATURE} \
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
+         WHERE n.nspname = $1 AND p.prokind IN ('f', 'p', 'w') ORDER BY 1"
+    );
+    query(client, &sql, &[(&schema, Type::TEXT)])
         .await?
         .iter()
         .map(|row| Ok(node(path, NodeKind::Function, text(row, 0)?, false, true)))
@@ -585,14 +593,15 @@ pub(crate) async fn definition(client: &Client, path: &CatalogPath) -> Result<St
             Ok(format!("CREATE {keyword} {qualified} AS\n{body}"))
         }
         NodeKind::Function => {
-            let sql = "SELECT pg_get_functiondef(p.oid) \
-                       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
-                       WHERE n.nspname = $1 \
-                         AND p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' = $2";
+            let sql = format!(
+                "SELECT pg_get_functiondef(p.oid) \
+                 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
+                 WHERE n.nspname = $1 AND {SIGNATURE} = $2"
+            );
             single_text(
                 client,
                 path,
-                sql,
+                &sql,
                 &[(&schema, Type::TEXT), (&name, Type::TEXT)],
             )
             .await

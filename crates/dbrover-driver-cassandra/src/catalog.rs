@@ -309,7 +309,8 @@ async fn routines(
     Ok(rows
         .into_iter()
         .map(|(name, arguments, returns)| {
-            let label = format!("{name}({})", arguments.unwrap_or_default().join(", "));
+            let arguments = arguments.unwrap_or_default().join(", ");
+            let label = Quoting::STANDARD.signature(&name, &arguments);
             let detail = returns.map(|returns| format!("returns {returns}"));
             definable(path, routine.kind(), label, detail)
         })
@@ -486,11 +487,16 @@ fn describe_statement(path: &CatalogPath) -> Option<String> {
             };
             // A function's or an aggregate's node is named with its argument types, which
             // `DESCRIBE` doesn't take.
-            let name = object.name.split('(').next().unwrap_or(&object.name);
+            let name = match object.kind {
+                NodeKind::Function | NodeKind::Aggregate => {
+                    Quoting::STANDARD.read_signature(&object.name)?.0
+                }
+                _ => object.name.clone(),
+            };
             Some(format!(
                 "DESCRIBE {object_kind} {}.{}",
                 quote(&keyspace.name),
-                quote(name)
+                quote(&name)
             ))
         }
         [keyspace, folder, table, indexes, index]

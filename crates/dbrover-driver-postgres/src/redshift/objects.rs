@@ -94,7 +94,8 @@ pub(super) async fn routines(
         .map(|row| {
             let arguments = optional_text(row, 1);
             let result = optional_text(row, 2);
-            let name = routine_name(&text(row, 0)?, arguments.as_deref().unwrap_or(""));
+            let arguments = arguments.as_deref().unwrap_or("").trim();
+            let name = Quoting::STANDARD.signature(&text(row, 0)?, arguments);
             let is_procedure = kind == NodeKind::Procedure;
             Ok(CatalogNode {
                 detail: result
@@ -107,38 +108,24 @@ pub(super) async fn routines(
         .collect()
 }
 
-/// `name(integer, character varying)`.
-fn routine_name(name: &str, arguments: &str) -> String {
-    format!("{name}({})", arguments.trim())
-}
-
-/// A routine's name and argument types, from the name [`routine_name`] made: the arguments
-/// are what is inside the parentheses that close the name, so a name with a parenthesis of
-/// its own still reads back.
-fn split_routine_name(named: &str) -> Option<(&str, &str)> {
-    let inside = named.strip_suffix(')')?;
-    let mut depth = 0_u32;
-    for (at, character) in inside.char_indices().rev() {
-        match character {
-            ')' => depth += 1,
-            '(' if depth == 0 => return Some((&inside[..at], &inside[at + 1..])),
-            '(' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
-}
-
 /// `SHOW PROCEDURE "schema"."name"(integer, character varying)`, the statement Redshift shows a
 /// procedure's `CREATE OR REPLACE PROCEDURE` for: it needs the argument types to pick one of
-/// its overloads.
-pub(super) fn show_procedure(schema: &str, named: &str) -> Option<String> {
-    let (name, arguments) = split_routine_name(named)?;
-    Some(format!(
-        "SHOW PROCEDURE {}.{}({arguments})",
-        Quoting::STANDARD.identifier(schema),
-        Quoting::STANDARD.identifier(name)
-    ))
+/// its overloads. `None` when `signature` isn't one [`routines`] lists: a path can come from an
+/// assistant, and the types go into the statement as they are.
+pub(super) fn show_procedure(schema: &str, signature: &str) -> Option<String> {
+    let (name, arguments) = Quoting::STANDARD.read_signature(signature)?;
+    arguments.chars().all(is_in_type_names).then(|| {
+        format!(
+            "SHOW PROCEDURE {}.{}({arguments})",
+            Quoting::STANDARD.identifier(schema),
+            Quoting::STANDARD.identifier(&name)
+        )
+    })
+}
+
+/// Whether `character` is one that a list of types is written with: `numeric(10,2), "char"`.
+fn is_in_type_names(character: char) -> bool {
+    character.is_alphanumeric() || " ,_()[]\"".contains(character)
 }
 
 #[cfg(test)]
@@ -146,27 +133,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_routines_name_reads_back_into_its_name_and_arguments() {
-        for (name, arguments) in [
-            ("refresh_totals", "integer, character varying"),
-            ("no_arguments", ""),
-            ("odd(name", "numeric(10,2)"),
-        ] {
-            let named = routine_name(name, arguments);
-            assert_eq!(
-                split_routine_name(&named),
-                Some((name, arguments)),
-                "{named}"
-            );
-        }
-        assert_eq!(split_routine_name("not a routine"), None);
-    }
-
-    #[test]
     fn show_procedure_names_the_procedures_arguments() {
         assert_eq!(
             show_procedure("Sales", "refresh_totals(integer, character varying)").as_deref(),
             Some(r#"SHOW PROCEDURE "Sales"."refresh_totals"(integer, character varying)"#)
         );
+        assert_eq!(
+            show_procedure("Sales", r#""Odd (name"(numeric(10,2))"#).as_deref(),
+            Some(r#"SHOW PROCEDURE "Sales"."Odd (name"(numeric(10,2))"#)
+        );
+        for other in ["refresh_totals", "f(integer); DROP TABLE t; --)"] {
+            assert_eq!(show_procedure("Sales", other), None, "{other}");
+        }
     }
 }

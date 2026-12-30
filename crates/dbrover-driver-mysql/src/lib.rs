@@ -19,9 +19,9 @@ use async_trait::async_trait;
 use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, Connection, DriverError,
     KeptInGrid, MysqlConfig, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection,
-    RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId,
-    SessionStop, StopOutcome, TableConstraints, TableDescription, TableDetail, TableName,
-    TablesToSearch, TlsMode, TransactionStatus, UserManagement,
+    RelationName, ResultCursor, Route, RoutineNames, SearchableTable, ServerActivity, ServerInfo,
+    SessionId, SessionStop, StopOutcome, TableConstraints, TableDescription, TableDetail,
+    TableName, TablesToSearch, TlsMode, TransactionStatus, UserManagement,
 };
 use mysql_async::consts::StatusFlags;
 use mysql_async::prelude::Queryable;
@@ -45,6 +45,7 @@ pub(crate) const MYSQL_QUOTING: Quoting = Quoting {
     string_prefix: "",
     bare_names: BareNames::Lowercase,
     quote_escape: QuoteEscape::Doubled,
+    routine_names: RoutineNames::Stored,
 };
 
 /// Opens a connection, encrypted as `config.server.tls` says.

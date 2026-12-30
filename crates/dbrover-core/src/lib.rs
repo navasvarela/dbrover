@@ -127,7 +127,7 @@ pub use placeholder::{
 pub use principal::{
     AccountServer, LoginServer, ManagedUsers, Permit, PrincipalDescription, UserManagement,
 };
-pub use quoting::{BareNames, QuoteEscape, Quoting};
+pub use quoting::{BareNames, QuoteEscape, Quoting, RoutineNames};
 pub use redshift_sign_in::{
     RedshiftEndpoint, RedshiftRoute, RedshiftSettingsError, RedshiftSignIn, RedshiftSignInError,
     RedshiftTarget, RedshiftUser,

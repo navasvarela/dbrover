@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::Quoting;
+use crate::{Quoting, RoutineNames};
 
 /// Where a node sits in the catalog tree, from the data source down. The empty path is the
 /// data source itself.
@@ -310,31 +310,33 @@ impl CatalogPath {
     /// triggers, and for roles, which belong to no schema. `None` for databases, schemas and
     /// folders.
     pub fn qualified_name(&self, quoting: Quoting) -> Option<String> {
-        self.qualified_with(&|name| quoting.identifier_if_needed(name))
+        self.qualified_with(quoting, &|name| quoting.identifier_if_needed(name))
     }
 
     /// [`Self::qualified_name`] with every name quoted, even a plain lowercase one, so it holds
     /// in generated SQL whatever the name spells, a keyword such as `order` included.
     pub fn quoted_name(&self, quoting: Quoting) -> Option<String> {
-        self.qualified_with(&|name| quoting.identifier(name))
+        self.qualified_with(quoting, &|name| quoting.identifier(name))
     }
 
-    fn qualified_with(&self, quote: &dyn Fn(&str) -> String) -> Option<String> {
+    fn qualified_with(&self, quoting: Quoting, quote: &dyn Fn(&str) -> String) -> Option<String> {
         let object = self.last()?;
         match object.kind {
             NodeKind::Table
             | NodeKind::View
             | NodeKind::MaterializedView
             | NodeKind::Sequence
-            | NodeKind::Procedure
             | NodeKind::Event
             | NodeKind::Synonym
             | NodeKind::Dictionary
             | NodeKind::Index
             | NodeKind::UserType => Some(self.schema_qualified(&quote(&object.name), quote)),
-            // Function names already carry their argument list, e.g. `add(integer, integer)`.
-            NodeKind::Function | NodeKind::Aggregate => {
-                Some(self.schema_qualified(&object.name, quote))
+            NodeKind::Function | NodeKind::Aggregate | NodeKind::Procedure => {
+                let name = match quoting.routine_names {
+                    RoutineNames::Stored => quote(&object.name),
+                    RoutineNames::Signature => object.name.clone(),
+                };
+                Some(self.schema_qualified(&name, quote))
             }
             NodeKind::Column
             | NodeKind::Constraint
@@ -422,11 +424,34 @@ mod tests {
             table_path("public", "order").quoted_name(Quoting::STANDARD),
             Some("\"public\".\"order\"".to_owned())
         );
+    }
+
+    #[test]
+    fn a_routine_is_quoted_unless_its_signature_already_is() {
+        let schema = CatalogPath::root().child(NodeKind::Schema, "public");
+        let signatures = Quoting {
+            routine_names: RoutineNames::Signature,
+            ..Quoting::STANDARD
+        };
+        let hostile = "x(); DROP TABLE orders; --";
+        let cases = [
+            (Quoting::STANDARD, hostile.to_owned()),
+            (signatures, signatures.signature(hostile, "")),
+        ];
+        for kind in [NodeKind::Function, NodeKind::Aggregate, NodeKind::Procedure] {
+            for (quoting, name) in &cases {
+                let quoted = schema.child(kind, name).quoted_name(*quoting);
+                let written = quoted.as_deref().unwrap_or_default();
+                assert!(
+                    written.starts_with("\"public\".\"x(); DROP TABLE orders; --\""),
+                    "{written}"
+                );
+            }
+        }
         assert_eq!(
-            CatalogPath::root()
-                .child(NodeKind::Schema, "public")
+            schema
                 .child(NodeKind::Function, "add(integer, integer)")
-                .quoted_name(Quoting::STANDARD),
+                .quoted_name(signatures),
             Some("\"public\".add(integer, integer)".to_owned())
         );
     }

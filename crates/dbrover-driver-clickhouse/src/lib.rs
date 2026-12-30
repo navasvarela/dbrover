@@ -24,9 +24,9 @@ use clickhouse::Client;
 use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, ClickHouseConfig,
     Connection, DriverError, Password, ProgressHandle, QuoteEscape, Quoting, Rejection,
-    RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionStop,
-    StopOutcome, TableConstraints, TableDescription, TableDetail, TableName, TablesToSearch,
-    TlsMode, TransactionStatus,
+    RelationName, ResultCursor, Route, RoutineNames, SearchableTable, ServerActivity, ServerInfo,
+    SessionStop, StopOutcome, TableConstraints, TableDescription, TableDetail, TableName,
+    TablesToSearch, TlsMode, TransactionStatus,
 };
 pub use dbrover_tls::TlsSetupError;
 use hyper_rustls::FixedServerNameResolver;
@@ -50,6 +50,7 @@ pub(crate) const CLICKHOUSE_QUOTING: Quoting = Quoting {
     string_prefix: "",
     bare_names: BareNames::Lowercase,
     quote_escape: QuoteEscape::Doubled,
+    routine_names: RoutineNames::Stored,
 };
 
 /// Settings every request carries:
