@@ -90,7 +90,7 @@ impl Class {
                     return Err(NotThisForm);
                 }
                 let class = Self::read(cursor, order)?;
-                class.body(cursor, order)
+                cursor.nested(|cursor| class.body(cursor, order))
             })
             .collect()
     }

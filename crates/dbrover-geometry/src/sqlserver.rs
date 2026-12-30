@@ -3,7 +3,7 @@
 //! either one point or one segment, or the points, the figures that group them into lines and
 //! rings, and the shapes that group the figures. A `geography` stores latitude first.
 
-use crate::cursor::{Cursor, NotThisForm, Order, Read};
+use crate::cursor::{Cursor, MAX_DEPTH, NotThisForm, Order, Read};
 use crate::model::{Coord, Form, Geometry, Line, Spatial};
 use crate::wkb::linearised;
 
@@ -222,7 +222,18 @@ impl Shapes {
             .collect()
     }
 
+    /// Whether `shape` is so deep in other shapes that nothing may be nested in it.
+    fn is_deepest(&self, shape: usize) -> bool {
+        let parent = |shape: &usize| self.shapes.get(*shape).and_then(|shape| shape.parent);
+        std::iter::successors(Some(shape), parent)
+            .nth(MAX_DEPTH)
+            .is_some()
+    }
+
     fn children(&self, shape: usize, curved: &mut bool) -> Read<Vec<Geometry>> {
+        if self.is_deepest(shape) {
+            return Err(NotThisForm);
+        }
         (0..self.shapes.len())
             .filter(|&child| self.shapes[child].parent == Some(shape))
             .map(|child| self.shape(child, curved))

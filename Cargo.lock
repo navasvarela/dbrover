@@ -2512,6 +2512,7 @@ dependencies = [
  "base64 0.22.1",
  "dbrover-core",
  "dbrover-tls",
+ "dbrover-xml",
  "form_urlencoded",
  "http-body-util",
  "hyper",
@@ -2520,7 +2521,6 @@ dependencies = [
  "jiff",
  "pkcs8 0.11.0",
  "ring",
- "roxmltree",
  "serde",
  "serde_json",
  "tempfile",
@@ -3007,7 +3007,7 @@ dependencies = [
 name = "dbrover-plan"
 version = "0.46.0"
 dependencies = [
- "roxmltree",
+ "dbrover-xml",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -3113,6 +3113,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "webpki-roots",
+]
+
+[[package]]
+name = "dbrover-xml"
+version = "0.46.0"
+dependencies = [
+ "roxmltree",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

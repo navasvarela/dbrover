@@ -245,8 +245,8 @@ impl PlanFormat {
 pub enum PlanError {
     #[error("the plan isn't JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("the plan isn't XML: {0}")]
-    Xml(#[from] roxmltree::Error),
+    #[error("the plan's XML can't be read: {0}")]
+    Xml(#[from] dbrover_xml::XmlError),
     /// The text is in the right notation, but not shaped as the format's plans are.
     #[error("the plan isn't shaped as expected: {0}")]
     Shape(String),

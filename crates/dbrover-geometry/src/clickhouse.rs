@@ -3,7 +3,7 @@
 //! `MultiLineString` an array of those, a `MultiPolygon` an array of polygons. The text alone
 //! can't tell a ring from a line or a polygon from lines, so the column's type says which.
 
-use crate::cursor::{NotThisForm, Read};
+use crate::cursor::{MAX_DEPTH, NotThisForm, Read};
 use crate::model::{Coord, Form, Geometry, Line, Spatial};
 
 /// A ClickHouse geo type, by the column's declared type.
@@ -49,7 +49,7 @@ pub fn read(text: &str, shape: ClickHouseShape) -> Read<Spatial> {
         text: text.as_bytes(),
         at: 0,
     };
-    let nested = parser.nested()?;
+    let nested = parser.nested(0)?;
     parser.skip_space();
     if parser.at != parser.text.len() {
         return Err(NotThisForm);
@@ -107,7 +107,10 @@ impl Parser<'_> {
         }
     }
 
-    fn nested(&mut self) -> Read<Nested> {
+    fn nested(&mut self, depth: usize) -> Read<Nested> {
+        if depth > MAX_DEPTH {
+            return Err(NotThisForm);
+        }
         self.skip_space();
         let close = match self.text.get(self.at) {
             Some(b'(') => b')',
@@ -129,7 +132,7 @@ impl Parser<'_> {
                 }
                 self.at += 1;
             }
-            items.push(self.nested()?);
+            items.push(self.nested(depth + 1)?);
         }
     }
 

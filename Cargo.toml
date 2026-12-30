@@ -48,6 +48,7 @@ dbrover-sql = { path = "crates/dbrover-sql" }
 dbrover-ssh = { path = "crates/dbrover-ssh" }
 dbrover-store = { path = "crates/dbrover-store" }
 dbrover-tls = { path = "crates/dbrover-tls" }
+dbrover-xml = { path = "crates/dbrover-xml" }
 
 anyhow = "1.0.104"
 # The system clipboard, read for Vim's `"+` and `"*` registers (W21i): egui only hands the
@@ -234,8 +235,8 @@ resvg = { version = "0.45.1", default-features = false, features = ["text"] }
 # Measures text in the bundled fonts for pictures laid out with no window (dbrover-picture):
 # the version resvg already builds, through fontdb.
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
-# Reads SQL Server's XML showplans (dbrover-plan): the version resvg already builds for the
-# database logos, so nothing new is compiled.
+# Reads SQL Server's XML showplans and buckets' listings (dbrover-xml): the version resvg already
+# builds for the database logos, so nothing new is compiled.
 roxmltree = "0.20.0"
 # Writes `.xlsx` exports (dbrover-export), a row at a time in constant memory, which keeps
 # each sheet's rows in a temporary file rather than in memory. 0.100.0 rather than the newer

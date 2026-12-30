@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use dbrover_core::Format;
 use egui::{Color32, ColorImage, Rect, Sense, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
 
 /// The widest and tallest image decoded: past it a decoder refuses before allocating.
 const MAX_SIDE: u32 = 16_384;
@@ -92,6 +92,32 @@ fn decode_raster(bytes: &[u8], format: Format) -> Result<ColorImage, String> {
     Ok(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
 }
 
+/// A decoded image, with what is drawn of it.
+struct Decoded {
+    image: ColorImage,
+    /// `image` made smaller, if a side of it is longer than a texture's may be.
+    reduced: Option<ColorImage>,
+}
+
+/// `image` reduced to `max_side` pixels at its longest, or `None` if it fits already. egui stops
+/// the program when it is given a texture larger than the graphics card takes.
+fn reduced(image: &ColorImage, max_side: usize) -> Option<ColorImage> {
+    let [width, height] = image.size;
+    let longest = width.max(height);
+    if longest <= max_side {
+        return None;
+    }
+    let shortened = |side: usize| u32::try_from((side * max_side / longest).max(1)).ok();
+    let pixels = RgbaImage::from_raw(
+        u32::try_from(width).ok()?,
+        u32::try_from(height).ok()?,
+        image.as_raw().to_vec(),
+    )?;
+    let small = image::imageops::thumbnail(&pixels, shortened(width)?, shortened(height)?);
+    let size = [small.width() as usize, small.height() as usize];
+    Some(ColorImage::from_rgba_premultiplied(size, small.as_raw()))
+}
+
 /// How the image is scaled.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Zoom {
@@ -115,7 +141,7 @@ pub struct ImageState {
 enum Decoding {
     #[default]
     NotStarted,
-    Pending(Receiver<Result<ColorImage, String>>),
+    Pending(Receiver<Result<Decoded, String>>),
     Ready {
         texture: TextureHandle,
         /// Kept for **Copy**, which hands the clipboard pixels.
@@ -137,9 +163,14 @@ impl ImageState {
     fn start(&mut self, ui: &Ui, source: ImageSource) {
         let (sender, receiver) = mpsc::channel();
         let ctx = ui.ctx().clone();
+        let max_side = ctx.input(|input| input.max_texture_side);
         std::thread::spawn(move || {
+            let decoded = decode(&source).map(|image| Decoded {
+                reduced: reduced(&image, max_side),
+                image,
+            });
             // The receiver is gone if the panel moved on; the image is then not wanted.
-            let _ = sender.send(decode(&source));
+            let _ = sender.send(decoded);
             ctx.request_repaint();
         });
         self.decoding = Decoding::Pending(receiver);
@@ -151,10 +182,10 @@ impl ImageState {
             return;
         };
         self.decoding = match receiver.try_recv() {
-            Ok(Ok(image)) => Decoding::Ready {
+            Ok(Ok(Decoded { image, reduced })) => Decoding::Ready {
                 texture: ui.ctx().load_texture(
                     "value_image",
-                    image.clone(),
+                    reduced.unwrap_or_else(|| image.clone()),
                     TextureOptions::LINEAR,
                 ),
                 image,
@@ -174,7 +205,7 @@ pub fn show(ui: &mut Ui, source: impl FnOnce() -> ImageSource, state: &mut Image
         state.start(ui, source());
     }
     state.receive(ui);
-    let texture = match &state.decoding {
+    let (texture, size) = match &state.decoding {
         Decoding::NotStarted | Decoding::Pending(_) => {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -187,9 +218,8 @@ pub fn show(ui: &mut Ui, source: impl FnOnce() -> ImageSource, state: &mut Image
             ui.weak("Show as › Hex shows its bytes.");
             return;
         }
-        Decoding::Ready { texture, .. } => texture.clone(),
+        Decoding::Ready { texture, image } => (texture.clone(), pixel_size(image)),
     };
-    let size = texture.size_vec2();
     zoom_bar(ui, state, size);
     let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::drag());
     if response.dragged() {
@@ -219,6 +249,12 @@ pub fn show(ui: &mut Ui, source: impl FnOnce() -> ImageSource, state: &mut Image
     );
 }
 
+/// The image's own size, whatever the texture's.
+#[allow(clippy::cast_precision_loss)]
+fn pixel_size(image: &ColorImage) -> Vec2 {
+    vec2(image.width() as f32, image.height() as f32)
+}
+
 /// Fit, 100%, − and +, and the image's size in pixels.
 fn zoom_bar(ui: &mut Ui, state: &mut ImageState, size: Vec2) {
     ui.horizontal(|ui| {
@@ -243,7 +279,7 @@ fn zoom_bar(ui: &mut Ui, state: &mut ImageState, size: Vec2) {
         if ui.button("+").on_hover_text("Zoom in").clicked() {
             state.zoom = Zoom::Scale((current * ZOOM_STEP).min(MAX_SCALE));
         }
-        // Whole pixels, which a texture's size always is.
+        // Whole pixels, which an image's size always is.
         #[allow(clippy::cast_possible_truncation)]
         ui.weak(format!("{} × {} pixels", size.x as u32, size.y as u32));
     });
@@ -331,6 +367,40 @@ mod tests {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="5" height="4"/>"#;
         let image = decode(&ImageSource::Svg(svg.to_owned())).unwrap();
         assert_eq!(image.size, [5, 4]);
+    }
+
+    /// egui's own limit in a context with no window is 2,048.
+    #[test]
+    fn shows_an_image_too_large_for_a_texture_reduced_and_keeps_it_whole() {
+        let mut state = ImageState::default();
+        let ctx = egui::Context::default();
+        let bytes = encoded(image::ImageFormat::Png, 5_000, 3);
+        while !matches!(state.decoding, Decoding::Ready { .. }) {
+            let mut frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let source = || ImageSource::Raster {
+                    bytes: bytes.clone(),
+                    format: Format::Png,
+                };
+                show(ui, source, &mut state);
+            });
+            frame.textures_delta.clear();
+            std::thread::yield_now();
+        }
+
+        let Decoding::Ready { texture, image } = &state.decoding else {
+            unreachable!("the loop ends once it is ready");
+        };
+        assert_eq!(texture.size(), [2_048, 1]);
+        assert_eq!(image.size, [5_000, 3]);
+        assert_eq!(state.image().map(pixel_size), Some(vec2(5_000.0, 3.0)));
+    }
+
+    #[test]
+    fn reduces_an_image_only_past_the_limit() {
+        let image = |size: [usize; 2]| ColorImage::filled(size, Color32::from_rgb(10, 20, 30));
+        assert!(reduced(&image([64, 64]), 64).is_none());
+        let small = reduced(&image([200, 100]), 50).unwrap();
+        assert_eq!(small, image([50, 25]));
     }
 
     #[test]

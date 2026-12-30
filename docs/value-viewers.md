@@ -348,7 +348,9 @@ which the manual says, with `substring()` as the way to send less.
 **Decoding an image** happens off the UI thread, with limits on its size (16,384 pixels a side,
 and 512 MiB to decode into), so a malformed or hostile file can't hold or crash the app; past
 them, the panel says why and shows the hex view. The decoded texture is kept for the cell on
-screen and the one before, and dropped after.
+screen and the one before, and dropped after. An image with a longer side
+than the graphics card's textures (often 8,192 or 16,384) is drawn reduced to it; **Copy** gives
+the whole image. A map tile is 1,024 a side at most.
 
 ## Geometry
 
@@ -369,6 +371,10 @@ A new crate, `dbrover-geometry`, pure and without I/O:
   `PolyhedralSurface` as polygons.
 - **No GEOS, no PROJ:** nothing in W19 computes on geometries (no validity check beyond reading,
   no area, no union), and the only conversion is WGS 84 to and from Web Mercator, a formula.
+
+- **Limits:** collections go 128 deep at most, as in the `wkt` crate, since the readers and the map
+  call themselves for each level. A value with a position that is infinite, NaN or past 1e100
+  isn't taken for a geometry: the map's triangulation panics on some of them.
 
 Question 6 asks whether to write the readers or take georust crates (`wkb`, `wkt`, `geozero`).
 

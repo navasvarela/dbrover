@@ -26,15 +26,26 @@ pub(crate) struct NotThisForm;
 
 pub(crate) type Read<T> = Result<T, NotThisForm>;
 
+/// How deep collections may be nested: the limit the `wkt` crate has for WKT, so a geometry is
+/// read or not whatever its form. The readers, and everything that walks a
+/// [`Geometry`](crate::Geometry), call themselves for each level, so without a limit a small
+/// value could use up the stack, which ends the program.
+pub(crate) const MAX_DEPTH: usize = 128;
+
 /// A position in a value's bytes.
 pub(crate) struct Cursor<'a> {
     bytes: &'a [u8],
     at: usize,
+    depth: usize,
 }
 
 impl<'a> Cursor<'a> {
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, at: 0 }
+        Self {
+            bytes,
+            at: 0,
+            depth: 0,
+        }
     }
 
     pub(crate) fn remaining(&self) -> usize {
@@ -79,6 +90,17 @@ impl<'a> Cursor<'a> {
             Order::Big => f64::from_be_bytes(bytes),
             Order::Little => f64::from_le_bytes(bytes),
         })
+    }
+
+    /// Reads with `read` what is nested in the geometry being read, refused past [`MAX_DEPTH`].
+    pub(crate) fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> Read<T>) -> Read<T> {
+        if self.depth == MAX_DEPTH {
+            return Err(NotThisForm);
+        }
+        self.depth += 1;
+        let nested = read(self);
+        self.depth -= 1;
+        nested
     }
 
     /// A count of items of at least `item_bytes` each, refused if the bytes left can't hold
