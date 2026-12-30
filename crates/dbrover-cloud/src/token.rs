@@ -20,6 +20,15 @@ pub struct AccessToken {
 }
 
 impl AccessToken {
+    /// A token its provider says lasts for `lifetime` from `asked_at`. One that would last past
+    /// what the clock holds is kept for no time at all, so the next connection asks for another.
+    pub(crate) fn lasting(secret: Password, asked_at: SystemTime, lifetime: Duration) -> Self {
+        Self {
+            secret,
+            expires_at: asked_at.checked_add(lifetime).unwrap_or(asked_at),
+        }
+    }
+
     /// Whether the token can still be handed out at `now`: it has more than
     /// [`REFRESH_MARGIN`] left.
     pub fn is_fresh_at(&self, now: SystemTime) -> bool {
@@ -85,6 +94,16 @@ mod tests {
     fn debug_hides_the_secret() {
         let shown = format!("{:?}", token("ya29.secret", SystemTime::UNIX_EPOCH));
         assert!(!shown.contains("ya29"), "{shown}");
+    }
+
+    #[test]
+    fn a_lifetime_past_what_the_clock_holds_ends_at_once() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let lasting =
+            |seconds| AccessToken::lasting(Password::new("t"), now, Duration::from_secs(seconds));
+        assert!(lasting(3600).is_fresh_at(now));
+        assert_eq!(lasting(u64::MAX).expires_at, now);
+        assert!(!lasting(u64::MAX).is_fresh_at(now));
     }
 
     #[tokio::test]

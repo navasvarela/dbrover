@@ -1132,7 +1132,8 @@ nightly job (see the CI measurement below).
     page with the protocol's own paging, 500 rows a page as the grid asks; their columns are
     typed from the result's metadata (`map<text, int>`), and values are written as CQL reads
     them: timestamps in UTC to the millisecond, blobs as `0x…`, decimals and varints with every
-    digit, durations as `1h30m`. Lists, sets, maps, tuples and user-defined types are JSON, so
+    digit (up to 1,024 bytes of them; a decimal's scale past 1,000 as an exponent, `5E-70000`),
+    durations as `1h30m`. Lists, sets, maps, tuples and user-defined types are JSON, so
     the cell viewer's tree (N0b) browses them; a map's keys are JSON strings;
   - ⌘. stops waiting at once and frees the console; Cassandra finishes the statement or stops
     at its own timeout. On ScyllaDB, a `SELECT` without its own `USING TIMEOUT` gets the data

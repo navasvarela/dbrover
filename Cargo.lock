@@ -2899,6 +2899,7 @@ dependencies = [
  "dbrover-ssh",
  "dbrover-store",
  "flate2",
+ "futures-util",
  "jiff",
  "rusqlite",
  "rustix 1.1.5",

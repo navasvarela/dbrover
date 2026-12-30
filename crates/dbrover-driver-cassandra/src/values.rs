@@ -1,8 +1,8 @@
 //! CQL values as the text DbRover shows (ADR 0004), and CQL types by their names.
 //!
 //! Scalars are written as CQL's own literals read them back, without quotes: timestamps in UTC
-//! to the millisecond, blobs as `0x…`, decimals and varints with every digit, durations as
-//! `1h30m`. Lists, sets, maps, tuples, vectors and user-defined types are JSON, which the cell
+//! to the millisecond, blobs as `0x…`, decimals and varints with every digit up to
+//! [`LONGEST_NUMBER`], durations as `1h30m`. Lists, sets, maps, tuples, vectors and user-defined types are JSON, which the cell
 //! viewer browses as a tree (N0b): JSON's numbers, booleans and `null` where the value is one,
 //! and a string of its text otherwise. A map's keys become JSON strings, as `toJson()` writes
 //! them.
@@ -20,6 +20,15 @@ const NANOS_PER_SECOND: i64 = 1_000_000_000;
 /// in the middle of their range (CQL's native protocol specification, section 6, `date`).
 const DATE_EPOCH_OFFSET: i64 = 1 << 31;
 
+/// The longest varint, or digits of a decimal, written out, in bytes: 2,466 digits, as many as
+/// the modulus of an 8,192-bit RSA key has. Writing the digits takes time that grows with the
+/// square of the length, minutes for a megabyte.
+const LONGEST_NUMBER: usize = 1024;
+
+/// The most zeros a decimal's scale adds before it is written with an exponent instead. A scale
+/// goes up to 2^31, for a value of a few bytes.
+const MOST_ZEROS: u64 = 1000;
+
 /// How `cqlsh` writes a blob, and CQL reads one back.
 const SPELLING: BinarySpelling = BinarySpelling::ZeroX(HexCase::Lower);
 
@@ -33,6 +42,9 @@ pub(crate) fn cell(value: &CqlValue, kept: KeptInGrid) -> String {
 
 /// A value as the grid shows it.
 pub(crate) fn text(value: &CqlValue) -> String {
+    if let Some(length) = length_past_the_longest(value) {
+        return format!("<number, {length} bytes>");
+    }
     match value {
         CqlValue::Ascii(text) | CqlValue::Text(text) => text.clone(),
         CqlValue::Boolean(value) => value.to_string(),
@@ -155,9 +167,10 @@ fn write_json(out: &mut String, value: Option<&CqlValue>) {
         | CqlValue::TinyInt(_)
         | CqlValue::SmallInt(_)
         | CqlValue::Int(_)
-        | CqlValue::BigInt(_)
-        | CqlValue::Varint(_)
-        | CqlValue::Decimal(_) => out.push_str(&text(value)),
+        | CqlValue::BigInt(_) => out.push_str(&text(value)),
+        CqlValue::Varint(_) | CqlValue::Decimal(_) if length_past_the_longest(value).is_none() => {
+            out.push_str(&text(value));
+        }
         CqlValue::Float(number) if number.is_finite() => out.push_str(&text(value)),
         CqlValue::Double(number) if number.is_finite() => out.push_str(&text(value)),
         scalar => write_string(out, &text(scalar)),
@@ -222,8 +235,19 @@ fn float(value: f64) -> String {
     }
 }
 
+/// How many bytes a varint or a decimal's digits take, where that is past [`LONGEST_NUMBER`].
+fn length_past_the_longest(value: &CqlValue) -> Option<usize> {
+    let bytes = match value {
+        CqlValue::Varint(value) => value.as_signed_bytes_be_slice(),
+        CqlValue::Decimal(value) => value.as_signed_be_bytes_slice_and_exponent().0,
+        _ => return None,
+    };
+    (bytes.len() > LONGEST_NUMBER).then_some(bytes.len())
+}
+
 /// A decimal's unscaled digits, with its point `scale` digits from the right: `1250` with scale
 /// 2 is `12.50`, so trailing zeros the value was written with stay. A negative scale adds zeros.
+/// Past [`MOST_ZEROS`] either way it is `1250E-70000`, which CQL reads back as the same value.
 fn decimal(value: &CqlDecimal) -> String {
     let (bytes, scale) = value.as_signed_be_bytes_slice_and_exponent();
     let digits = signed_digits(bytes);
@@ -232,6 +256,9 @@ fn decimal(value: &CqlDecimal) -> String {
         None => ("", digits.as_str()),
     };
     let scale = i64::from(scale);
+    if scale.unsigned_abs() > MOST_ZEROS {
+        return format!("{sign}{digits}E{:+}", -scale);
+    }
     if scale <= 0 {
         let zeros = if digits == "0" { 0 } else { -scale };
         return format!(
@@ -471,6 +498,30 @@ mod tests {
         assert_eq!(decimal(&[0x05], 3), "0.005");
         assert_eq!(decimal(&[0x05], -2), "500");
         assert_eq!(decimal(&[0x00], 0), "0");
+        assert_eq!(decimal(&[0x05], 1000).len(), "0.".len() + 1000);
+        assert_eq!(decimal(&[0x05], 1001), "5E-1001");
+        assert_eq!(decimal(&[0x04, 0xe2], 70_000), "1250E-70000");
+        assert_eq!(decimal(&[0xfb, 0x1e], -70_000), "-1250E+70000");
+        assert_eq!(decimal(&[0x05], i32::MAX), "5E-2147483647");
+        assert_eq!(decimal(&[0x05], i32::MIN), "5E+2147483648");
+    }
+
+    #[test]
+    fn names_a_number_too_long_to_write_out() {
+        let varint = |length: usize| {
+            CqlValue::Varint(CqlVarint::from_signed_bytes_be_slice(&vec![0x7f; length]))
+        };
+        assert_eq!(text(&varint(LONGEST_NUMBER)).len(), 2466);
+        assert_eq!(text(&varint(LONGEST_NUMBER + 1)), "<number, 1025 bytes>");
+        let decimal = CqlValue::Decimal(CqlDecimal::from_signed_be_bytes_slice_and_exponent(
+            &[0x7f; 1 << 20],
+            2,
+        ));
+        assert_eq!(text(&decimal), "<number, 1048576 bytes>");
+        assert_eq!(
+            text(&CqlValue::List(vec![varint(1), decimal])),
+            "[127, \"<number, 1048576 bytes>\"]"
+        );
     }
 
     #[test]
