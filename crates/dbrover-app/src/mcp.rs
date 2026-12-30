@@ -26,6 +26,7 @@ pub fn run(project: &str, config_dir: Option<&Path>) -> anyhow::Result<()> {
     let paths = session.paths();
     let _file_guard = telemetry::init_headless(&paths.logs_dir())?;
     session.log();
+    session.keep_private();
     let config = McpConfig {
         data_sources: DataSourceFile::new(paths.data_sources_file()),
         projects: ProjectFile::new(paths.projects_file()),

@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use dbrover_core::describe_error;
 use dbrover_store::{
     AppPaths, CONFIG_DIR_VARIABLE, ChosenFolder, ChosenFolderError, ChosenFolderFile,
-    FolderOverrides, GitStatus, InstallFolders, RelativeFolder, SettingsFolder, settings_folder,
+    FolderOverrides, GitStatus, InstallFolders, RelativeFolder, SettingsFolder, make_private,
+    settings_folder,
 };
 
 use crate::folder_notice::FolderNotice;
@@ -207,6 +208,22 @@ impl Session {
     pub fn add_gitignore_if_new(&self) {
         if self.new_folder && !self.adopted.failed() {
             add_history_gitignore(&self.paths().folders().settings);
+        }
+    }
+
+    /// Closes DbRover's own folders to the computer's other accounts: the history, the logs and
+    /// the reports' work files are in them. A settings folder the user named keeps the access it
+    /// has, since it may be shared on purpose.
+    pub fn keep_private(&self) {
+        let folders = self.paths().folders();
+        let own_settings = (folders.settings == self.default_settings).then_some(&folders.settings);
+        for folder in own_settings.into_iter().chain([&folders.data]) {
+            if let Err(error) = make_private(folder) {
+                tracing::warn!(
+                    "other accounts on this computer may be able to read {}: {error}",
+                    folder.display()
+                );
+            }
         }
     }
 

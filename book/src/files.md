@@ -36,6 +36,10 @@ settings folder can also be one you choose; see [Choosing the settings folder](#
 Passwords are not in any of these files: they are in your system's keychain, under the service
 name `dbrover`. See [Data sources](data-sources.md#passwords-and-the-keychain).
 
+On macOS and Linux, only your own account can open the two folders: DbRover sees to it each time it
+starts. A settings folder you choose keeps the permissions it has, and a query history DbRover
+creates in it can be read by your account alone.
+
 The settings folder holds what you would want on another machine, and nothing that trusts
 anything: a command in `actions.toml` or `exports.toml`, or a password command in `data_sources.toml`, still asks
 before its first run on each machine, because what you trusted is in the data folder.

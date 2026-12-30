@@ -18,6 +18,7 @@ mod keymap;
 mod paths;
 mod portable;
 mod previous_install;
+mod private;
 mod projects;
 mod query_folders;
 mod reports;
@@ -64,6 +65,7 @@ pub use previous_install::{
     Adoption, AdoptionError, CopiedInstall, InstallFolders, adopt_previous_install,
     find_previous_install,
 };
+pub use private::make_private;
 pub use projects::{
     InvalidSchemaScope, InvalidSlug, InvalidTimeout, McpOverrides, McpPermissions, Project,
     ProjectFile, ProjectSlug, ProjectStoreError, Projects, SchemaScope, StatementTimeout,
