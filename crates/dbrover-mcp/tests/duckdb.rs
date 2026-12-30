@@ -3,10 +3,11 @@
 //!
 //! Checks W11 for MCP (`docs/well-rounded.md`): a DuckDB file is served, even in a project that
 //! allows changes, and reads; DuckDB itself refuses a write hidden in a function, which
-//! DbRover's check reads as a `SELECT`; `execute` is refused; the server holds the file only
-//! while a call runs, so another program can write it between calls, and a call fails while
-//! one does; and a database in memory, which DuckDB can't open read-only, isn't served. And
-//! `generate_ddl` (W20h) writes a table without the columns the data source's rules leave out.
+//! DbRover's check reads as a `SELECT`; `execute` is refused, and so is a text DuckDB would read
+//! as other statements than the check does; the server holds the file only while a call runs, so
+//! another program can write it between calls, and a call fails while one does; and a database in
+//! memory, which DuckDB can't open read-only, isn't served. And `generate_ddl` (W20h) writes a
+//! table without the columns the data source's rules leave out.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -193,6 +194,24 @@ async fn reads_a_duckdb_file_read_only() {
     )
     .await;
     assert_eq!(refused["kind"], "refused", "{refused}");
+
+    // What DuckDB would read otherwise than DbRover isn't sent, so nothing hidden in it runs.
+    let written = dir.path().join("written.csv");
+    let copy = format!("COPY (SELECT 1) TO $${}$$", written.display());
+    for sql in [
+        format!(r"SELECT E'\'' ; {copy} --'"),
+        format!("SELECT 1 --\r; {copy}"),
+        format!("/* /* */ SELECT 1 -- */ {copy}"),
+    ] {
+        let refused = failure(
+            client,
+            "query",
+            json!({ "data_source": "lake", "sql": sql }),
+        )
+        .await;
+        assert_eq!(refused["kind"], "refused", "{sql:?}: {refused}");
+        assert!(!written.exists(), "{sql:?} ran");
+    }
 
     // Between calls the server doesn't hold the file, so another program can write it; while
     // that one has it open, a call can't open it.

@@ -317,6 +317,16 @@ async fn check_read_only_data_sources(dir: &Path, engines: &[Engine], id: Projec
         let message = refused(client, "query", engine, &format!("DELETE FROM {table}")).await;
         assert!(message.contains("is Read-only in DbRover"), "{message}");
         assert!(!message.contains("use execute"), "{message}");
+        if engine.data_source.config.driver() == DriverKind::Postgres {
+            // A read-only transaction lets a setting change, wherever the function is called.
+            for sql in [
+                "SELECT * FROM set_config('application_name', 'x', false)",
+                "SELECT query_to_xml($$SELECT set_config('application_name', 'x', false)$$, \
+                 true, false, '')",
+            ] {
+                refused(client, "query", engine, sql).await;
+            }
+        }
 
         let read = ok(
             client,

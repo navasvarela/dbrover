@@ -36,10 +36,23 @@ pub struct Token {
 
 /// Splits `sql` into tokens that together cover every byte of it, in order.
 pub fn tokenize(sql: &str, dialect: Dialect) -> Vec<Token> {
+    tokenize_by(sql, dialect.lexical_rules())
+}
+
+/// As [`tokenize`], where a backslash escapes the next character of every string.
+pub(crate) fn tokenize_with_backslash_escapes(sql: &str, dialect: Dialect) -> Vec<Token> {
+    let rules = LexicalRules {
+        backslash_escapes: true,
+        ..dialect.lexical_rules()
+    };
+    tokenize_by(sql, rules)
+}
+
+fn tokenize_by(sql: &str, rules: LexicalRules) -> Vec<Token> {
     let mut lexer = Lexer {
         sql,
         position: 0,
-        rules: dialect.lexical_rules(),
+        rules,
     };
     let mut tokens = Vec::new();
     while lexer.position < sql.len() {

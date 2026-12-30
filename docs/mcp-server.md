@@ -117,6 +117,13 @@ goes through up to three layers, and the strongest layer the engine offers decid
    lacks is refused before it reaches the database.
    - A statement the parser can't read is refused unless the project allows `admin`, because
      what it does can't be known.
+   - So is one the database could read as another. The text is sent as it was typed, so
+     `classify::agreement` finds its comments, strings and quoted names twice, with
+     `sqlparser` and with DbRover's own lexer, which follows each database's own rules,
+     and refuses the text where the two differ. What both could miss has a rule of its own: a
+     carriage return inside a line comment, a space outside ASCII, MySQL's and MariaDB's
+     executable comments, and on PostgreSQL a string that ends elsewhere when a backslash
+     escapes the quote.
    - The classifier lives next to the existing `safety` and `transaction` modules, with a corpus
      test per dialect.
 2. **The database's own read-only mode**, whenever a project allows only `read`:
@@ -267,8 +274,10 @@ permissions with their fallback to the defaults. Also the separate MCP login per
   functions that end sessions, change settings, touch the server's files or reach other servers
   (`pg_terminate_backend`, `set_config`, `pg_read_file`, `lo_export`, `dblink`, SQLite's
   `load_extension`…) make any statement admin, `query`'s included: some of them work inside a
-  read-only transaction. A corpus per dialect (`crates/dbrover-sql/tests/classify/`) pins all
-  this.
+  read-only transaction. They count wherever they are called, `FROM` included, and a function
+  that runs the SQL it is given as text (`crosstab`, `query_to_xml`) counts as that SQL, or as
+  admin when the argument isn't written out (`classify::functions`). A corpus per dialect
+  (`crates/dbrover-sql/tests/classify/`) pins all this.
 - **`schemas`** is `"all"` or a list, in `[mcp_defaults]` and each project. It hides other
   schemas from `list_objects`, refuses paths, tables and statements that name them, and refuses
   statements whose names can't all be read (grants, procedures, anything unparseable). On

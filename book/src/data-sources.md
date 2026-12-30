@@ -394,7 +394,9 @@ Read-only uses the same checks as an AI assistant's read-only projects (see
 - A read-only mode guards the database it opened. A DuckDB console can still reach other files,
   with `COPY … TO` or `ATTACH`, which the check refuses as administration.
 - Anything that isn't a plain read is refused, including `SET`, `BEGIN` and statements DbRover
-  can't parse, since what they do can't be told.
+  can't parse, since what they do can't be told. So is a statement the database could read
+  differently, such as one with a `/*! … */` comment, which MySQL and MariaDB run; the message
+  says what to leave out.
 
 ## Placeholders: `${VARIABLE}`
 

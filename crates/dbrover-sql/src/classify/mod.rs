@@ -5,7 +5,9 @@
 //! Unlike the rest of this crate, this is strict: a statement the parser can't read is not
 //! guessed at, it is [`Unclassified`], because what it does can't be known.
 
+mod agreement;
 mod cql;
+mod functions;
 mod names;
 #[cfg(test)]
 mod tests;
@@ -14,11 +16,12 @@ use std::borrow::Cow;
 use std::ops::{ControlFlow, Range};
 
 use sqlparser::ast::{
-    CopyIntoSnowflakeKind, Expr, ObjectName, ObjectType, Query, SetExpr, Statement, TableFactor,
-    Visit, Visitor,
+    CopyIntoSnowflakeKind, Expr, FunctionArg, ObjectName, ObjectType, Query, SetExpr, Statement,
+    TableFactor, Visit, Visitor,
 };
 use sqlparser::parser::Parser;
 
+use self::functions::Effect;
 use self::names::NameCollector;
 pub use self::names::{NamePart, NamedSchemas};
 use crate::dialect::Dialect;
@@ -64,6 +67,33 @@ pub enum Unclassified {
     Several(usize),
     #[error("the statement can't be parsed, so what it does is unknown: {0}")]
     Unparseable(String),
+    /// The database might not run the statement that was read.
+    #[error("the database may read this text differently, so what it does is unknown: {0}")]
+    Ambiguous(Ambiguity),
+}
+
+/// What a database may read differently in a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Ambiguity {
+    #[error("a carriage return inside a comment ends it for some databases; leave it out")]
+    CarriageReturn,
+    #[error("MySQL and MariaDB run what is in a /*! \u{2026} */ comment; leave it out")]
+    ExecutableComment,
+    #[error(
+        "a backslash before a quote escapes it for some servers only; write the string as \
+         E'\u{2026}', or a quote as ''"
+    )]
+    Backslash,
+    #[error(
+        "a space that isn't a plain one, as pasted text can hold, is part of a name for some \
+         databases; type it again"
+    )]
+    Space,
+    #[error(
+        "where a comment, a string or a quoted name ends isn't certain; leave out comments, and \
+         write strings in plain quotes, with '' for a quote"
+    )]
+    Enclosure,
 }
 
 /// What [`analyze`] reads from one statement.
@@ -78,8 +108,7 @@ pub struct Analysis {
 ///
 /// # Errors
 ///
-/// [`Unclassified`] when the text holds no statement, several, or one the dialect's parser
-/// can't read.
+/// As [`analyze`].
 pub fn classify(sql: &str, dialect: Dialect) -> Result<StatementKind, Unclassified> {
     analyze(sql, dialect).map(|analysis| analysis.kind)
 }
@@ -88,26 +117,15 @@ pub fn classify(sql: &str, dialect: Dialect) -> Result<StatementKind, Unclassifi
 ///
 /// # Errors
 ///
-/// [`Unclassified`] when the text holds no statement, several, or one the dialect's parser
-/// can't read.
+/// [`Unclassified`] when the text holds no statement, several, one the dialect's parser can't
+/// read, or one the database could read as another.
 pub fn analyze(sql: &str, dialect: Dialect) -> Result<Analysis, Unclassified> {
-    let Some(parser) = dialect.sqlparser_dialect() else {
+    let Some(statement) = read(sql, dialect)? else {
         return cql::analyze(sql);
     };
-    let parsed = as_parsed(sql, dialect);
-    let statements = Parser::parse_sql(parser, &parsed).map_err(|error| {
-        let message = error.to_string();
-        let message = message
-            .strip_prefix("sql parser error: ")
-            .unwrap_or(&message);
-        Unclassified::Unparseable(message.to_owned())
-    })?;
-    let statement = match statements.as_slice() {
-        [] => return Err(Unclassified::Empty),
-        [statement] => statement,
-        several => return Err(Unclassified::Several(several.len())),
-    };
     let mut classifier = Classifier {
+        dialect,
+        nested: 0,
         kind: StatementKind::Read,
         names: NameCollector::default(),
     };
@@ -117,6 +135,35 @@ pub fn analyze(sql: &str, dialect: Dialect) -> Result<Analysis, Unclassified> {
         kind: classifier.kind,
         schemas: classifier.names.finish(),
     })
+}
+
+/// The one statement `sql` holds, once it is certain that the database reads the same one;
+/// `None` for a dialect `sqlparser` doesn't read (CQL).
+fn read(sql: &str, dialect: Dialect) -> Result<Option<Statement>, Unclassified> {
+    let statement = dialect
+        .sqlparser_dialect()
+        .map(|parser| parse_one(parser, &as_parsed(sql, dialect)))
+        .transpose()?;
+    agreement::check(sql, dialect).map_err(Unclassified::Ambiguous)?;
+    Ok(statement)
+}
+
+fn parse_one(
+    parser: &dyn sqlparser::dialect::Dialect,
+    sql: &str,
+) -> Result<Statement, Unclassified> {
+    let mut statements = Parser::parse_sql(parser, sql).map_err(|error| {
+        let message = error.to_string();
+        let message = message
+            .strip_prefix("sql parser error: ")
+            .unwrap_or(&message);
+        Unclassified::Unparseable(message.to_owned())
+    })?;
+    match (statements.pop(), statements.len()) {
+        (None, _) => Err(Unclassified::Empty),
+        (Some(statement), 0) => Ok(statement),
+        (Some(_), others) => Err(Unclassified::Several(others + 1)),
+    }
 }
 
 /// The text to parse for `sql`: the statement itself, or, for a few that `sqlparser` can't
@@ -249,10 +296,18 @@ fn leading_words(sql: &str, dialect: Dialect, count: usize) -> Vec<(String, Rang
         .collect()
 }
 
+/// How deep SQL inside a function's text inside another's is read. Every level is parsed again
+/// as part of all those around it: 3,000 of them, in 150 kB, took nine seconds. Chosen above the
+/// one level that is of any use.
+const MOST_NESTED_TEXTS: usize = 4;
+
 /// Walks every statement, query, expression and table in the tree, nested ones included,
 /// keeping the most demanding kind seen. Nesting is how writes hide: `WITH d AS (DELETE …)
 /// SELECT …` is a query whose `WITH` holds a `DELETE` statement.
 struct Classifier {
+    dialect: Dialect,
+    /// How many functions' texts deep the statement being visited is.
+    nested: usize,
     kind: StatementKind,
     names: NameCollector,
 }
@@ -289,27 +344,57 @@ impl Visitor for Classifier {
         ControlFlow::Continue(())
     }
 
+    /// A function in `FROM` is a table with arguments to the parser, or a function of its own
+    /// after `LATERAL`.
     fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
-        if let TableFactor::Function { name, .. } = table {
-            self.function(name);
+        match table {
+            TableFactor::Function { name, args, .. } => self.call(name, args),
+            TableFactor::Table {
+                name,
+                args: Some(arguments),
+                ..
+            } => self.call(name, &arguments.args),
+            _ => {}
         }
         ControlFlow::Continue(())
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         if let Expr::Function(function) = expr {
-            self.function(&function.name);
+            self.call(&function.name, functions::arguments(function));
         }
         ControlFlow::Continue(())
     }
 }
 
 impl Classifier {
-    fn function(&mut self, name: &ObjectName) {
-        if is_admin_function(name) {
-            self.raise(StatementKind::Admin);
-        }
+    fn call(&mut self, name: &ObjectName, arguments: &[FunctionArg]) {
         self.names.function(name);
+        match functions::effect(name) {
+            Effect::Unknown => {}
+            Effect::Administers => self.raise(StatementKind::Admin),
+            Effect::RunsSql { texts } => {
+                for sql in functions::sql_texts(arguments, texts) {
+                    self.run_sql(sql);
+                }
+            }
+        }
+    }
+
+    /// Visits the statement in `sql`, which a function runs, as part of the one that calls it.
+    /// What can't be read, is only known when it runs, or is nested too deep could be anything.
+    fn run_sql(&mut self, sql: Option<&str>) {
+        let statement = sql
+            .filter(|_| self.nested < MOST_NESTED_TEXTS)
+            .and_then(|sql| read(sql, self.dialect).ok().flatten());
+        match statement {
+            Some(statement) => {
+                self.nested += 1;
+                let _ = statement.visit(self);
+                self.nested -= 1;
+            }
+            None => self.raise(StatementKind::Admin),
+        }
     }
 }
 
@@ -321,64 +406,6 @@ fn selects_into(body: &SetExpr) -> bool {
         SetExpr::SetOperation { left, right, .. } => selects_into(left) || selects_into(right),
         _ => false,
     }
-}
-
-/// Built-in functions that do what [`StatementKind::Admin`] stands for, though called from
-/// an innocent `SELECT`: end other sessions, change server settings, read and write the
-/// server's files, or reach other servers. Mostly PostgreSQL's, plus SQLite's
-/// `load_extension`; MySQL does these with statements, which are classified as such.
-///
-/// Not exhaustive, and it can't be: a user-defined function can do any of it too. It catches
-/// the well-known ones even where a read-only transaction doesn't (`pg_terminate_backend`
-/// and `set_config` both work in one), and the database's grants on a dedicated MCP login
-/// remain what makes a project airtight.
-const ADMIN_FUNCTIONS: &[&str] = &[
-    // Sessions.
-    "pg_cancel_backend",
-    "pg_terminate_backend",
-    // Settings and the server itself.
-    "set_config",
-    "pg_reload_conf",
-    "pg_rotate_logfile",
-    "pg_promote",
-    "pg_switch_wal",
-    "pg_create_restore_point",
-    "pg_backup_start",
-    "pg_backup_stop",
-    "pg_start_backup",
-    "pg_stop_backup",
-    "pg_create_physical_replication_slot",
-    "pg_create_logical_replication_slot",
-    "pg_drop_replication_slot",
-    "pg_logical_slot_get_changes",
-    // Files on the server.
-    "pg_read_file",
-    "pg_read_binary_file",
-    "pg_ls_dir",
-    "pg_stat_file",
-    "pg_file_write",
-    "lo_import",
-    "lo_export",
-    // Other servers.
-    "dblink",
-    "dblink_exec",
-    // SQLite: loads native code into the process.
-    "load_extension",
-];
-
-/// Matches the last part of the name, so a schema-qualified call (`pg_catalog.set_config`)
-/// is caught too. Unquoted names fold case in every dialect served; a quoted one only
-/// names the built-in when spelt in lower case.
-fn is_admin_function(name: &ObjectName) -> bool {
-    let Some(last) = name.0.last().and_then(|part| part.as_ident()) else {
-        return false;
-    };
-    let folded = if last.quote_style.is_some() {
-        last.value.clone()
-    } else {
-        last.value.to_ascii_lowercase()
-    };
-    ADMIN_FUNCTIONS.contains(&folded.as_str())
 }
 
 /// The kind of one statement on its own; what it holds is visited separately.

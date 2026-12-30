@@ -183,16 +183,22 @@ DbRover checks each statement in up to three ways:
 
 1. **DbRover reads the statement first.** It parses it and works out what it does, looking
    inside `WITH` clauses, `SELECT … INTO`, `EXPLAIN ANALYZE` and the rest. It also notices
-   well-known functions that end sessions, change settings or read files, such as
-   `pg_terminate_backend` and `set_config`. A statement that needs a permission the project
-   lacks is refused before it reaches the database. So is one DbRover can't parse, unless the
-   project allows **Admin**, since what it would do is unknown.
+   well-known functions that end sessions, change settings, read files or reach other servers,
+   such as `pg_terminate_backend`, `set_config` and `dblink`, wherever they are called, and
+   reads the SQL that a function such as `crosstab` or `query_to_xml` runs. A statement that
+   needs a permission the project lacks is refused before it reaches the database. So is one
+   DbRover can't parse, unless the project allows **Admin**, since what it would do is unknown,
+   and one the database could read differently: when it isn't certain where a comment or a
+   string ends, or when it holds a `/*! … */` comment, which MySQL and MariaDB run. The message
+   says what to leave out.
 2. **When only reading is allowed, the database refuses writes on its own.** Every read runs
    in a read-only transaction that is then rolled back: `BEGIN READ ONLY` on PostgreSQL,
    `START TRANSACTION READ ONLY` on MySQL and MariaDB. SQLite and DuckDB files are opened
    read-only, and ClickHouse is sent `readonly = 2` with every statement. This stops a `SELECT`
-   that calls a function which writes, because DbRover can't see inside the function. SQL
-   Server, Redis, MongoDB, Elasticsearch and OpenSearch have no such mode; there, the MCP
+   that calls a function which writes, because DbRover can't see inside the function. It doesn't
+   stop what a function does beyond the database, such as ending a session or calling another
+   server: DbRover refuses the ones it knows, and a login that may not call them stops the rest.
+   SQL Server, Redis, MongoDB, Elasticsearch and OpenSearch have no such mode; there, the MCP
    login's grants do this (see below).
 3. **The database's own grants,** through an [MCP login](#the-mcp-login). This is the only
    layer that is airtight beyond reading.
