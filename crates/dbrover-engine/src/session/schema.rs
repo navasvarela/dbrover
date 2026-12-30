@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 
 use dbrover_core::{Connection, describe_error};
+use dbrover_export::write_whole;
 use dbrover_schema::{Schema, write_snapshot};
 
 use super::SessionContext;
 use crate::Event;
-use crate::whole_file::write_whole;
 
 /// Reports [`Event::SchemaDescribed`] for `schema`, normalised in the data source's dialect.
 pub(super) async fn describe(

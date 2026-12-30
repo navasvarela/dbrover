@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 
 use dbrover_core::describe_error;
+use dbrover_export::write_whole;
 
 use crate::Event;
-use crate::whole_file::write_whole;
 
 /// Writes `bytes` to `path` on the blocking pool, beside it first and renamed into place once
 /// whole. Answered with [`Event::ValueSaved`].

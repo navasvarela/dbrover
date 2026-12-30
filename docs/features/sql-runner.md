@@ -388,7 +388,7 @@ Each console has a mode, **Auto-commit** (the default) or **Manual commit**:
   for any statement), wrapped if the database sorts and filters it, and writes each page of
   500 rows as it arrives, through `dbrover_store::ExportWriter`: the rows are never all in
   memory. The toolbar shows "Exporting… N rows" with **Cancel export**, which stops the
-  statement. Both write to `<name>.partial` and rename it when complete, so a failed or
+  statement. Both write to `<name>.<random>.partial` and rename it when complete, so a failed or
   cancelled export leaves no half file and doesn't replace one. On a read-only data source
   the statement is checked and runs read-only, as statements do there; it is recorded in the
   history. CSV is RFC 4180 with a header and `NULL` as an empty field; JSON is an array of

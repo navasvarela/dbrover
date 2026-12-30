@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use dbrover_core::Cell;
 
 use crate::text::TextFormat;
+use crate::whole_file::create_partial;
 use crate::{ExportColumn, ExportSpec};
 
 #[derive(Debug, thiserror::Error)]
@@ -84,8 +85,8 @@ pub fn export_rows(
 
 /// Writes rows to a file a page at a time, so an export never holds them all.
 ///
-/// They go to a file beside `path` (its name plus `.partial`), renamed to `path` by
-/// [`ExportWriter::finish`]: an export that fails or is abandoned never leaves half a file
+/// They go to a file beside `path` (its name, a few characters and `.partial`), renamed to
+/// `path` by [`ExportWriter::finish`]: an export that fails or is abandoned never leaves half a file
 /// under the name chosen, nor replaces a file that was there.
 pub struct ExportWriter {
     format: Box<dyn FileFormat>,
@@ -113,12 +114,15 @@ impl ExportWriter {
     ///
     /// # Errors
     ///
-    /// [`ExportError`] if `start` fails.
+    /// [`ExportError`] if the partial file can't be made or `start` fails.
     pub fn with_format(
         path: &Path,
         start: impl FnOnce(&Path) -> io::Result<Box<dyn FileFormat>>,
     ) -> Result<Self, ExportError> {
-        let partial = path.with_file_name(partial_name(path));
+        let partial = create_partial(path).map_err(|source| ExportError {
+            path: path.to_owned(),
+            source,
+        })?;
         Self::start(path, partial, start)
     }
 
@@ -235,7 +239,9 @@ impl ExportWriter {
     }
 }
 
-/// The name a file is written under until it is complete: its own, plus `.partial`.
+/// The name a file is written under in a staging folder until it is complete: its own, plus
+/// `.partial`. A run that resumes finds the files of the one before by it. It can be told
+/// beforehand, unlike [`create_partial`]'s, but the folder's name can't.
 fn partial_name(path: &Path) -> std::ffi::OsString {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".partial");

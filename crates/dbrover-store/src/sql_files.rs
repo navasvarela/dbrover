@@ -123,7 +123,26 @@ mod tests {
         assert_eq!(read.text, "select 1;\r\nselect 'é';\n");
         assert_eq!(read.modified, written);
         assert_eq!(modified(&path).unwrap(), written);
-        assert!(!dir.path().join("reports/monthly.sql.tmp").exists());
+        let folder = std::fs::read_dir(dir.path().join("reports")).unwrap();
+        assert_eq!(folder.count(), 1, "nothing is left beside it");
+    }
+
+    /// In a folder that came from someone else, a link can wait beside a console's file.
+    #[cfg(unix)]
+    #[test]
+    fn writes_through_no_link_left_beside_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let target = elsewhere.path().join("target");
+        fs::write(&target, "before").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("console.sql.tmp")).unwrap();
+        let path = dir.path().join("console.sql");
+
+        write_sql_file(&path, "select 1;").unwrap();
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), "before");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "select 1;");
+        assert!(!path.is_symlink());
     }
 
     #[test]
