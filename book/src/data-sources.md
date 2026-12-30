@@ -518,10 +518,11 @@ database or schema doesn't ask.
 
 - **Saving in the data source dialog** accepts what you save, so your own edits never ask.
 - **A new data source**, from an import or a pull, connects without asking, unless something
-  would be sent that you haven't seen it ask for: a password the keychain already has for it, or
-  the value of an environment variable. Typing its password when DbRover asks for it, or choosing
-  **Run and connect** for its [password command](#password-from-a-command), accepts where it
-  connects.
+  would be sent that you haven't seen it ask for: a password the keychain already has for it, the
+  value of an environment variable, or your [cloud account's token](cloud.md#where-a-token-goes)
+  to a server that isn't the provider's own. Typing its password when DbRover asks for it, or
+  choosing **Run and connect** for its [password command](#password-from-a-command), accepts
+  where it connects.
 - **[`dbrover mcp`](mcp.md), [`dbrover report run`](reports.md#from-the-command-line),
   [`dbrover dump run`](dump-restore.md) and scheduled dumps** have nobody to ask, so they stop
   and say so: *the data source's settings changed since you last accepted them*. Connect to the

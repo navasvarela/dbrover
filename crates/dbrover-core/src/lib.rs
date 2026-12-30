@@ -13,6 +13,7 @@ mod catalog;
 mod catalog_page;
 mod catalog_walk;
 mod cloud_sign_in;
+mod cloud_token;
 mod command_template;
 mod connection;
 mod content;
@@ -69,6 +70,7 @@ pub use catalog_page::{
 };
 pub use catalog_walk::searchable_tables_from_catalog;
 pub use cloud_sign_in::{AzureTool, CloudProvider, CloudSignIn};
+pub use cloud_token::is_this_computer;
 pub use command_template::{CommandTemplate, DataSourceFields};
 pub use connection::{Connection, Rejection, RejectionKind, ServerInfo};
 pub use content::{Format, ValueContent};

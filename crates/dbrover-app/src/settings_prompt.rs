@@ -58,8 +58,8 @@ impl Kind {
             }
             Self::New => {
                 "You haven't connected to this data source from this computer. Nothing has been \
-                 sent yet. Connecting sends it a password DbRover has saved, or the values of \
-                 the environment variables below:"
+                 sent yet. Connecting sends it a password DbRover has saved, your cloud account's \
+                 token, or the values of the environment variables below:"
             }
         }
     }

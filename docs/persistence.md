@@ -54,7 +54,9 @@ them wherever a connection is opened: the app asks, and `dbrover mcp`, `dbrover 
   a change from outside, and saving anything else about the data source don't.
 - An entry that isn't in the record is new here. It may connect, but no saved password, password
   command's output or environment variable's value is sent to it until the user has seen where it
-  leads: a password typed for it, or its password command trusted, counts as that.
+  leads: a password typed for it, or its password command trusted, counts as that. Nor is a cloud
+  account's token, unless it goes to a host that is, by its name, the provider's own, or to this
+  computer (`ConnectionConfig::sends_token_elsewhere`).
 - With no file, everything is used as it is. The app writes the first one when it starts, from the
   data sources it finds, so an upgrade asks nothing and a CI job that never runs the app needs
   nothing. A file that can't be read accepts nothing.
