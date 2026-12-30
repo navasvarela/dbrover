@@ -24,6 +24,18 @@ pub struct Quoting {
     pub bare_names: BareNames,
     /// How a quote inside a string literal is written.
     pub quote_escape: QuoteEscape,
+    /// What the catalog calls a function or a procedure.
+    pub routine_names: RoutineNames,
+}
+
+/// What a dialect's driver names a function or a procedure in the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoutineNames {
+    /// By its name as the database stores it, like any other object.
+    Stored,
+    /// By its signature, as [`Quoting::signature`] writes it, where functions may share a name.
+    /// It is SQL already, and must not be quoted as a whole.
+    Signature,
 }
 
 /// How a dialect writes the closing quote inside a string literal or a quoted identifier.
@@ -62,6 +74,7 @@ impl Quoting {
         string_prefix: "",
         bare_names: BareNames::Lowercase,
         quote_escape: QuoteEscape::Doubled,
+        routine_names: RoutineNames::Stored,
     };
 
     /// Quotes `name` even where it needs no quoting, as generated statements must not depend
@@ -85,6 +98,49 @@ impl Quoting {
         } else {
             self.identifier(name)
         }
+    }
+
+    /// `name(arguments)`, the name quoted unless it reads the same without, so that a name
+    /// holding parentheses or a whole statement stays a name.
+    pub fn signature(self, name: &str, arguments: &str) -> String {
+        format!("{}({arguments})", self.identifier_if_needed(name))
+    }
+
+    /// The name and the arguments [`Self::signature`] wrote, the name without its quotes.
+    /// `None` for text of another shape.
+    pub fn read_signature(self, signature: &str) -> Option<(String, &str)> {
+        let (name, rest) = match signature.strip_prefix(self.identifier_open) {
+            Some(quoted) => self.read_quoted(quoted)?,
+            None => {
+                let end = signature.find('(')?;
+                (signature[..end].to_owned(), &signature[end..])
+            }
+        };
+        let arguments = rest.strip_prefix('(')?.strip_suffix(')')?;
+        Some((name, arguments))
+    }
+
+    /// The name `quoted` starts with, up to its closing quote, and the text after that.
+    fn read_quoted(self, quoted: &str) -> Option<(String, &str)> {
+        let close = self.identifier_close;
+        let mut name = String::new();
+        let mut chars = quoted.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            let escapes = match self.identifier_escape {
+                QuoteEscape::Doubled => {
+                    c == close && chars.peek().is_some_and(|&(_, next)| next == close)
+                }
+                QuoteEscape::Backslash => c == '\\',
+            };
+            if escapes {
+                name.push(chars.next()?.1);
+            } else if c == close {
+                return Some((name, &quoted[at + c.len_utf8()..]));
+            } else {
+                name.push(c);
+            }
+        }
+        None
     }
 
     /// `text` as a string literal.
@@ -137,6 +193,7 @@ mod tests {
         string_prefix: "",
         bare_names: BareNames::Lowercase,
         quote_escape: QuoteEscape::Doubled,
+        routine_names: RoutineNames::Stored,
     };
 
     const BACKSLASHES: Quoting = Quoting {
@@ -153,6 +210,7 @@ mod tests {
         string_prefix: "N",
         bare_names: BareNames::Lowercase,
         quote_escape: QuoteEscape::Doubled,
+        routine_names: RoutineNames::Stored,
     };
 
     const UPPERCASE: Quoting = Quoting {
@@ -193,6 +251,41 @@ mod tests {
         for (quoting, name, always, if_needed) in cases {
             assert_eq!(quoting.identifier(name), always, "{name}");
             assert_eq!(quoting.identifier_if_needed(name), if_needed, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_signature_reads_back_into_its_name_and_arguments() {
+        let names = [
+            "refresh_totals",
+            "Total",
+            "odd(name",
+            "x(); DROP TABLE orders; --",
+            r#"a "b" ``c`` ]d\"#,
+        ];
+        for quoting in [Quoting::STANDARD, BACKTICKS, BACKSLASHES, BRACKETS] {
+            for name in names {
+                for arguments in ["", "integer, numeric(10,2)", "\"a) (b\" integer"] {
+                    let signature = quoting.signature(name, arguments);
+                    assert_eq!(
+                        quoting.read_signature(&signature),
+                        Some((name.to_owned(), arguments)),
+                        "{signature}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            Quoting::STANDARD.signature("x(); DROP TABLE orders; --", ""),
+            "\"x(); DROP TABLE orders; --\"()"
+        );
+        for other in [
+            "total",
+            "total(integer",
+            "\"total(integer)",
+            "\"total\" (integer)",
+        ] {
+            assert_eq!(Quoting::STANDARD.read_signature(other), None, "{other}");
         }
     }
 

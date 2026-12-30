@@ -24,9 +24,9 @@ use async_trait::async_trait;
 use dbrover_core::{
     BareNames, BoxError, CancelHandle, CatalogNode, CatalogPath, Cell, CloudSignIn, Connection,
     DriverError, KeptInGrid, Password, PrincipalDescription, QuoteEscape, Quoting, Rejection,
-    RelationName, ResultCursor, Route, SearchableTable, ServerActivity, ServerInfo, SessionId,
-    SessionStop, SqlServerConfig, StopOutcome, TableConstraints, TableDescription, TableDetail,
-    TableName, TablesToSearch, TransactionStatus, UserManagement,
+    RelationName, ResultCursor, Route, RoutineNames, SearchableTable, ServerActivity, ServerInfo,
+    SessionId, SessionStop, SqlServerConfig, StopOutcome, TableConstraints, TableDescription,
+    TableDetail, TableName, TablesToSearch, TransactionStatus, UserManagement,
 };
 use tiberius::{AuthMethod, Client, Config};
 use tokio::net::TcpStream;
@@ -48,6 +48,7 @@ pub(crate) const SQL_SERVER_QUOTING: Quoting = Quoting {
     string_prefix: "N",
     bare_names: BareNames::Lowercase,
     quote_escape: QuoteEscape::Doubled,
+    routine_names: RoutineNames::Stored,
 };
 
 /// The session options SQL Server's own tools and its ODBC and OLE DB drivers set on every

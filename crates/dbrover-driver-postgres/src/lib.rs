@@ -1135,6 +1135,58 @@ mod tests {
         Box::new(connection).close().await.unwrap();
     }
 
+    /// A function may be called anything. The name the catalog gives one goes into SQL as it is,
+    /// so what is dropped here is the function, and the table its name mentions stays.
+    #[tokio::test]
+    async fn a_functions_odd_name_stays_a_name() {
+        let Some((config, password)) = test_server() else {
+            return;
+        };
+        let mut connection = connect(&config, password.as_ref(), Route::Direct)
+            .await
+            .unwrap();
+        let schema_name = format!("dbrover_odd_names_{}", std::process::id());
+        let name = format!("x(); DROP TABLE {schema_name}.kept; --");
+        connection
+            .primary
+            .client
+            .batch_execute(&format!(
+                "CREATE SCHEMA {schema_name}; CREATE TABLE {schema_name}.kept (); \
+                 CREATE FUNCTION {schema_name}.\"{name}\"(\"a) (b\" integer) RETURNS integer \
+                 LANGUAGE sql AS 'SELECT 1'"
+            ))
+            .await
+            .unwrap();
+
+        let functions = folder(
+            &CatalogPath::root()
+                .child(NodeKind::Database, config.server.database.clone())
+                .child(NodeKind::Schema, &schema_name),
+            FolderKind::Functions,
+        );
+        let listed = connection.children(&functions).await.unwrap();
+        let [function] = listed.as_slice() else {
+            panic!("one function: {listed:?}");
+        };
+        assert_eq!(function.label, format!("\"{name}\"(\"a) (b\" integer)"));
+        let definition = connection.definition(&function.path).await.unwrap();
+        assert!(definition.contains("SELECT 1"), "{definition}");
+
+        let written = function
+            .path
+            .quoted_name(dbrover_sql::Dialect::Postgres.quoting())
+            .unwrap();
+        connection
+            .primary
+            .client
+            .batch_execute(&format!(
+                "DROP FUNCTION {written}; DROP TABLE {schema_name}.kept; DROP SCHEMA {schema_name}"
+            ))
+            .await
+            .unwrap();
+        Box::new(connection).close().await.unwrap();
+    }
+
     /// The postgres service through PgBouncer in transaction mode, with two server connections
     /// used in turn and protocol-level prepared statements off (C1c).
     const POOLER_URL_VAR: &str = "DBROVER_TEST_PGBOUNCER_URL";

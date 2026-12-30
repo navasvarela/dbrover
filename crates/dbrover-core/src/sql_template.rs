@@ -381,7 +381,7 @@ fn literal(cell: &Cell, quoting: Quoting) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BareNames, QuoteEscape};
+    use crate::{BareNames, QuoteEscape, RoutineNames};
 
     const BACKTICKS: Quoting = Quoting {
         identifier_open: '`',
@@ -391,6 +391,7 @@ mod tests {
         string_prefix: "",
         bare_names: BareNames::Lowercase,
         quote_escape: QuoteEscape::Doubled,
+        routine_names: RoutineNames::Stored,
     };
 
     const BRACKETS: Quoting = Quoting {
@@ -401,6 +402,7 @@ mod tests {
         string_prefix: "N",
         bare_names: BareNames::Lowercase,
         quote_escape: QuoteEscape::Doubled,
+        routine_names: RoutineNames::Stored,
     };
 
     fn render(sql: &str, values: &TemplateValues, quoting: Quoting) -> String {
