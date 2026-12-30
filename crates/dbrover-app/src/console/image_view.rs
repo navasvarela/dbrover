@@ -1,7 +1,7 @@
 //! The value panel's image view (W19d, `docs/value-viewers.md`, "The image view"): a picture
 //! fitted to the panel, zoomed and moved by hand, over a checkerboard where it is transparent.
 //! Decoding happens off the UI thread, within limits, so a huge or hostile file can neither
-//! hold the app nor exhaust its memory.
+//! hold the app nor exhaust its memory. An SVG is drawn in a process of its own.
 
 use std::io::Cursor;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -65,12 +65,15 @@ pub fn decode(source: &ImageSource) -> Result<ColorImage, String> {
     match source {
         ImageSource::Raster { bytes, format } => decode_raster(bytes, *format),
         ImageSource::Svg(svg) => {
-            let pixels = dbrover_picture::svg_pixels(svg, &dbrover_picture::Fonts::bundled())
-                .map_err(|error| error.to_string())?;
+            let pixels = crate::draw_svg::svg_pixels(svg).map_err(undrawable)?;
             let size = [pixels.width as usize, pixels.height as usize];
             Ok(ColorImage::from_rgba_premultiplied(size, &pixels.rgba))
         }
     }
+}
+
+fn undrawable(error: impl std::fmt::Display) -> String {
+    format!("It can't be drawn: {error}.")
 }
 
 fn decode_raster(bytes: &[u8], format: Format) -> Result<ColorImage, String> {
@@ -82,10 +85,9 @@ fn decode_raster(bytes: &[u8], format: Format) -> Result<ColorImage, String> {
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC_BYTES);
     reader.limits(limits);
-    let unreadable = |error: image::ImageError| format!("It can't be drawn: {error}.");
-    let mut decoder = reader.into_decoder().map_err(unreadable)?;
+    let mut decoder = reader.into_decoder().map_err(undrawable)?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut image = DynamicImage::from_decoder(decoder).map_err(unreadable)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(undrawable)?;
     image.apply_orientation(orientation);
     let rgba = image.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
