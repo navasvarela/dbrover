@@ -49,6 +49,7 @@ pub struct NoFit {
 ///   major version is at least the server's; `pg_restore` can't read an archive from a newer
 ///   `pg_dump`, so it needs one at least as new as the archive's maker. Of those, the copy of
 ///   the server's own major version is preferred, then the newest.
+///   `psql` needs `\restrict`, or a dump's own commands would run ([`runs_only_sql`]).
 /// - **MySQL and MariaDB:** each family's own client, chosen by what its version says rather
 ///   than by its name; the server's major version is preferred, then the newest, and an older
 ///   client is used with a warning.
@@ -68,6 +69,7 @@ pub fn choose<'a>(found: &'a [FoundProgram], need: &Need, os: Os) -> Result<Choi
         .iter()
         .copied()
         .filter(|copy| at_least.is_none_or(|major| copy.version.version.major >= major))
+        .filter(|copy| copy.program != Program::Psql || runs_only_sql(copy.version.version))
         .collect();
     let preferred = fitting
         .iter()
@@ -100,6 +102,25 @@ fn minimum_major(need: &Need) -> Option<u32> {
     }
 }
 
+/// The first major version whose `psql` ever had `\restrict`.
+const FIRST_RESTRICTED_MAJOR: u32 = 13;
+
+/// Whether a `psql` of this version can be kept from running the commands written in a dump:
+/// it has `\restrict`, which PostgreSQL added to every version it still supported in August
+/// 2025, in the minor versions here.
+fn runs_only_sql(psql: Version) -> bool {
+    let first_minor = match psql.major {
+        ..FIRST_RESTRICTED_MAJOR => return false,
+        13 => 22,
+        14 => 19,
+        15 => 14,
+        16 => 10,
+        17 => 6,
+        18.. => 0,
+    };
+    psql.minor >= first_minor
+}
+
 fn warning(program: &FoundProgram, need: &Need) -> Option<String> {
     let version = program.version.version;
     let older = version.major < need.server.major;
@@ -128,12 +149,19 @@ fn no_fit(candidates: &[&FoundProgram], need: &Need, at_least: Option<u32>, os: 
             "{name} {} can't read a dump made by pg_dump {maker}.",
             newest.version.version
         ),
+        (Some(newest), _, _) if need.role == Role::RunSql => format!(
+            "{name} {} is too old to restore a dump without running the commands written in it.",
+            newest.version.version
+        ),
         (Some(newest), _, _) => format!(
             "{name} {} can't dump {} {}.",
             newest.version.version, need.engine, need.server
         ),
     };
-    let major = at_least.unwrap_or(need.server.major);
+    let major = at_least.unwrap_or(match need.role {
+        Role::RunSql => need.server.major.max(FIRST_RESTRICTED_MAJOR),
+        _ => need.server.major,
+    });
     NoFit {
         reason,
         install: install_hint(need.engine, major, os),
@@ -260,6 +288,35 @@ mod tests {
         );
         restore.archive_made_by = Some(Version::new(15, 0, 0));
         assert!(choose(&found, &restore, Os::MacOs).is_ok());
+    }
+
+    #[test]
+    fn a_psql_must_be_able_to_run_only_a_dumps_sql() {
+        let psql = |major, minor| copy(Program::Psql, ClientFamily::Postgres, major, minor);
+        let restore = need(DumpEngine::Postgres, Role::RunSql, 17);
+        for (major, minor) in [(18, 0), (17, 6), (16, 10), (15, 14), (14, 19), (13, 22)] {
+            assert!(
+                choose(&[psql(major, minor)], &restore, Os::MacOs).is_ok(),
+                "{major}.{minor}"
+            );
+        }
+        for (major, minor) in [(17, 5), (16, 9), (15, 13), (14, 18), (13, 21), (12, 22)] {
+            let refused = choose(&[psql(major, minor)], &restore, Os::MacOs).unwrap_err();
+            assert_eq!(
+                refused.reason,
+                format!(
+                    "psql {major}.{minor} is too old to restore a dump without running the \
+                     commands written in it."
+                )
+            );
+            assert!(refused.install.contains("PostgreSQL 17"), "{refused}");
+        }
+        let both = [psql(17, 5), psql(18, 1)];
+        let chosen = choose(&both, &restore, Os::MacOs).unwrap();
+        assert_eq!(chosen.program.version.version, Version::new(18, 1, 0));
+        let old_server = need(DumpEngine::Postgres, Role::RunSql, 11);
+        let refused = choose(&[psql(11, 22)], &old_server, Os::Linux).unwrap_err();
+        assert!(refused.install.contains("PostgreSQL 13"), "{refused}");
     }
 
     #[test]

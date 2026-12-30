@@ -28,5 +28,5 @@ pub use program::{ClientFamily, Os, Program, Role};
 pub use progress::{dumped_table, restored_table};
 pub use restore::{Input, LineFilter, RestoreCommand, RestoreSpec, restore_command};
 pub use secret::{SecretError, password_file};
-pub use sql_filter::{DefinerFilter, OwnerFilter};
+pub use sql_filter::{DefinerFilter, Owners, PsqlFilter, SqlFilter, Unchanged};
 pub use version::{ProgramVersion, Version};
