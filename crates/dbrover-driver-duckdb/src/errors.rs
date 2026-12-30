@@ -43,6 +43,25 @@ pub(crate) fn statement_error(error: duckdb::Error, sql: &str) -> DriverError {
     }
 }
 
+/// An export that can't be imported with `sql`: as any failed statement, but for an extension it
+/// needs. A restore loads none, so downloading it first, as for any other statement, is no help.
+pub(crate) fn import_error(error: duckdb::Error, sql: &str) -> DriverError {
+    let message = error.to_string();
+    let summary = summary(&message);
+    let Some(name) = missing_extension(summary) else {
+        return statement_error(error, sql);
+    };
+    DriverError::Statement {
+        position: None,
+        source: Box::new(DuckDbError(format!(
+            "the export needs DuckDB's {name} extension, and a restore loads none, since the \
+             export's own SQL runs in it. If you trust the export, run {sql} in a console on a \
+             new DuckDB database.\n\n{summary}"
+        ))),
+        sqlstate: None,
+    }
+}
+
 /// DuckDB refusing the secret DbRover made for the data source's bucket, without the quoted
 /// line DuckDB adds to some errors: that line is the statement, which holds the credentials.
 pub(crate) fn secret_error(error: duckdb::Error) -> DriverError {
@@ -79,14 +98,20 @@ pub(crate) fn is_missing_extension(error: &DriverError) -> bool {
 /// needs, which it does on its own the first time one is needed.
 const AUTOLOADING_ERROR: &str = "Extension Autoloading Error";
 
-/// DuckDB's message for an extension it couldn't download, with what it means and what to do
-/// offline; `None` for any other message. DuckDB's own message follows, for its cause.
-fn explain_missing_extension(summary: &str) -> Option<String> {
+/// The extension DuckDB's message says it couldn't install, if it is about one.
+fn missing_extension(summary: &str) -> Option<&str> {
     let rest = summary.strip_prefix(AUTOLOADING_ERROR)?;
     let name = rest
         .split_once("extension '")
         .and_then(|(_, after)| after.split_once('\''))
         .map_or("an", |(name, _)| name);
+    Some(name)
+}
+
+/// DuckDB's message for an extension it couldn't download, with what it means and what to do
+/// offline; `None` for any other message. DuckDB's own message follows, for its cause.
+fn explain_missing_extension(summary: &str) -> Option<String> {
+    let name = missing_extension(summary)?;
     Some(format!(
         "DuckDB couldn't download its {name} extension, which this needs. DuckDB downloads \
          each extension from extensions.duckdb.org the first time it is needed, once per \

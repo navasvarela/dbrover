@@ -9,6 +9,7 @@ mod ddl_detail;
 mod errors;
 mod execution;
 mod handoff;
+mod import;
 mod lake;
 mod parquet;
 mod profile;
@@ -34,6 +35,7 @@ use dbrover_core::{
 use duckdb::AccessMode;
 
 pub use bucket::BucketError;
+pub use import::{import_database, import_statement};
 pub use lake::{BucketSignIn, DuckDbExtension, LakeView};
 pub use parquet::{ParquetCompression, ParquetWriter};
 pub use workspace::{

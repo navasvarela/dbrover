@@ -280,6 +280,20 @@ impl<'a> Allowed<'a> {
             .chain(self.lakes.iter().map(|prefix| string_literal(prefix)))
             .collect()
     }
+
+    /// What cuts a database off from everything outside it but these, for good.
+    ///
+    /// DuckDB takes `allowed_directories` only while external access is on, and it bounds
+    /// a bucket's prefixes only once external access is off (ADR 0008).
+    pub(crate) fn lock_statements(&self) -> String {
+        let allowed = self.directories();
+        let allowed = if allowed.is_empty() {
+            String::new()
+        } else {
+            format!("SET allowed_directories = [{}]; ", allowed.join(", "))
+        };
+        format!("{allowed}SET enable_external_access = false; SET lock_configuration = true")
+    }
 }
 
 /// Where a table of a run's DuckDB is: the `main` schema for the report being run, and a
@@ -831,16 +845,7 @@ impl Workspace {
     ///
     /// [`DriverError`] if DuckDB refuses a setting.
     pub async fn lock(&self, allowed: &Allowed<'_>) -> Result<(), DriverError> {
-        // DuckDB takes `allowed_directories` only while external access is on, and it bounds
-        // a bucket's prefixes only once external access is off (ADR 0008).
-        let allowed = allowed.directories();
-        let allowed = if allowed.is_empty() {
-            String::new()
-        } else {
-            format!("SET allowed_directories = [{}]; ", allowed.join(", "))
-        };
-        let sql =
-            format!("{allowed}SET enable_external_access = false; SET lock_configuration = true");
+        let sql = allowed.lock_statements();
         self.connection
             .run_blocking(move |connection| {
                 connection

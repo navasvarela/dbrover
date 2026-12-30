@@ -159,11 +159,9 @@ fn copies_a_sqlite_database_and_restores_it_into_a_new_file() {
     engine.shut_down();
 }
 
-#[test]
-fn exports_a_duckdb_database_and_imports_it_into_a_new_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let database = dir.path().join("lake.duckdb");
+/// A DuckDB file in `folder` with a table of two trips, as a data source.
+fn lake(runtime: &tokio::runtime::Runtime, folder: &Path) -> DataSource {
+    let database = folder.join("lake.duckdb");
     runtime
         .block_on(dbrover_driver_duckdb::create_database(&database))
         .unwrap();
@@ -179,10 +177,10 @@ fn exports_a_duckdb_database_and_imports_it_into_a_new_file() {
             "CREATE TABLE trips (id INTEGER PRIMARY KEY, city VARCHAR, fare DECIMAL(8, 2))",
             "INSERT INTO trips VALUES (1, 'Kraków', 12.50), (2, 'Lyon', 7.25)",
         ] {
-            first_value(&runtime, &mut connection, sql);
+            first_value(runtime, &mut connection, sql);
         }
     }
-    let data_source = DataSource {
+    DataSource {
         id: DataSourceId::generate(),
         name: "lake".to_owned(),
         color: None,
@@ -191,7 +189,14 @@ fn exports_a_duckdb_database_and_imports_it_into_a_new_file() {
         mcp_login: None,
         ddl: Default::default(),
         config: ConnectionConfig::DuckDb(config),
-    };
+    }
+}
+
+#[test]
+fn exports_a_duckdb_database_and_imports_it_into_a_new_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let data_source = lake(&runtime, dir.path());
     let server = ServerInfo::new("DuckDB", "1.4.0");
     let mut engine = start(&data_source, dir.path());
 
@@ -223,5 +228,37 @@ fn exports_a_duckdb_database_and_imports_it_into_a_new_file() {
             "{format:?}"
         );
     }
+    engine.shut_down();
+}
+
+/// An export's own SQL reaches its folder and the new file only, and one that tries for more
+/// leaves nothing behind.
+#[test]
+fn an_export_that_writes_elsewhere_is_not_restored() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let data_source = lake(&runtime, dir.path());
+    let server = ServerInfo::new("DuckDB", "1.4.0");
+    let mut engine = start(&data_source, dir.path());
+    let folder = dir.path().join("lake-csv");
+    let csv = DumpFormat::Csv;
+    dump(&mut engine, &data_source, &server, csv, folder.clone()).unwrap();
+    let elsewhere = dir.path().join("elsewhere.csv");
+    let schema = folder.join("schema.sql");
+    let text = std::fs::read_to_string(&schema).unwrap();
+    let copy = format!("COPY (SELECT 1) TO '{}';", elsewhere.display());
+    std::fs::write(&schema, format!("{text}\n{copy}\n")).unwrap();
+
+    let restores = dir.path().join("restores");
+    std::fs::create_dir(&restores).unwrap();
+    let restored_file = restores.join("lake.duckdb");
+    let failure = restore(&mut engine, &data_source, &server, folder, &restored_file);
+
+    assert!(
+        matches!(&failure, Err(DumpFailure::Files(message)) if message.contains("elsewhere.csv")),
+        "{failure:?}"
+    );
+    assert!(!elsewhere.exists());
+    assert_eq!(std::fs::read_dir(&restores).unwrap().count(), 0);
     engine.shut_down();
 }
