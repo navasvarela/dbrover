@@ -44,6 +44,8 @@ const SESSION_TIMEOUT_SECONDS: &str = "3600";
 pub(crate) const CLICKHOUSE_QUOTING: Quoting = Quoting {
     identifier_open: '`',
     identifier_close: '`',
+    // `` `` `` too, but then a backslash before it would still escape the first of the two.
+    identifier_escape: QuoteEscape::Backslash,
     backslash_escapes: true,
     string_prefix: "",
     bare_names: BareNames::Lowercase,

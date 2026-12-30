@@ -20,8 +20,8 @@ mod kind;
 mod pattern;
 
 use dbrover_core::{
-    CaseMatch, DataSearch, ManagedService, MatchKind, QuoteEscape, Quoting, RowsPerTable,
-    SearchColumn, SearchDate, SearchNumber, SearchableTable,
+    CaseMatch, DataSearch, ManagedService, MatchKind, Quoting, RowsPerTable, SearchColumn,
+    SearchDate, SearchNumber, SearchableTable,
 };
 
 pub use kind::SearchKind;
@@ -374,21 +374,9 @@ impl Writer {
                 string_prefix: "",
                 ..self.names
             },
-            _ => self.string_quoting(),
+            _ => self.names,
         };
         quoting.string_literal(value)
-    }
-
-    /// The dialect's quoting for strings. GoogleSQL refuses the doubled quote `Quoting` writes
-    /// (`'it''s'`), so a search for `O'Brien` there escapes it with a backslash.
-    fn string_quoting(&self) -> Quoting {
-        match self.dialect {
-            Dialect::BigQuery => Quoting {
-                quote_escape: QuoteEscape::Backslash,
-                ..self.names
-            },
-            _ => self.names,
-        }
     }
 
     fn number_condition(
@@ -414,7 +402,7 @@ impl Writer {
     /// `Decimal` with a literal it reads as a `Float64`, and BigQuery would compare a `NUMERIC`
     /// as one, losing digits; both are given a decimal of their own.
     fn number_literal(&self, kind: SearchKind, number: &SearchNumber) -> String {
-        let quoting = self.string_quoting();
+        let quoting = self.names;
         match (self.dialect, kind) {
             (
                 Dialect::ClickHouse,
@@ -435,7 +423,7 @@ impl Writer {
     /// A UUID, written in lower case with its hyphens, as each engine reads one: Trino has no
     /// implicit conversion from text, and ClickHouse's is surer with `toUUID`.
     fn uuid_literal(&self, uuid: &str) -> String {
-        let literal = self.string_quoting().string_literal(uuid);
+        let literal = self.names.string_literal(uuid);
         match self.dialect {
             Dialect::Trino => format!("UUID {literal}"),
             Dialect::ClickHouse => format!("toUUID({literal})"),
