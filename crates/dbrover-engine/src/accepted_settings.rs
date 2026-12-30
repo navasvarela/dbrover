@@ -4,10 +4,13 @@
 //! before anything is sent. What was agreed to is in `accepted_settings.toml`, on this computer
 //! alone. See `docs/persistence.md`.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
-use dbrover_core::{ConnectionConfig, DataSource, DataSourceId, describe_error};
-use dbrover_store::{AcceptedSettings, AcceptedSettingsFile};
+use dbrover_core::{
+    ConnectionConfig, DataSource, DataSourceId, ProjectId, SafetyLevel, describe_error,
+};
+use dbrover_store::{AcceptedSettings, AcceptedSettingsFile, McpGrant, McpPermissions, Projects};
 use tokio::sync::watch;
 
 use crate::open::OpenError;
@@ -94,6 +97,34 @@ impl SettingsCheck {
             None => Err(needs_review(config, None)),
         }
     }
+
+    /// `data_source` at the safety level the user left it at, where its settings have a looser
+    /// one.
+    pub fn at_accepted_safety(&self, mut data_source: DataSource) -> DataSource {
+        if let Some(record) = self.0.borrow().as_ref() {
+            data_source.safety = record.safety(data_source.id, data_source.safety);
+        }
+        data_source
+    }
+
+    /// What MCP clients may do in a project whose settings grant them `grant`: no more than the
+    /// user let them.
+    pub fn accepted_mcp_grant(&self, id: ProjectId, grant: &McpGrant) -> McpGrant {
+        match self.0.borrow().as_ref() {
+            Some(record) => record.mcp_grant(id, grant),
+            None => grant.clone(),
+        }
+    }
+}
+
+/// What the settings files allow that the user hasn't agreed to on this computer, and that
+/// DbRover therefore doesn't do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldBack {
+    /// The looser level `data_sources.toml` has for each of these.
+    pub safety: BTreeMap<DataSourceId, SafetyLevel>,
+    /// What `projects.toml` lets MCP clients do in each of these, in words.
+    pub mcp: BTreeMap<ProjectId, Vec<&'static str>>,
 }
 
 /// How far a data source's settings may be used.
@@ -159,14 +190,52 @@ impl AcceptedRecord {
         self.save().await;
     }
 
-    /// Accepts `config` for the data source: the user saved it, or said yes to it.
+    /// Accepts `config` for the data source: the user said yes to it.
     pub(crate) async fn accept(&self, id: DataSourceId, config: ConnectionConfig) {
+        self.change(|settings| settings.accept(id, config)).await;
+    }
+
+    /// Accepts everything about a data source the user saved in its dialog.
+    pub(crate) async fn accept_saved(&self, data_source: DataSource) {
         self.change(|settings| {
-            if settings.get(id) == Some(&config) {
-                return false;
+            settings.choose_safety(data_source.id, data_source.safety);
+            settings.accept(data_source.id, data_source.config);
+        })
+        .await;
+    }
+
+    /// The user let MCP clients do `grant` in the project.
+    pub(crate) async fn accept_mcp(&self, id: ProjectId, grant: McpGrant) {
+        self.change(|settings| settings.accept_mcp(id, grant)).await;
+    }
+
+    /// The user gave `projects` other defaults.
+    pub(crate) async fn accept_mcp_defaults(&self, projects: &Projects, defaults: &McpPermissions) {
+        self.change(|settings| settings.accept_mcp_defaults(projects, defaults))
+            .await;
+    }
+
+    /// What `projects` let MCP clients do beyond what the user did.
+    pub(crate) fn looser_mcp(&self, projects: &Projects) -> BTreeMap<ProjectId, Vec<&'static str>> {
+        let check = self.check();
+        projects
+            .projects
+            .iter()
+            .filter_map(|project| {
+                let grant = projects.mcp_grant(project);
+                let beyond = grant.beyond(&check.accepted_mcp_grant(project.id, &grant));
+                (!beyond.is_empty()).then_some((project.id, beyond))
+            })
+            .collect()
+    }
+
+    /// Takes in what the files made stricter, wherever that came from.
+    pub(crate) async fn tighten(&self, data_sources: &[DataSource], projects: Option<&Projects>) {
+        self.change(|settings| {
+            settings.tighten_safety(data_sources);
+            if let Some(projects) = projects {
+                settings.tighten_mcp(projects);
             }
-            settings.accept(id, config);
-            true
         })
         .await;
     }
@@ -176,30 +245,32 @@ impl AcceptedRecord {
     /// before are left alone: that prompt doesn't show how they changed.
     pub(crate) async fn accept_if_new(&self, id: DataSourceId, config: ConnectionConfig) {
         self.change(|settings| {
-            let new = settings.get(id).is_none();
-            if new {
+            if settings.get(id).is_none() {
                 settings.accept(id, config);
             }
-            new
         })
         .await;
     }
 
     /// Forgets a data source the user deleted, whose secrets go with it.
     pub(crate) async fn forget(&self, id: DataSourceId) {
-        self.change(|settings| {
-            let known = settings.get(id).is_some();
-            settings.forget(id);
-            known
-        })
-        .await;
+        self.change(|settings| settings.forget(id)).await;
     }
 
-    /// Applies `change`, which says whether it changed anything, and saves the record if so.
-    async fn change(&self, change: impl FnOnce(&mut AcceptedSettings) -> bool) {
-        let changed = self
-            .settings
-            .send_if_modified(|settings| settings.as_mut().is_some_and(change));
+    pub(crate) async fn forget_project(&self, id: ProjectId) {
+        self.change(|settings| settings.forget_project(id)).await;
+    }
+
+    /// Applies `change` to the record, if this computer has one, and saves it if it is another.
+    async fn change(&self, change: impl FnOnce(&mut AcceptedSettings)) {
+        let changed = self.settings.send_if_modified(|settings| {
+            let Some(settings) = settings else {
+                return false;
+            };
+            let before = settings.clone();
+            change(settings);
+            *settings != before
+        });
         if changed {
             self.save().await;
         }
@@ -227,8 +298,11 @@ async fn load(file: &AcceptedSettingsFile) -> Option<AcceptedSettings> {
         Ok(Err(error)) => describe_error(&error),
         Err(error) => describe_error(&error),
     };
-    tracing::error!("{error}; data sources ask before they are sent a password");
-    Some(AcceptedSettings::default())
+    tracing::error!(
+        "{error}; data sources ask before they are sent a password, and MCP clients may use no \
+         project"
+    );
+    Some(AcceptedSettings::nothing())
 }
 
 #[cfg(test)]

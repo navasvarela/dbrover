@@ -374,6 +374,11 @@ an assistant every change, whatever its project allows. **Careful** can't ask, s
 there to answer during an assistant's call, so the project's permissions decide, as for
 **Normal**.
 
+A stricter level that a `git pull`, a synced folder, an import or an edit by hand gives a data
+source applies at once. A looser one doesn't: DbRover keeps the level you left it at, on each
+computer, and says so under **Safety** in the data source's dialog. Choose the level you want
+there and save.
+
 Read-only uses the same checks as an AI assistant's read-only projects (see
 [Connecting an AI assistant](mcp.md)):
 

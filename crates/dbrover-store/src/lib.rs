@@ -16,6 +16,7 @@ mod gitignore;
 mod history;
 mod in_place;
 mod keymap;
+mod mcp_grant;
 mod paths;
 mod portable;
 mod previous_install;
@@ -57,6 +58,7 @@ pub use history::{
 };
 pub use in_place::InPlaceError;
 pub use keymap::{KeymapBindings, KeymapError, KeymapFile};
+pub use mcp_grant::McpGrant;
 pub use paths::{APP_NAME, AppPaths};
 pub use portable::{
     DataSourceImport, Difference, EntryStatus, ImportChoice, ImportChoices, ImportPlan,

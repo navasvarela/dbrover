@@ -61,3 +61,6 @@ data sources.
 An updated data source that now connects somewhere else, or as someone else, shows both settings
 and asks the next time you connect to it. See
 [When settings change outside DbRover](data-sources.md#when-settings-change-outside-dbrover).
+A looser [safety level](data-sources.md#safety-levels) waits until you choose it in the data
+source's dialog, and an imported project is off for AI assistants until you [allow
+it](mcp.md#when-permissions-change-outside-dbrover) on its page in Settings.

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,14 +8,15 @@ use dbrover_core::{
 };
 use dbrover_export::ExportSpec;
 use dbrover_store::{
-    ConsoleFiles, CustomFiles, DiagramFiles, ImportPlan, KeymapFile, Project, Secret, SecretError,
-    SecretStore, SettingsFile, TrustedCommand, TrustedCommands, TrustedCommandsFile,
+    ConsoleFiles, CustomFiles, DiagramFiles, ImportPlan, KeymapFile, McpGrant, McpOverrides,
+    McpPermissions, Project, Secret, SecretError, SecretStore, SettingsFile, TrustedCommand,
+    TrustedCommands, TrustedCommandsFile,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
 
-use crate::accepted_settings::AcceptedRecord;
+use crate::accepted_settings::{AcceptedRecord, HeldBack};
 use crate::config_files;
 use crate::console_files;
 use crate::diagram_files;
@@ -110,9 +111,9 @@ pub(crate) async fn run(
     let (trusted, _) = watch::channel(trusted);
     let projects = ProjectRegistry::load(config.projects).await;
     events.send(projects.loaded_event());
-    let registry = Registry::load(config.data_sources).await;
     let accepted = AcceptedRecord::load(config.accepted_settings).await;
-    if let Ok(data_sources) = registry.data_sources() {
+    let registry = Registry::load(config.data_sources, accepted.check()).await;
+    if let Ok(data_sources) = registry.as_in_file() {
         accepted.start(data_sources).await;
     }
     events.send(registry.loaded_event());
@@ -140,6 +141,7 @@ pub(crate) async fn run(
         trusted_file: config.trusted_commands,
         trusted,
         accepted,
+        held_back: HeldBack::default(),
         program_runner: config.programs,
         programs: HashMap::new(),
         dumps: HashMap::new(),
@@ -160,6 +162,7 @@ pub(crate) async fn run(
         own_sessions: OwnSessions::default(),
         closing: JoinSet::new(),
     };
+    engine.hold_back_looser_settings().await;
     let mut schedules =
         tokio::time::interval_at(tokio::time::Instant::now() + SCHEDULE_CHECK, SCHEDULE_CHECK);
     loop {
@@ -206,8 +209,10 @@ struct Engine {
     /// The commands the user trusted, actions' and password commands'; the engine runs no
     /// others. Sessions watch it, since they run password commands from their own tasks.
     trusted: watch::Sender<TrustedCommands>,
-    /// The data sources' settings the user accepted on this computer.
+    /// The settings the user accepted on this computer.
     accepted: AcceptedRecord,
+    /// What the app was last told the settings files allow beyond those.
+    held_back: HeldBack,
     program_runner: Arc<dyn ProgramRunner>,
     /// How to stop each program that may still be running. Dropping one stops its program,
     /// which is how shutting down stops them all.
@@ -252,6 +257,29 @@ impl Engine {
     async fn handle(&mut self, command: Command) {
         self.handle_command(command).await;
         self.follow_outside_changes().await;
+        self.hold_back_looser_settings().await;
+    }
+
+    /// Takes in what the settings files made stricter, and tells the app when what they made
+    /// looser, which waits for the user, isn't what it was.
+    async fn hold_back_looser_settings(&mut self) {
+        let projects = self.projects.projects().ok();
+        self.accepted
+            .tighten(self.registry.as_in_file().unwrap_or_default(), projects)
+            .await;
+        let held_back = HeldBack {
+            safety: self.registry.looser_levels(),
+            mcp: projects.map_or_else(BTreeMap::new, |projects| self.accepted.looser_mcp(projects)),
+        };
+        if held_back != self.held_back {
+            tracing::info!(
+                data_sources = held_back.safety.len(),
+                projects = held_back.mcp.len(),
+                "what the settings files allow beyond what was accepted on this computer changed"
+            );
+            self.held_back = held_back.clone();
+            self.events.send(Event::HeldBack(held_back));
+        }
     }
 
     /// Reads again what other programs may have changed in the settings folder.
@@ -313,7 +341,7 @@ impl Engine {
                 }
             }
             Some(DataSourceChanges::Readable) => {
-                if let Ok(data_sources) = self.registry.data_sources() {
+                if let Ok(data_sources) = self.registry.as_in_file() {
                     self.accepted.start(data_sources).await;
                 }
                 self.events.send(self.registry.loaded_event());
@@ -347,11 +375,11 @@ impl Engine {
                 mcp_enabled,
                 overrides,
             } => {
-                let result = self.projects.save_mcp(id, mcp_enabled, overrides).await;
+                let result = self.save_project_mcp(id, mcp_enabled, overrides).await;
                 self.report_project(id, result);
             }
             Command::SaveMcpDefaults(defaults) => {
-                let event = match self.projects.save_mcp_defaults(defaults).await {
+                let event = match self.save_mcp_defaults(defaults).await {
                     Ok(defaults) => {
                         tracing::info!("saved the MCP defaults");
                         Event::McpDefaultsSaved(defaults)
@@ -933,9 +961,7 @@ impl Engine {
             }
         }
         self.registry.upsert(data_source.clone()).await?;
-        self.accepted
-            .accept(data_source.id, data_source.config)
-            .await;
+        self.accepted.accept_saved(data_source).await;
         Ok(())
     }
 
@@ -971,6 +997,33 @@ impl Engine {
         }
     }
 
+    /// Saving a project's MCP settings accepts them as the app showed them, so with the defaults
+    /// it was last told of.
+    async fn save_project_mcp(
+        &mut self,
+        id: ProjectId,
+        mcp_enabled: bool,
+        overrides: McpOverrides,
+    ) -> Result<Project, ProjectError> {
+        let grant = McpGrant {
+            enabled: mcp_enabled,
+            permissions: overrides.apply_to(&self.projects.projects()?.mcp_defaults),
+        };
+        let project = self.projects.save_mcp(id, mcp_enabled, overrides).await?;
+        self.accepted.accept_mcp(id, grant).await;
+        Ok(project)
+    }
+
+    async fn save_mcp_defaults(
+        &mut self,
+        defaults: McpPermissions,
+    ) -> Result<McpPermissions, ProjectError> {
+        let shown = self.projects.projects()?.clone();
+        let saved = self.projects.save_mcp_defaults(defaults).await?;
+        self.accepted.accept_mcp_defaults(&shown, &saved).await;
+        Ok(saved)
+    }
+
     fn report_project(&self, id: ProjectId, result: Result<Project, ProjectError>) {
         match result {
             Ok(project) => {
@@ -1004,6 +1057,7 @@ impl Engine {
         }
         match self.projects.remove(id).await {
             Ok(()) => {
+                self.accepted.forget_project(id).await;
                 tracing::info!(%id, "deleted project");
                 self.events.send(Event::ProjectDeleted(id));
             }
@@ -1125,7 +1179,7 @@ impl Engine {
                 let projects_here = self.projects.projects().map_err(|e| describe_error(&e))?;
                 Ok(transfer::DataSourceExport::gather(
                     path.clone(),
-                    all,
+                    &all,
                     projects_here,
                     data_sources,
                     projects,
@@ -1149,7 +1203,7 @@ impl Engine {
             .map_err(|e| describe_error(&e))
             .and_then(|data_sources| {
                 let projects = self.projects.projects().map_err(|e| describe_error(&e))?;
-                Ok((data_sources.to_vec(), projects.clone()))
+                Ok((data_sources, projects.clone()))
             });
         match snapshot {
             Ok((data_sources, projects)) => {
@@ -1203,11 +1257,12 @@ impl Engine {
         if data_sources.is_empty() {
             return Ok(());
         }
+        let ids: Vec<DataSourceId> = data_sources.iter().map(|ds| ds.id).collect();
         self.registry
-            .upsert_all(data_sources.clone())
+            .upsert_all(data_sources)
             .await
             .map_err(|error| describe_error(&error))?;
-        for data_source in data_sources {
+        for data_source in ids.into_iter().filter_map(|id| self.registry.get(id)) {
             self.events.send(Event::DataSourceSaved(data_source));
         }
         Ok(())
@@ -1264,11 +1319,7 @@ impl Engine {
             tracing::warn!(%id, "connect requested for an unknown data source");
             return;
         };
-        let session = Session::start(
-            data_source.clone(),
-            SessionOwner::Explorer(id),
-            self.services(),
-        );
+        let session = Session::start(data_source, SessionOwner::Explorer(id), self.services());
         self.sessions.insert(id, session);
     }
 
@@ -1312,11 +1363,7 @@ impl Engine {
                 tracing::warn!(%data_source, "run requested for an unknown data source");
                 return None;
             };
-            let session = Session::start(
-                config.clone(),
-                SessionOwner::Console(console),
-                self.services(),
-            );
+            let session = Session::start(config, SessionOwner::Console(console), self.services());
             self.consoles.insert(
                 console,
                 ConsoleSession {
@@ -1371,7 +1418,7 @@ impl Engine {
         let prepared = export_programs::prepare(
             program,
             &self.trusted.borrow(),
-            data_source,
+            &data_source,
             &ProcessEnvironment,
             Arc::clone(&self.program_runner),
         )
@@ -1404,7 +1451,7 @@ impl Engine {
                 .get(data_source)
                 .ok_or(ProgramFailure::NoDataSource)
                 .and_then(|data_source| {
-                    export_programs::invocation(&spec, data_source, &ProcessEnvironment, stdin)
+                    export_programs::invocation(&spec, &data_source, &ProcessEnvironment, stdin)
                 })
         } else {
             Err(ProgramFailure::NotTrusted)
@@ -1444,7 +1491,7 @@ impl Engine {
             .registry
             .get(request.data_source)
             .ok_or(ProgramFailure::NoDataSource)?;
-        programs::invocation(request, data_source, &ProcessEnvironment)
+        programs::invocation(request, &data_source, &ProcessEnvironment)
     }
 
     async fn trust_command(&mut self, command: TrustedCommand) {
@@ -1456,7 +1503,7 @@ impl Engine {
 
     fn start_dump(&mut self, run: DumpRun) {
         let id = run.run;
-        let Some(data_source) = self.registry.get(run.request.data_source).cloned() else {
+        let Some(data_source) = self.registry.get(run.request.data_source) else {
             self.events.send(Event::DumpEnded {
                 run: id,
                 result: Err(DumpFailure::NoDataSource),
@@ -1474,7 +1521,7 @@ impl Engine {
 
     fn start_restore(&mut self, run: RestoreRun) {
         let id = run.run;
-        let Some(data_source) = self.registry.get(run.request.data_source).cloned() else {
+        let Some(data_source) = self.registry.get(run.request.data_source) else {
             self.events.send(Event::RestoreEnded {
                 run: id,
                 result: Err(DumpFailure::NoDataSource),
@@ -1518,7 +1565,7 @@ impl Engine {
             tracing::warn!("there is no saved dump {id}");
             return;
         };
-        let Some(data_source) = self.registry.get(dump.data_source).cloned() else {
+        let Some(data_source) = self.registry.get(dump.data_source) else {
             tracing::warn!("{}'s data source no longer exists", dump.name);
             return;
         };
@@ -1590,11 +1637,8 @@ impl Engine {
                 tracing::warn!(%data_source, "activity requested for an unknown data source");
                 return None;
             };
-            let session = Session::start(
-                config.clone(),
-                SessionOwner::Activity(data_source),
-                self.services(),
-            );
+            let session =
+                Session::start(config, SessionOwner::Activity(data_source), self.services());
             self.activities.insert(data_source, session);
         }
         self.activities.get(&data_source)
@@ -1611,7 +1655,7 @@ impl Engine {
     /// read-only data source's does, so a search never writes, whatever the data source's
     /// level. `None` for a data source that isn't saved.
     fn search_session(&mut self, data_source: DataSourceId) -> Option<(&Session, SafetyLevel)> {
-        let config = self.registry.get(data_source)?.clone();
+        let config = self.registry.get(data_source)?;
         let safety = config.safety;
         let running = self
             .searches
@@ -1655,11 +1699,7 @@ impl Engine {
             return;
         };
         tracing::info!(data_source = %config.name, "reconnecting a console");
-        let session = Session::start(
-            config.clone(),
-            SessionOwner::Console(console),
-            self.services(),
-        );
+        let session = Session::start(config, SessionOwner::Console(console), self.services());
         self.consoles.insert(
             console,
             ConsoleSession {

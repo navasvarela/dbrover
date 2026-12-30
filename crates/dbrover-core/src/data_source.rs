@@ -149,7 +149,12 @@ impl SourceColor {
 
 /// How careful DbRover is with a data source's data. Its own setting, apart from the colour:
 /// a colour is only a look, though red suggests [`Careful`](Self::Careful).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// Declared from the least strict to the strictest, which is how they compare: the stricter of
+/// two levels is their `max`.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum SafetyLevel {
     /// Changes run when asked; only an `UPDATE` or `DELETE` without `WHERE` asks first.

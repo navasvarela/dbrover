@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use dbrover_core::{DataSource, DriverKind, SafetyLevel};
 use dbrover_engine::read_only::McpServing;
-use dbrover_engine::read_write;
+use dbrover_engine::{SettingsCheck, read_write};
 use dbrover_store::{
-    DataSourceFile, McpPermissions, Project, ProjectFile, ProjectStoreError, SchemaScope,
+    DataSourceFile, McpGrant, McpPermissions, Project, ProjectFile, ProjectStoreError, SchemaScope,
     StoreError,
 };
 
@@ -20,12 +20,17 @@ pub enum StartError {
     #[error("there is no project with the slug {slug:?}; {}", known_slugs(known))]
     UnknownProject { slug: String, known: Vec<String> },
     #[error(
-        "the project {slug:?} is not allowed for MCP clients; set mcp_enabled = true on it in \
-         projects.toml"
+        "the project {slug:?} is not allowed for MCP clients; right-click it in DbRover, choose \
+         Project settings…, and switch on Allow MCP clients to use this project"
     )]
     NotEnabled { slug: String },
     #[error("the project {slug:?} doesn't allow reading, so an MCP client could do nothing there")]
     ReadNotAllowed { slug: String },
+    #[error(
+        "projects.toml allows the project {slug:?} for MCP clients, but nobody has agreed to that \
+         on this computer; right-click it in DbRover, choose Project settings…, then Allow"
+    )]
+    NotAccepted { slug: String },
 }
 
 fn known_slugs(known: &[String]) -> String {
@@ -158,12 +163,16 @@ impl ServedProject {
     /// Read once, at start-up: a client restarts the server to see changes, which is what
     /// clients do when their configuration changes anyway.
     ///
+    /// Permissions and safety levels the files have loosened since the user last agreed to
+    /// them, as `accepted` knows, stay as strict as they were.
+    ///
     /// # Errors
     ///
     /// [`StartError`] if a file can't be read, or the project doesn't exist or isn't allowed.
     pub fn load(
         projects: &ProjectFile,
         data_sources: &DataSourceFile,
+        accepted: &SettingsCheck,
         slug: &str,
     ) -> Result<Self, StartError> {
         let projects = projects.load().map_err(StartError::Projects)?;
@@ -182,18 +191,20 @@ impl ServedProject {
                 slug: slug.to_owned(),
             });
         }
-        let permissions = projects.mcp_permissions(project);
-        if !permissions.read {
+        let grant = projects.mcp_grant(project);
+        if !grant.permissions.read {
             return Err(StartError::ReadNotAllowed {
                 slug: slug.to_owned(),
             });
         }
+        let permissions = accepted_permissions(project, &grant, accepted)?;
         let changes = Changes::from_permissions(&permissions);
         let data_sources = data_sources
             .load()
             .map_err(StartError::DataSources)?
             .into_iter()
             .filter(|data_source| data_source.project == Some(project.id))
+            .map(|data_source| accepted.at_accepted_safety(data_source))
             .filter(|data_source| is_served(slug, data_source))
             .map(|data_source| {
                 // Opening SQLite files read-only is stronger than the `query_only` each read
@@ -267,6 +278,30 @@ impl ServedProject {
     }
 }
 
+/// What `project` allows of what it grants, warning of what it doesn't.
+fn accepted_permissions(
+    project: &Project,
+    grant: &McpGrant,
+    accepted: &SettingsCheck,
+) -> Result<McpPermissions, StartError> {
+    let held = accepted.accepted_mcp_grant(project.id, grant);
+    if !held.enabled || !held.permissions.read {
+        return Err(StartError::NotAccepted {
+            slug: project.slug.to_string(),
+        });
+    }
+    let beyond = grant.beyond(&held);
+    if !beyond.is_empty() {
+        tracing::warn!(
+            project = %project.slug,
+            "projects.toml also allows {}, which nobody has agreed to on this computer; to allow \
+             it, right-click the project in DbRover, choose Project settings…, then Allow",
+            beyond.join(", ")
+        );
+    }
+    Ok(held.permissions)
+}
+
 /// A Read-only data source is opened in the engine's read-only mode whatever the project
 /// allows, so the database refuses a change too, as the app's consoles of it do.
 fn opens_writable(changes: Changes, data_source: &DataSource) -> bool {
@@ -290,7 +325,7 @@ mod tests {
         ConnectionConfig, DataSourceId, McpLogin, ProjectId, ServerConfig, SqlServerConfig,
         SqliteConfig, TlsMode,
     };
-    use dbrover_store::{ProjectSlug, Projects};
+    use dbrover_store::{AcceptedSettings, AcceptedSettingsFile, ProjectSlug, Projects};
 
     use super::*;
 
@@ -316,6 +351,12 @@ mod tests {
             projects: project_file,
             data_sources: data_source_file,
         }
+    }
+
+    /// Loaded on a computer that has kept no record of what its user agreed to.
+    fn load(files: &Files, slug: &str) -> Result<ServedProject, StartError> {
+        let accepted = SettingsCheck::as_they_are();
+        ServedProject::load(&files.projects, &files.data_sources, &accepted, slug)
     }
 
     fn project(name: &str, mcp_enabled: bool) -> Project {
@@ -377,7 +418,7 @@ mod tests {
             ],
         );
 
-        let served = ServedProject::load(&files.projects, &files.data_sources, "shop").unwrap();
+        let served = load(&files, "shop").unwrap();
 
         assert_eq!(served.data_sources.len(), 1);
         let orders = served.data_source("orders").unwrap();
@@ -398,6 +439,36 @@ mod tests {
         assert_eq!(served.limits.statement_timeout, Duration::from_secs(30));
     }
 
+    #[tokio::test]
+    async fn serves_no_more_than_the_user_agreed_to() {
+        let mut shop = project("Shop", true);
+        let mut orders = with_safety("orders", shop.id, SafetyLevel::ReadOnly);
+        let record =
+            AcceptedSettingsFile::new(tempfile::tempdir().unwrap().path().join("accepted.toml"));
+        let mut accepted = AcceptedSettings::of(std::slice::from_ref(&orders));
+        accepted.tighten_mcp(&Projects {
+            projects: vec![shop.clone()],
+            ..Projects::default()
+        });
+        record.save(&accepted).unwrap();
+        let accepted = SettingsCheck::load(&record).await;
+
+        shop.mcp.write = Some(true);
+        orders.safety = SafetyLevel::Normal;
+        let pulled = project("Pulled", true);
+        let files = files(vec![shop, pulled], &[orders]);
+        let load =
+            |slug| ServedProject::load(&files.projects, &files.data_sources, &accepted, slug);
+
+        let served = load("shop").unwrap();
+        assert!(!served.changes.any());
+        assert_eq!(served.data_sources[0].safety, SafetyLevel::ReadOnly);
+        assert!(matches!(
+            load("pulled"),
+            Err(StartError::NotAccepted { slug }) if slug == "pulled"
+        ));
+    }
+
     #[test]
     fn serves_an_engine_without_a_read_only_mode_only_through_an_mcp_login() {
         let shop = project("Shop", true);
@@ -412,7 +483,7 @@ mod tests {
             &[guarded.clone(), sql_server("unguarded", guarded.project)],
         );
 
-        let served = ServedProject::load(&files.projects, &files.data_sources, "shop").unwrap();
+        let served = load(&files, "shop").unwrap();
 
         assert_eq!(served.data_source("guarded"), Some(&guarded));
         assert!(served.data_source("unguarded").is_none());
@@ -434,7 +505,7 @@ mod tests {
         let data_sources = SafetyLevel::ALL
             .map(|safety| with_safety(&safety.display_name().to_lowercase(), shop.id, safety));
         let files = files(vec![shop], &data_sources);
-        ServedProject::load(&files.projects, &files.data_sources, "shop").unwrap()
+        load(&files, "shop").unwrap()
     }
 
     #[test]
@@ -495,7 +566,7 @@ mod tests {
             &[with_safety("archive", shop.id, SafetyLevel::ReadOnly)],
         );
 
-        let served = ServedProject::load(&files.projects, &files.data_sources, "shop").unwrap();
+        let served = load(&files, "shop").unwrap();
 
         let archive = served.data_source("archive").unwrap();
         assert!(served.changes_on(archive).is_err());
@@ -508,7 +579,7 @@ mod tests {
         closed.mcp.read = Some(false);
         let files = files(vec![project("Hidden", false), closed], &[]);
 
-        let start = |slug| ServedProject::load(&files.projects, &files.data_sources, slug);
+        let start = |slug| load(&files, slug);
 
         assert!(matches!(
             start("nope"),

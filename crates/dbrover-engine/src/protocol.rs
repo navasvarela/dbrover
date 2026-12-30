@@ -27,7 +27,7 @@ use dbrover_store::{
 
 use crate::{
     DumpDone, DumpFailure, DumpFileFound, DumpProgress, DumpRun, DumpRunId, DumpStart, Export,
-    ExportAll, ExportProgramRequest, HostKey, InstalledUpdate, Noticed, PasswordNeeded,
+    ExportAll, ExportProgramRequest, HeldBack, HostKey, InstalledUpdate, Noticed, PasswordNeeded,
     ProgramFailure, ProgramId, ProgramLine, ProgramOutput, ProgramPaths, ProgramQuery,
     ProgramRequest, Release, RestoreDone, RestoreRun, SettingsToReview, WatchedFile,
 };
@@ -1149,6 +1149,10 @@ pub enum Event {
     },
     /// The answer to [`Command::AcceptSettings`]: connecting uses the settings from now on.
     SettingsAccepted(DataSourceId),
+    /// `data_sources.toml` or `projects.toml`, changed outside DbRover, now allows more than the
+    /// user agreed to, or no longer does. Replaces the last one sent; nothing is held back until
+    /// the first. Saving a data source in its dialog, or a project's MCP settings, agrees.
+    HeldBack(HeldBack),
     /// The answer to [`Command::TrustHostKey`]: whether `known_hosts` now holds the key.
     HostKeyTrusted {
         data_source: DataSourceId,

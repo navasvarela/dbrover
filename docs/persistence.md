@@ -66,6 +66,24 @@ them wherever a connection is opened: the app asks, and `dbrover mcp`, `dbrover 
 The whole configuration is kept, rather than the parts compared or a hash of them, so the prompt can
 show the old value beside the new one, and comparing one more part later asks nobody again.
 
+The same file keeps how strict the user left two other things, since a pulled file could loosen
+them unseen:
+
+- `[safety]`, the strictest safety level each data source has had since the user last chose one.
+  Levels compare in `SafetyLevel`'s order; Normal, the least strict, isn't written.
+- `[mcp]`, what the user lets MCP clients do in each project (`McpGrant`: on or off, and every
+  permission and limit with the defaults applied).
+
+After each command the engine takes in whatever the files made stricter, so a level that was
+Read-only for one pull stays so after the next. What they made looser is held back: `Registry`
+hands out every data source at the kept level, and `dbrover mcp` serves the strictest of the two
+grants. The engine sends the app `Event::HeldBack` when that changes; saving the data source's
+dialog, or the project's page, agrees. The settings files themselves are left as they are, and what
+another change writes back is the file's own level for every other entry.
+
+A project that isn't in `[mcp]` is off, so a pulled or imported one waits for the user. The section
+is started, like the rest of the file, with the projects the app finds.
+
 `settings_folder.toml` holds the folder chosen in Settings › Files (`folder`), and, until the
 next start has copied the current settings there, the folder to copy them from (`copy_from`).
 DbRover writes it as it quits after a switch, and removes it when the user goes back to the

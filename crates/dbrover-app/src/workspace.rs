@@ -5,8 +5,7 @@ mod panes;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use dbrover_core::DataSource;
-use dbrover_core::{DataSourceId, SourceColor};
+use dbrover_core::{DataSource, DataSourceId, ProjectId, SourceColor};
 use dbrover_engine::ConsoleId;
 use dbrover_store::{
     ConsoleKey, CustomAction, DiagramKey, McpPermissions, Project, ReportName, Snippet,
@@ -480,6 +479,8 @@ pub struct Panels<'a> {
     pub command_runs: &'a CommandRuns,
     /// The MCP defaults as saved, which projects' settings start from.
     pub mcp_defaults_saved: &'a McpPermissions,
+    /// What `projects.toml` allows MCP clients that the user hasn't agreed to.
+    pub mcp_held_back: &'a BTreeMap<ProjectId, Vec<&'static str>>,
     pub lint: &'a LintOptions,
     pub recent_completions: &'a RecentCompletions,
     /// What the user asked of each console this frame.
@@ -602,6 +603,7 @@ impl TabViewer for Panels<'_> {
                     projects: self.projects,
                     data_sources: self.data_sources,
                     mcp_defaults: self.mcp_defaults_saved,
+                    mcp_held_back: self.mcp_held_back,
                     folder: self.folder_in_use,
                 },
                 self.settings_actions,

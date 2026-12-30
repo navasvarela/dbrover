@@ -57,8 +57,8 @@ pub struct McpConfig {
     pub known_hosts: PathBuf,
     /// The password commands the user trusted in the app, the only ones the server runs.
     pub trusted_commands: TrustedCommandsFile,
-    /// The data sources' settings the user accepted in the app; one that leads elsewhere isn't
-    /// connected to.
+    /// The settings the user accepted in the app: a data source that leads elsewhere isn't
+    /// connected to, and a looser permission or safety level isn't used.
     pub accepted_settings: AcceptedSettingsFile,
     /// Lists and runs the settings folder's reports; `None` leaves the project without any.
     pub reports: Option<Arc<dyn ReportRunner>>,
@@ -115,7 +115,8 @@ where
     R: AsyncRead + Send + Unpin + 'static,
     W: AsyncWrite + Send + Unpin + 'static,
 {
-    let project = ServedProject::load(&config.projects, &config.data_sources, slug)
+    let settings = SettingsCheck::load(&config.accepted_settings).await;
+    let project = ServedProject::load(&config.projects, &config.data_sources, &settings, slug)
         .map_err(|error| ServeError::Start(Box::new(error)))?;
     let allowed = project.changes.names();
     tracing::info!(
@@ -138,7 +139,7 @@ where
         secrets: config.secrets,
         tunnels: Tunnels::new(config.known_hosts),
         commands,
-        settings: SettingsCheck::load(&config.accepted_settings).await,
+        settings,
     };
     let connections = Connections::new(access, &project.data_sources);
     connections.sweep_idle();
