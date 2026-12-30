@@ -1,5 +1,5 @@
 use dbrover_core::{DataSource, DataSourceId, ManagedService, ProjectId, SourceColor};
-use dbrover_engine::{Event, SessionState};
+use dbrover_engine::{Event, HeldBack, SessionState};
 use dbrover_store::{McpPermissions, Project};
 
 use crate::catalog_tree::CatalogTree;
@@ -12,6 +12,8 @@ pub struct AppState {
     pub projects: ProjectList,
     /// What projects allow MCP clients when they don't say otherwise.
     pub mcp_defaults: McpPermissions,
+    /// What the settings files allow that the user hasn't agreed to.
+    pub held_back: HeldBack,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +167,7 @@ impl AppState {
             Event::ProjectSaved(project) => self.projects.upsert(project),
             Event::ProjectDeleted(id) => self.projects.remove(*id),
             Event::McpDefaultsSaved(defaults) => self.mcp_defaults = defaults.clone(),
+            Event::HeldBack(held_back) => self.held_back = held_back.clone(),
             Event::SessionChanged { id, state } => {
                 if let Some(entry) = self.data_sources.entry_mut(*id) {
                     entry.set_session(state);

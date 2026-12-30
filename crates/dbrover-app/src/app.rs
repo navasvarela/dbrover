@@ -1782,7 +1782,9 @@ impl DbRoverApp {
             }
             ExplorerAction::Edit(id) => {
                 if let Some(entry) = self.state.data_source(id) {
-                    self.data_source_dialog = Some(DataSourceDialog::edit(&entry.data_source));
+                    let looser = self.state.held_back.safety.get(&id).copied();
+                    self.data_source_dialog =
+                        Some(DataSourceDialog::edit(&entry.data_source, looser));
                 }
             }
             ExplorerAction::Delete(id) => {
@@ -4047,6 +4049,7 @@ impl eframe::App for DbRoverApp {
                     custom_files: &self.custom_files,
                     command_runs: &self.command_runs,
                     mcp_defaults_saved: &self.state.mcp_defaults,
+                    mcp_held_back: &self.state.held_back.mcp,
                     lint: &lint,
                     recent_completions,
                     console_actions: &mut console_actions,
@@ -4281,6 +4284,7 @@ mod tests {
     mod find;
     mod generate_ddl;
     mod grid;
+    mod held_back;
     mod history;
     mod menus;
     mod modify_table;

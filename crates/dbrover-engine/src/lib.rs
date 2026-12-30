@@ -61,7 +61,7 @@ mod tunnels;
 mod updater;
 mod value_files;
 
-pub use accepted_settings::{SettingsCheck, SettingsToReview};
+pub use accepted_settings::{HeldBack, SettingsCheck, SettingsToReview};
 pub use data_search::{
     BilledCost, PlannedTable, SearchEnd, SearchLimits, SearchPlan, SearchQuestion, SearchRequest,
     TABLE_TIME_LIMIT, TableOutcome, TableSearched,

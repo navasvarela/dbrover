@@ -174,6 +174,19 @@ A run from `run_report` is kept with the report's [runs](reports.md#runs), marke
 `activity = true`; an older DbRover, from before the setting, refuses a `projects.toml` that
 has it, so switch it off before going back to one.
 
+### When permissions change outside DbRover
+
+A `git pull`, a synced folder or an edit by hand can change what `projects.toml` allows. What it
+allows less of applies the next time a server starts. What it allows more of (a permission, more
+rows, a longer timeout, more schemas, or using a project at all) waits for you: the server goes on
+as before, says so in its log, and doesn't start for a project you haven't allowed. The project's
+page in Settings lists what is waiting; **Allow** agrees to it, and so does changing anything else
+on the page. An imported project waits the same way.
+
+What you agreed to is kept on each computer, in `accepted_settings.toml` in the
+[data folder](files.md). A computer that has never run the app has none, and uses `projects.toml`
+as it is.
+
 A running server keeps the settings it started with. After changing them, restart the server:
 most clients have a button for it, or restart the client.
 
@@ -354,6 +367,10 @@ The client's log for the server shows what DbRover said when it stopped:
   slug. The message lists the slugs there are. Copy the configuration again.
 - **"… is not allowed for MCP clients"**: switch on **Allow MCP clients to use this project** on
   the project's page in Settings, as in step 1.
+- **"nobody has agreed to that on this computer"**: `projects.toml` was changed outside DbRover,
+  or the project was imported. Choose **Allow** on the project's page in Settings, then restart
+  the server. See [When permissions change outside
+  DbRover](#when-permissions-change-outside-dbrover).
 - **"the MCP login … has no saved password"**: set the **MCP password** in the data source's
   dialog.
 - **"the password command isn't trusted to run yet"**: the data source gets its password

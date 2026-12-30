@@ -15,6 +15,7 @@ mod report_defaults;
 mod search;
 mod setting;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use dbrover_core::{DataSource, ProjectId};
@@ -100,6 +101,8 @@ pub struct SettingsView<'a> {
     pub data_sources: &'a DataSources,
     /// The MCP defaults as saved, which each project's settings start from.
     pub mcp_defaults: &'a McpPermissions,
+    /// What `projects.toml` allows MCP clients in each project that the user hasn't agreed to.
+    pub mcp_held_back: &'a BTreeMap<ProjectId, Vec<&'static str>>,
     /// The settings folder in use; unknown in tests that don't give one.
     pub folder: Option<&'a FolderInUse>,
 }
@@ -392,6 +395,7 @@ impl SettingsTab {
         let project_view = ProjectView {
             project,
             defaults: view.mcp_defaults,
+            held_back: view.mcp_held_back.get(&id).map_or(&[], Vec::as_slice),
             members,
         };
         self.projects.show(ui, &project_view, actions);

@@ -123,6 +123,8 @@ impl ProjectEditors {
 pub struct ProjectView<'a> {
     pub project: &'a Project,
     pub defaults: &'a McpPermissions,
+    /// What the project allows that MCP clients can't do until the user agrees.
+    pub held_back: &'a [&'static str],
     pub members: Vec<&'a DataSource>,
 }
 
@@ -189,6 +191,15 @@ impl ProjectEditors {
             widgets::status(ui, icons::X_CIRCLE, palette.error, &error);
             ui.add_space(8.0);
         }
+        if !view.held_back.is_empty() && held_back_note(ui, view.held_back) {
+            // Saving what the page shows is how the user agrees to it.
+            editor.in_flight += 1;
+            actions.push(SettingsAction::SaveProject {
+                id: project.id,
+                mcp_enabled: editor.shown.enabled,
+                overrides: editor.shown.overrides.clone(),
+            });
+        }
         let mut choice = editor.shown.clone();
         form::section(ui, "MCP clients", |ui| {
             form::card(ui, |rows| {
@@ -227,6 +238,28 @@ impl ProjectEditors {
             });
         }
     }
+}
+
+/// Says what waits for the user to agree, and returns whether they chose Allow.
+fn held_back_note(ui: &mut Ui, held_back: &[&'static str]) -> bool {
+    let palette = Palette::for_visuals(ui.visuals());
+    let text = format!(
+        "projects.toml allows MCP clients more than you agreed to on this computer: {}. They \
+         can't until you allow it here.",
+        held_back.join(", ")
+    );
+    let allow = ui
+        .horizontal_top(|ui| {
+            ui.label(widgets::glyph(icons::WARNING).color(palette.warning));
+            ui.vertical(|ui| {
+                ui.add(Label::new(RichText::new(text).color(palette.warning)).wrap());
+                ui.button("Allow").clicked()
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(8.0);
+    allow
 }
 
 /// A permission's switch, starting at the default.

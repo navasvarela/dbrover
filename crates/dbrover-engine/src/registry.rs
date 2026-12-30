@@ -1,8 +1,11 @@
-use dbrover_core::{DataSource, DataSourceId, DdlRules, ProjectId, describe_error};
+use std::collections::BTreeMap;
+
+use dbrover_core::{DataSource, DataSourceId, DdlRules, ProjectId, SafetyLevel, describe_error};
 use dbrover_store::{DataSourceFile, FileVersion, Snapshot, StoreError};
 use tokio::task::JoinError;
 
 use crate::Event;
+use crate::accepted_settings::SettingsCheck;
 use crate::outside_changes::{EntryChanges, Noticed, entry_changes};
 
 #[derive(Debug, thiserror::Error)]
@@ -22,8 +25,13 @@ pub(crate) enum RegistryError {
 /// Every change is applied to what the file holds when it is made, read again just before:
 /// another program's change to the file (a `git pull`) is taken in first, and the one entry
 /// being changed goes on top of it, so the other entries survive.
+///
+/// It hands out each data source [at the safety level the user left it at](SettingsCheck), so
+/// nothing in the engine or the app acts on a looser one another program wrote.
 pub(crate) struct Registry {
     file: DataSourceFile,
+    settings: SettingsCheck,
+    /// The data sources as the file has them.
     state: State,
     /// What another program changed in the file, since the engine last asked.
     outside: Option<OutsideChanges>,
@@ -51,7 +59,7 @@ pub(crate) enum OutsideChanges {
 }
 
 impl Registry {
-    pub(crate) async fn load(file: DataSourceFile) -> Self {
+    pub(crate) async fn load(file: DataSourceFile, settings: SettingsCheck) -> Self {
         let state = match read(&file).await {
             Ok(snapshot) => State::Loaded {
                 data_sources: snapshot.value,
@@ -65,6 +73,7 @@ impl Registry {
         };
         Self {
             file,
+            settings,
             state,
             outside: None,
         }
@@ -73,22 +82,49 @@ impl Registry {
     /// The event that tells the UI what was loaded.
     pub(crate) fn loaded_event(&self) -> Event {
         match &self.state {
-            State::Loaded { data_sources, .. } => Event::DataSourcesLoaded(data_sources.clone()),
+            State::Loaded { data_sources, .. } => {
+                Event::DataSourcesLoaded(self.held(data_sources.clone()))
+            }
             State::Unavailable { reason } => Event::DataSourcesUnavailable {
                 error: reason.clone(),
             },
         }
     }
 
-    pub(crate) fn get(&self, id: DataSourceId) -> Option<&DataSource> {
-        match &self.state {
-            State::Loaded { data_sources, .. } => data_sources.iter().find(|ds| ds.id == id),
-            State::Unavailable { .. } => None,
-        }
+    pub(crate) fn get(&self, id: DataSourceId) -> Option<DataSource> {
+        let data_sources = self.as_in_file().ok()?;
+        let data_source = data_sources.iter().find(|ds| ds.id == id)?;
+        Some(self.settings.at_accepted_safety(data_source.clone()))
+    }
+
+    fn held(&self, data_sources: Vec<DataSource>) -> Vec<DataSource> {
+        data_sources
+            .into_iter()
+            .map(|data_source| self.settings.at_accepted_safety(data_source))
+            .collect()
+    }
+
+    /// The safety levels in the file that are looser than the user left them.
+    pub(crate) fn looser_levels(&self) -> BTreeMap<DataSourceId, SafetyLevel> {
+        self.as_in_file()
+            .unwrap_or_default()
+            .iter()
+            .filter(|data_source| {
+                let held = self.settings.at_accepted_safety((*data_source).clone());
+                held.safety != data_source.safety
+            })
+            .map(|data_source| (data_source.id, data_source.safety))
+            .collect()
     }
 
     /// Every data source, or why `data_sources.toml` can't be used.
-    pub(crate) fn data_sources(&self) -> Result<&[DataSource], RegistryError> {
+    pub(crate) fn data_sources(&self) -> Result<Vec<DataSource>, RegistryError> {
+        Ok(self.held(self.as_in_file()?.to_vec()))
+    }
+
+    /// Every data source with the file's own safety level, or why `data_sources.toml` can't be
+    /// used.
+    pub(crate) fn as_in_file(&self) -> Result<&[DataSource], RegistryError> {
         match &self.state {
             State::Loaded { data_sources, .. } => Ok(data_sources),
             State::Unavailable { reason } => Err(RegistryError::Unavailable(reason.clone())),
@@ -96,13 +132,22 @@ impl Registry {
     }
 
     pub(crate) fn ensure_available(&self) -> Result<(), RegistryError> {
-        self.data_sources().map(|_| ())
+        self.as_in_file().map(|_| ())
     }
 
     /// What another program changed in the file since the last call, found by a save or by
     /// [`look_again`](Self::look_again).
     pub(crate) fn take_outside_changes(&mut self) -> Option<OutsideChanges> {
-        self.outside.take()
+        match self.outside.take()? {
+            OutsideChanges::Entries {
+                mut changes,
+                noticed,
+            } => {
+                changes.saved = self.held(changes.saved);
+                Some(OutsideChanges::Entries { changes, noticed })
+            }
+            OutsideChanges::Readable => Some(OutsideChanges::Readable),
+        }
     }
 
     /// Reads the file again if another program changed it. A file that can't be read now is
@@ -193,7 +238,9 @@ impl Registry {
                 Some(data_source.clone())
             })
             .await?;
-        updated.ok_or(RegistryError::Unknown)
+        updated
+            .map(|data_source| self.settings.at_accepted_safety(data_source))
+            .ok_or(RegistryError::Unknown)
     }
 
     /// Moves every data source in `project` to no project, saves the file, and returns the
@@ -202,17 +249,19 @@ impl Registry {
         &mut self,
         project: ProjectId,
     ) -> Result<Vec<DataSource>, RegistryError> {
-        self.update(|data_sources| {
-            data_sources
-                .iter_mut()
-                .filter(|ds| ds.project == Some(project))
-                .map(|data_source| {
-                    data_source.project = None;
-                    data_source.clone()
-                })
-                .collect()
-        })
-        .await
+        let moved = self
+            .update(|data_sources| {
+                data_sources
+                    .iter_mut()
+                    .filter(|ds| ds.project == Some(project))
+                    .map(|data_source| {
+                        data_source.project = None;
+                        data_source.clone()
+                    })
+                    .collect()
+            })
+            .await?;
+        Ok(self.held(moved))
     }
 
     /// Reads the file, takes in what another program changed, applies `change` on top, and

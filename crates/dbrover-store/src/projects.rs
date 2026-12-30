@@ -17,6 +17,7 @@ use crate::file_version::{
     CheckedWrite, FileVersion, Snapshot, read_versioned, write_if_unchanged,
 };
 use crate::in_place::{Header, InPlaceError, edit_in_place};
+use crate::mcp_grant::McpGrant;
 
 const HEADER: Header = Header {
     current: "\
@@ -250,7 +251,7 @@ impl From<SchemaScope> for SchemaScopeText {
 }
 
 /// A positive duration, written the way people say it: `"30s"`, `"2m"`, `"1m 30s"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct StatementTimeout(Duration);
 
@@ -395,6 +396,14 @@ impl Projects {
     /// What MCP clients may do in `project`: its overrides on top of the defaults.
     pub fn mcp_permissions(&self, project: &Project) -> McpPermissions {
         project.mcp.apply_to(&self.mcp_defaults)
+    }
+
+    /// Whether MCP clients may use `project`, and what they may do there.
+    pub fn mcp_grant(&self, project: &Project) -> McpGrant {
+        McpGrant {
+            enabled: project.mcp_enabled,
+            permissions: self.mcp_permissions(project),
+        }
     }
 
     /// A slug for a new project called `name` that no project has yet.

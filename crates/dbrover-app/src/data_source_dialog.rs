@@ -60,6 +60,9 @@ pub struct DataSourceDialog {
     id: DataSourceId,
     is_new: bool,
     form: DataSourceForm,
+    /// The safety level in `data_sources.toml`, when it was made looser than the one the form
+    /// starts from other than in this dialog.
+    looser_safety: Option<SafetyLevel>,
     status: Status,
 }
 
@@ -85,6 +88,7 @@ impl DataSourceDialog {
                 project,
                 ..DataSourceForm::new(driver)
             },
+            looser_safety: None,
             status: Status::Editing,
         }
     }
@@ -100,11 +104,12 @@ impl DataSourceDialog {
         }
     }
 
-    pub fn edit(data_source: &DataSource) -> Self {
+    pub fn edit(data_source: &DataSource, looser_safety: Option<SafetyLevel>) -> Self {
         Self {
             id: data_source.id,
             is_new: false,
             form: DataSourceForm::from_data_source(data_source),
+            looser_safety,
             status: Status::Editing,
         }
     }
@@ -197,6 +202,9 @@ impl DataSourceDialog {
             color_picker(ui, &mut self.form.color);
             ui.end_row();
             safety_rows(ui, &mut self.form);
+            if let Some(looser) = self.looser_safety {
+                looser_safety_row(ui, self.form.safety, looser);
+            }
             service_rows(ui, &mut self.form);
             let created = self.connection_rows(ui);
             // Only where `dbrover mcp` can serve the engine; elsewhere it would never be used.
@@ -1881,6 +1889,26 @@ fn safety_rows(ui: &mut Ui, form: &mut DataSourceForm) {
         );
         ui.end_row();
     }
+}
+
+/// Why the form's level isn't the one in the file, until another is chosen.
+fn looser_safety_row(ui: &mut Ui, shown: SafetyLevel, looser: SafetyLevel) {
+    if shown <= looser {
+        return;
+    }
+    let palette = &Palette::for_visuals(ui.visuals());
+    let note = format!(
+        "data_sources.toml says {}. DbRover keeps {} until you choose another level here.",
+        looser.display_name(),
+        shown.display_name()
+    );
+    ui.label("");
+    ui.scope(|ui| {
+        // As wide as the fields: a line of its own would widen the whole dialog.
+        ui.set_max_width(FIELD_WIDTH);
+        ui.add(egui::Label::new(RichText::new(note).small().color(palette.warning)).wrap());
+    });
+    ui.end_row();
 }
 
 /// "None" and one swatch per [`SourceColor`], like radio buttons.
