@@ -177,7 +177,8 @@ flowchart LR
     S --> K[smoke test:<br/>dbrover --version]
     L --> K
     S2 --> K
-    K --> R[draft GitHub release:<br/>artifacts, SHA256SUMS, notes]
+    K --> U[sign the update packages<br/>with the update key]
+    U --> R[draft GitHub release:<br/>artifacts, SHA256SUMS, notes]
     R --> P[human publishes,<br/>which tags vX.Y.Z]
     P --> H[bump the Homebrew cask,<br/>PR to winget-pkgs]
 ```
@@ -209,12 +210,21 @@ flowchart LR
    which is a known source of flaky runs on GitHub's macOS runners. A plain `hdiutil create`
    of a folder with the app and an Applications shortcut works; only the custom Finder window
    layout is lost.
+
+   What makes the packages is pinned, so a package changes only when this repository does:
+   - Every action, in every workflow, is named by its commit, with the version in a comment. To
+     move one, replace both.
+   - `.github/actions/cargo-packager` compiles `cargo-packager` from crates.io with its own lock
+     file.
+   - `packaging/tools/fetch.sh` downloads the AppImage and NSIS tools `cargo-packager` would
+     otherwise fetch itself, and checks them against `packaging/tools/SHA256SUMS`. The job fails
+     if `cargo-packager` then downloads another.
 4. **Sign** when the signing secrets are configured, and skip with a note in the release
    otherwise. macOS: Developer ID signing, then notarization with `notarytool` and stapling.
    Windows: Authenticode, planned for after the app's rename (see
-   [Signing the Windows installer](#signing-the-windows-installer)). Separately, every update
-   package, the Windows installer included, is signed with the update key (see
-   [R3](#r3--updates)).
+   [Signing the Windows installer](#signing-the-windows-installer)). Separately, once every
+   package has passed its smoke test, a job of its own signs the update packages, the Windows
+   installer included, with the update key (see [R3](#r3--updates)).
 5. **Smoke test** every packaged artifact on its own runner by starting the binary inside it
    with `--version`, a new flag that prints the version and exits before opening a window. It
    catches broken bundles, missing libraries and a binary that won't start, cheaply. The Windows
@@ -525,6 +535,10 @@ checks for open transactions and starts the new copy:
   - The private key and its password are the repository secrets
     `CARGO_PACKAGER_SIGN_PRIVATE_KEY` and `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD`, and a
     backup is kept outside GitHub.
+  - Only the release workflow's `sign` job gets them, and only for a release. It builds nothing:
+    `packaging/signing/sign-updates.sh` signs with Ubuntu's `minisign`, then checks each
+    signature against the public key. Pull requests and dry runs sign with
+    `packaging/signing/throwaway.key` instead, which DbRover doesn't trust.
   - The public key is `UPDATE_PUBLIC_KEY` in `crates/dbrover-app/src/updates.rs`. A package with
     another signature is refused before anything is replaced.
   - **Rotating the key** means shipping the new public key in a release signed with the old

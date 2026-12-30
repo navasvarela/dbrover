@@ -1,0 +1,16 @@
+name: cargo-packager
+description: Compiles cargo-packager from crates.io and puts it on PATH.
+runs:
+  using: composite
+  steps:
+    # Compiled, with the dependencies its own lock file pins, because a version on crates.io
+    # never changes. The prebuilt copy taiki-e/install-action finds is QuickInstall's, whose
+    # 0.11.8 was replaced on 2026-12-14, so a checksum of it would fail a later release.
+    #
+    # packaging/tools/fetch.sh has the tools this version looks for: check it when moving on.
+    - shell: bash
+      env:
+        VERSION: 0.11.8
+      run: |
+        cargo install --locked --root "$RUNNER_TEMP/cargo-packager" "cargo-packager@$VERSION"
+        echo "$RUNNER_TEMP/cargo-packager/bin" >> "$GITHUB_PATH"

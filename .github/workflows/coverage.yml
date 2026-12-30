@@ -35,15 +35,16 @@ jobs:
     # workspace's tests in about 15 minutes.
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
+          toolchain: stable
           components: llvm-tools-preview
       # No Rust cache. ci.yml's caches hold uninstrumented builds, which cargo-llvm-cov can't
       # reuse (it builds into target/llvm-cov-target with `-C instrument-coverage` on every
       # crate), and a cache of its own took 1.2 GB of GitHub's 10 GB per repository, which
       # pushed ci.yml's `check` caches out. Nothing waits for this job, so it builds cold.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov@0.9.1
       # From here to the database servers, as in ci.yml's `check` on Linux.
@@ -95,7 +96,7 @@ jobs:
             echo '```'
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: coverage/
