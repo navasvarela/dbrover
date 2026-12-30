@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use common::{MemorySecrets, TestEngine};
 use dbrover_core::{
-    ConnectionConfig, DataSource, DataSourceId, DdlRules, DuckDbConfig, DuckDbDatabase, GcsBucket,
-    GoogleCloudSignIn, ObjectStorage, Password, PasswordCommand, PostgresConfig, RedisConfig,
-    SafetyLevel, ServerConfig, TlsMode, describe_error,
+    BigQueryConfig, ConnectionConfig, DataSource, DataSourceId, DdlRules, DuckDbConfig,
+    DuckDbDatabase, GcsBucket, GoogleCloudSignIn, ObjectStorage, Password, PasswordCommand,
+    PostgresConfig, RedisConfig, SafetyLevel, ServerConfig, TlsMode, describe_error,
 };
 use dbrover_engine::{
     Command, Event, PasswordCommands, PasswordKept, PasswordNeeded, PasswordUpdate, ProcessRunner,
@@ -331,6 +331,42 @@ fn a_new_data_source_asks_only_if_a_password_is_already_saved_for_it() {
     let error = connect(&mut engine, without.id);
     assert!(error.starts_with("a password is needed"), "{error}");
     assert!(!stand_in.was_reached());
+    engine.shut_down();
+}
+
+/// The credentials file isn't there, so a connection that gets as far as signing in stops at it,
+/// before anything is sent.
+#[test]
+fn a_new_data_source_asks_before_a_cloud_accounts_token_leaves_its_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("reader.json");
+    let bigquery = |endpoint: &str| {
+        data_source(ConnectionConfig::BigQuery(BigQueryConfig {
+            project: "shop".to_owned(),
+            endpoint: endpoint.to_owned(),
+            sign_in: GoogleCloudSignIn::CredentialsFile {
+                credentials_file: missing.clone(),
+            },
+            ..BigQueryConfig::default()
+        }))
+    };
+    let googles = bigquery("https://bigquery.googleapis.com");
+    let elsewhere = bigquery("https://bigquery.invalid");
+    let mut engine = start(dir.path(), &[], Arc::default());
+    engine.send(Command::ApplyImport(ImportPlan {
+        projects: Vec::new(),
+        data_sources: vec![googles.clone(), elsewhere.clone()],
+    }));
+    engine.expect(Event::DataSourceSaved(googles.clone()));
+    engine.expect(Event::DataSourceSaved(elsewhere.clone()));
+    engine.expect(Event::ImportApplied(Ok(())));
+
+    let error = connect(&mut engine, googles.id);
+    assert!(error.contains("reader.json"), "{error}");
+    expect_review(&mut engine, &elsewhere, None);
+    accept(&mut engine, &elsewhere);
+    let error = connect(&mut engine, elsewhere.id);
+    assert!(error.contains("reader.json"), "{error}");
     engine.shut_down();
 }
 

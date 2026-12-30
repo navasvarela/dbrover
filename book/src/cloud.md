@@ -83,6 +83,24 @@ offer TLS. Two cases need no change:
   [Cloud SQL Auth Proxy](google-cloud.md#cloud-sql) listens without TLS and encrypts the rest of
   the way itself. MySQL needs TLS there too, since its IAM users' plugin sends the token as it is.
 
+### Where a token goes
+
+A token is sent to the data source's host, whoever runs it. So the first time you connect to a
+data source that came from an import or a pull, DbRover [asks
+first](data-sources.md#when-settings-change-outside-dbrover) if it would send your account's
+token to a host that isn't, by its name, the provider's own:
+
+| Token | Sent without asking to |
+| --- | --- |
+| Google Cloud: Cloud SQL, BigQuery, Cloud Storage | `*.sql.goog`, `*.googleapis.com` |
+| Microsoft Entra ID: databases, Azure Storage, Azure Databricks | Azure's own hosts, such as `*.database.windows.net`, `*.postgres.database.azure.com`, `*.blob.core.windows.net` and `*.azuredatabricks.net` |
+| Amazon Redshift's credentials | `*.redshift.amazonaws.com`, `*.redshift-serverless.amazonaws.com` |
+| A Snowflake key pair's | `*.snowflakecomputing.com`, `*.snowflakecomputing.cn` |
+
+A server on your own computer, such as the Cloud SQL Auth Proxy, doesn't ask either. A Cloud SQL
+instance given by its IP address does, once, as does any of these through an SSH tunnel. AWS's
+other sign-ins never ask: what DbRover sends is signed for the one host it goes to.
+
 ### In `data_sources.toml`
 
 The choice is saved as `cloud_sign_in`, beside the other settings, with only what you set:

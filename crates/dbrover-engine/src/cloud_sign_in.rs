@@ -4,7 +4,6 @@
 //! credentials API names the database user the password is for (C7b).
 
 use std::collections::HashMap;
-use std::net::IpAddr;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use dbrover_cloud::TokenCache;
@@ -15,7 +14,7 @@ use dbrover_cloud::rds::{self, RdsDatabase};
 use dbrover_cloud::redshift::{self, RedshiftDatabase, RedshiftError};
 use dbrover_core::{
     AzureTool, CloudSignIn, DriverError, DriverKind, Password, RedshiftSignIn, RedshiftSignInError,
-    ServerConfig, TlsMode,
+    ServerConfig, TlsMode, is_this_computer,
 };
 
 use crate::environment::ProcessEnvironment;
@@ -32,6 +31,12 @@ pub enum CloudSignInError {
          plain text: set TLS to require or verify-full"
     )]
     NeedsTls,
+    #[error(
+        "{} has no sign-in with a cloud account; take cloud_sign_in out of the data source's \
+         settings",
+        .0.display_name()
+    )]
+    NotOnThisEngine(DriverKind),
     #[error(transparent)]
     Aws(#[from] AwsError),
     #[error(transparent)]
@@ -78,14 +83,18 @@ pub(crate) struct DatabaseLogin {
 ///
 /// # Errors
 ///
-/// [`CloudSignInError::NeedsTls`], before anything is asked for, when the token could cross the
-/// network in plain text; otherwise [`CloudSignInError`] with the provider's reason when no
-/// token can be had.
+/// Before anything is asked for, [`CloudSignInError::NotOnThisEngine`] when no service of the
+/// engine takes the provider's tokens, and [`CloudSignInError::NeedsTls`] when the token could
+/// cross the network in plain text; otherwise [`CloudSignInError`] with the provider's reason
+/// when no token can be had.
 pub(crate) async fn login(
     sign_in: &CloudSignIn,
     server: &ServerConfig,
     driver: DriverKind,
 ) -> Result<DatabaseLogin, CloudSignInError> {
+    if !driver.cloud_providers().contains(&sign_in.provider()) {
+        return Err(CloudSignInError::NotOnThisEngine(driver));
+    }
     if !is_this_computer(&server.host) && !always_encrypts(&server.tls, driver) {
         return Err(CloudSignInError::NeedsTls);
     }
@@ -102,16 +111,6 @@ pub(crate) async fn login(
         user: None,
         password: password(sign_in, server, driver).await?,
     })
-}
-
-/// Whether `host` is the computer the connection is made from. The Cloud SQL Auth Proxy listens
-/// there without TLS, and encrypts what it sends on. Through an SSH tunnel it is the SSH server,
-/// and SSH encrypts the way to it.
-fn is_this_computer(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
 }
 
 /// Whether `driver` sends a password over TLS or not at all, whatever the server says it can do.
@@ -214,23 +213,33 @@ async fn password(
 
 #[cfg(test)]
 mod tests {
+    use dbrover_core::CloudProvider;
+
     use super::*;
 
-    #[test]
-    fn only_this_computer_is_reached_without_tls() {
-        for (host, expected) in [
-            ("localhost", true),
-            ("LocalHost", true),
-            ("127.0.0.1", true),
-            ("127.0.0.2", true),
-            ("::1", true),
-            ("10.0.0.5", false),
-            ("0.0.0.0", false),
-            ("localhost.example.com", false),
-            ("127.0.0.1.example.com", false),
-            ("", false),
+    /// Refused before a token is asked for, so nothing here signs in to anything.
+    #[tokio::test]
+    async fn an_engine_no_cloud_account_signs_in_to_gets_no_token() {
+        let server = ServerConfig {
+            host: "cache.example.com".to_owned(),
+            port: 6379.into(),
+            database: "0".to_owned(),
+            user: "ada".to_owned(),
+            tls: TlsMode::Require,
+            ssh: None,
+            password_command: None,
+            cloud_sign_in: None,
+        };
+        for (driver, provider) in [
+            (DriverKind::Redis, CloudProvider::Google),
+            (DriverKind::ClickHouse, CloudProvider::Entra),
+            (DriverKind::SqlServer, CloudProvider::Google),
         ] {
-            assert_eq!(is_this_computer(host), expected, "{host}");
+            let refused = login(&provider.default_sign_in(), &server, driver).await;
+            assert!(
+                matches!(refused, Err(CloudSignInError::NotOnThisEngine(named)) if named == driver),
+                "{driver:?}: {refused:?}"
+            );
         }
     }
 

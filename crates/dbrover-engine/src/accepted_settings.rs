@@ -34,8 +34,8 @@ impl fmt::Display for SettingsToReview {
             }
             None => {
                 "the data source is new on this computer, and connecting would send it a saved \
-                 password or an environment variable's value; connecting to it in the DbRover \
-                 app asks"
+                 password, a cloud account's token or an environment variable's value; \
+                 connecting to it in the DbRover app asks"
             }
         })
     }
@@ -69,7 +69,8 @@ impl SettingsCheck {
     /// # Errors
     ///
     /// [`SettingsToReview`] when they lead somewhere else than what was accepted, or when the
-    /// data source is new here and sends an environment variable's value.
+    /// data source is new here and sends an environment variable's value, or a cloud account's
+    /// token to a server that isn't its provider's.
     pub(crate) fn standing<'a>(
         &self,
         data_source: &'a DataSource,
@@ -87,7 +88,9 @@ impl SettingsCheck {
                 }
                 Err(needs_review(config, Some(accepted)))
             }
-            None if destination.variables().is_empty() => Ok(Standing::New(config)),
+            None if destination.variables().is_empty() && !config.sends_token_elsewhere() => {
+                Ok(Standing::New(config))
+            }
             None => Err(needs_review(config, None)),
         }
     }
