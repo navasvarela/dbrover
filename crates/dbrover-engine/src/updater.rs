@@ -16,6 +16,7 @@ use dbrover_core::describe_error;
 
 use crate::Event;
 use crate::events::EventSink;
+use crate::signed_version::{self, SignedVersionError};
 
 /// How long one request may take, the download included: the updater applies one timeout to
 /// both. Ten minutes fits a 30 MB package on a slow connection, and still ends a request that
@@ -111,6 +112,8 @@ pub enum InstallError {
     CurrentVersion(String),
     #[error("could not update DbRover")]
     Updater(#[from] cargo_packager_updater::Error),
+    #[error("the update was refused")]
+    SignedVersion(#[from] SignedVersionError),
     #[error("could not keep the downloaded installer")]
     KeepInstaller(#[source] std::io::Error),
 }
@@ -121,7 +124,8 @@ pub enum InstallError {
 ///
 /// The manifest is the `latest.json` attached to each GitHub release, which lists one signed
 /// package per platform (see `.github/workflows/release.yml`). A package whose signature doesn't
-/// match `public_key` is refused before anything is replaced.
+/// match `public_key`, or was made for another version than the manifest offers, is refused
+/// before anything is replaced.
 pub struct PackagerInstaller {
     manifest: String,
     public_key: String,
@@ -135,6 +139,25 @@ impl PackagerInstaller {
             public_key: public_key.to_owned(),
             current_version: current_version.to_owned(),
         }
+    }
+
+    /// The release the manifest offers, when it is newer than this copy and its package was
+    /// signed as that version.
+    fn find_update(&self) -> Result<Update, InstallError> {
+        let current = Version::parse(&self.current_version)
+            .map_err(|_| InstallError::CurrentVersion(self.current_version.clone()))?;
+        let manifest = Url::parse(&self.manifest).map_err(InstallError::ManifestUrl)?;
+        let config = Config {
+            endpoints: vec![manifest],
+            pubkey: self.public_key.clone(),
+            windows: None,
+        };
+        let updater = UpdaterBuilder::new(current, config)
+            .timeout(TIMEOUT)
+            .build()?;
+        let update = updater.check()?.ok_or(InstallError::NoUpdate)?;
+        signed_version::check(&update.signature, &update.version)?;
+        Ok(update)
     }
 }
 
@@ -150,18 +173,7 @@ impl UpdateInstaller for PackagerInstaller {
         if let InstallSupport::Unsupported(reason) = self.support() {
             return Err(InstallError::Unsupported(reason));
         }
-        let current = Version::parse(&self.current_version)
-            .map_err(|_| InstallError::CurrentVersion(self.current_version.clone()))?;
-        let manifest = Url::parse(&self.manifest).map_err(InstallError::ManifestUrl)?;
-        let config = Config {
-            endpoints: vec![manifest],
-            pubkey: self.public_key.clone(),
-            windows: None,
-        };
-        let updater = UpdaterBuilder::new(current, config)
-            .timeout(TIMEOUT)
-            .build()?;
-        let update = updater.check()?.ok_or(InstallError::NoUpdate)?;
+        let update = self.find_update()?;
         let downloaded = Cell::new(0_u64);
         let bytes = update.download_extended(
             |chunk, total| {
@@ -318,7 +330,52 @@ pub(crate) async fn install(installer: Arc<dyn UpdateInstaller>, events: EventSi
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+    use crate::github_stand_in::{Answer, StandIn, manifest};
+
+    /// The key the release workflow's dry runs sign with, and the signature
+    /// `packaging/signing/sign-updates.sh` made of [`PACKAGE`] with it, as
+    /// `dbrover-1.2.3-x86_64.AppImage`.
+    const PUBLIC_KEY: &str = include_str!("../../../packaging/signing/throwaway.key.pub");
+    const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVROFltUG1NZksrVitUNWcvczZ2TkZkWkNkZmkrb1JObDc5K3Q2S2hDcEozYTh3RDBOVUNzTERoSHF6UWpSc3k4MHlTUjdjVnJOOFM1NTVSY1JtVjVMbUh1MkluL2V2elFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjI5NzA1CWZpbGU6ZGJyb3Zlci0xLjIuMy14ODZfNjQuQXBwSW1hZ2UKenVXZmtRVW5vZ2dTY21odVE1dW9JS2txWTlhYzBxOHRFNkk0NzduWlFQL3VnT0hPdXN2WVZkNzUrMlNZVWViMjVPaUZWcGJmallzY2RkdlRYNWpzREE9PQo=";
+    const PACKAGE: &[u8] = b"an update\n";
+
+    /// Asks for an update of 1.0.0 when the manifest offers [`PACKAGE`] as `version`.
+    fn find_update(version: &str) -> Result<Update, InstallError> {
+        let github = StandIn::bind();
+        let latest = github.url("/latest.json");
+        let offer = manifest(version, &github.url("/package"), SIGNATURE);
+        github.serve(HashMap::from([
+            ("/latest.json", Answer::Body(offer.into_bytes())),
+            ("/package", Answer::Body(PACKAGE.to_vec())),
+        ]));
+        PackagerInstaller::new(&latest, PUBLIC_KEY, "1.0.0").find_update()
+    }
+
+    #[test]
+    fn takes_a_package_signed_as_the_version_offered() {
+        let update = find_update("1.2.3").unwrap();
+        assert_eq!(update.version, "1.2.3");
+        assert_eq!(update.download().unwrap(), PACKAGE);
+    }
+
+    #[test]
+    fn refuses_a_package_signed_as_another_version() {
+        for version in ["1.3.0", "1.2.4", "1.2.30", "11.2.3"] {
+            let refused = find_update(version).map(|update| update.version);
+            assert!(
+                matches!(
+                    refused,
+                    Err(InstallError::SignedVersion(
+                        SignedVersionError::OtherVersion { .. }
+                    ))
+                ),
+                "offered as {version}: {refused:?}"
+            );
+        }
+    }
 
     #[test]
     fn reports_each_percent_or_each_half_megabyte() {

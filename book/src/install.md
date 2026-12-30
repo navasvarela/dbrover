@@ -120,9 +120,10 @@ Check for updates…** asks at any time.
   or earlier are in this group too: install the next version from the release page once, and
   it updates itself from then on.
 
-An update that isn't signed with DbRover's key is refused before anything is replaced. On macOS,
-until DbRover's builds are signed by Apple, the first launch after an update asks again for
-access to each saved password; choose **Always Allow**.
+An update that isn't signed with DbRover's key, or was signed as another version than the one
+offered, is refused before anything is replaced. On macOS, until DbRover's builds are signed by
+Apple, the first launch after an update asks again for access to each saved password; choose
+**Always Allow**.
 
 The check sends nothing about you or your data: it reads the public list of releases. To stop
 the check at start-up, untick **Check for a new release when DbRover starts** in **View →
