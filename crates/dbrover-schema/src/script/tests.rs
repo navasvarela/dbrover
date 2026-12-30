@@ -420,3 +420,34 @@ fn a_view_that_reads_another_schema_keeps_reading_it() {
             .contains("CREATE VIEW staging.events AS\nSELECT id\n   FROM audit.events;\n")
     );
 }
+
+/// Names go into the script's comments, where a line break in one would start a statement.
+#[test]
+fn a_line_break_in_a_name_doesnt_end_a_comment() {
+    const HOSTILE: &str = "old\nDELETE FROM accounts; --";
+    let mut left = shop("staging");
+    left.tables
+        .insert(HOSTILE.to_owned(), table(HOSTILE, vec![]));
+    left.views.insert(
+        HOSTILE.to_owned(),
+        view(ViewKind::Materialized, "SELECT 1", &[]),
+    );
+    let sides = Sides {
+        left: HOSTILE.to_owned(),
+        right: HOSTILE.to_owned(),
+    };
+
+    let script = script(&left, &shop("public"), &sides)
+        .unwrap()
+        .expect("the schemas differ");
+
+    let run: Vec<&str> = dbrover_sql::split_statements(&script.sql, Dialect::Postgres)
+        .into_iter()
+        .map(|range| &script.sql[range])
+        .collect();
+    assert!(run.iter().any(|sql| sql.contains("DROP TABLE")), "{run:?}");
+    for sql in run {
+        let first = dbrover_sql::first_word(sql, Dialect::Postgres);
+        assert_ne!(first.as_deref(), Some("delete"), "{sql}");
+    }
+}

@@ -58,7 +58,7 @@ impl Schema {
                 .map(|statement| format!("{statement};"))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Err(error) => format!("-- {error}"),
+            Err(error) => dbrover_sql::line_comment(&error.to_string()),
         })
     }
 }

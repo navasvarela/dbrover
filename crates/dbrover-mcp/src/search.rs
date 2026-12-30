@@ -159,10 +159,10 @@ impl DbRoverMcp {
             })
             .sum();
         let sql = if statements.is_empty() {
-            format!(
-                "-- search_data found no row holding \u{201c}{}\u{201d}",
+            dbrover_sql::line_comment(&format!(
+                "search_data found no row holding \u{201c}{}\u{201d}",
                 args.value
-            )
+            ))
         } else {
             statements.join("\n\n")
         };
