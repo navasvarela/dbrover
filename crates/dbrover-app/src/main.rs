@@ -23,6 +23,7 @@ mod definition_tab;
 mod delete_dialog;
 mod diagram;
 mod dialog;
+mod draw_svg;
 mod dump_command;
 mod dump_dialog;
 mod explorer;
@@ -118,7 +119,7 @@ const DEFAULT_WINDOW_SIZE: [f32; 2] = [1440.0, 900.0];
 fn main() -> anyhow::Result<()> {
     // Before anything else: `--version` must work without a display, a home directory or a
     // config folder, because the release workflow smoke-tests packaged builds with it; and
-    // `mcp`, `report` and `report-worker` must not open a window.
+    // `mcp`, `report`, `report-worker` and `draw-svg` must not open a window.
     let request = version::CliRequest::parse(std::env::args().skip(1));
     if request.answer() {
         return Ok(());
@@ -140,6 +141,7 @@ fn main() -> anyhow::Result<()> {
         version::CliRequest::ReportWorker { config_dir } => {
             std::process::exit(report_worker::run(config_dir.as_deref()));
         }
+        version::CliRequest::DrawSvg => std::process::exit(draw_svg::run()),
         version::CliRequest::Invalid(problem) => {
             anyhow::bail!("{problem}\n\n{}", version::CliRequest::usage())
         }

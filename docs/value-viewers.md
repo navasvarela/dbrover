@@ -159,6 +159,11 @@ what the value is, and a **Show as** menu on the right:
   applied, so a phone's photo stands the right way up.
 - **Formats drawn** (question 4): PNG, JPEG, GIF, WebP, BMP, ICO, and SVG, drawn with the
   SVG renderer DbRover already ships, without loading anything an SVG refers to outside itself.
+  An SVG is drawn in a process of its own, `dbrover draw-svg`, started from the app's own
+  program: how much stack and memory an SVG needs can't be told before drawing it, and nothing in
+  Rust recovers from a thread that runs out of stack. The process has 20 seconds and, on Linux,
+  2 GB. One that stops without a picture is shown as an SVG that can't be drawn. Raster formats
+  are decoded in the app, whose decoders have limits.
   **Named but not drawn:** AVIF, HEIC, TIFF, PSD: the line says what it is, **Show as** offers Hex,
   and **Save…** gives the file.
 - **Images in text:** a `data:image/png;base64,…` URL, or Base64 text whose decoded first bytes

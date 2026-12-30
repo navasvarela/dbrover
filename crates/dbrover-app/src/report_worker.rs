@@ -6,7 +6,7 @@
 //! JSON Lines, ending with [`RunEvent::Finished`] or [`RunEvent::Failed`], logs to standard
 //! error, and exits. Nothing else may write to standard output.
 
-mod limits;
+pub mod limits;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;

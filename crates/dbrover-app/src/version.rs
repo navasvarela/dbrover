@@ -18,6 +18,9 @@ pub fn describe() -> String {
 /// The subcommand the app starts a report's worker with.
 pub const REPORT_WORKER: &str = "report-worker";
 
+/// The subcommand the app starts to draw an SVG from a database.
+pub const DRAW_SVG: &str = "draw-svg";
+
 /// The subcommand that runs a report from the command line (`docs/reporting.md`, RP6).
 pub const REPORT: &str = "report";
 
@@ -33,6 +36,7 @@ Usage: dbrover [--config-dir <folder>] [--version | --help] [FILE.sql …]
        dbrover report run <report> [--param <name>=<value>]… [--output-dir <folder>]
                           [--config-dir <folder>]
        dbrover report-worker [--config-dir <folder>]
+       dbrover draw-svg
        dbrover schema snapshot <data source> <schema> [-o <file>] [--config-dir <folder>]
        dbrover schema compare <left> <right> [--script] [--config-dir <folder>]
        dbrover dump run <saved dump> [--config-dir <folder>]
@@ -60,6 +64,9 @@ machine that must dump with DbRover closed; `dbrover dump --help` says more.
 request from standard input and writes the run's progress to standard output as JSON Lines.
 The app starts it; see \"Reports\" in the manual.
 
+`dbrover draw-svg` draws an SVG from a database for the app, in a process of its own: it reads
+the SVG from standard input and writes its pixels to standard output. The app starts it.
+
 --config-dir <folder> keeps the settings in that folder instead of ~/.config/dbrover or the
 folder chosen in Settings, as the DBROVER_CONFIG_DIR environment variable does. The folder
 must be an absolute path or start with ~.";
@@ -84,6 +91,8 @@ pub enum CliRequest {
     ReportWorker {
         config_dir: Option<PathBuf>,
     },
+    /// Draw an SVG for the app, headless.
+    DrawSvg,
     /// Arguments that can't be followed, with what was wrong.
     Invalid(String),
     /// Open the app, and in it the files named. Options DbRover doesn't know are ignored,
@@ -103,6 +112,12 @@ impl CliRequest {
         }
         if args.peek().is_some_and(|first| first == REPORT_WORKER) {
             return Self::parse_report_worker(args.skip(1));
+        }
+        if args.peek().is_some_and(|first| first == DRAW_SVG) {
+            return match args.nth(1) {
+                None => Self::DrawSvg,
+                Some(arg) => Self::Invalid(format!("unknown argument {arg:?}")),
+            };
         }
         if args.peek().is_some_and(|first| first == REPORT) {
             return Self::Report(report_command::Request::parse(args.skip(1)));
@@ -201,6 +216,7 @@ impl CliRequest {
             | Self::Schema(_)
             | Self::Dump(_)
             | Self::ReportWorker { .. }
+            | Self::DrawSvg
             | Self::Invalid(_)
             | Self::Run { .. } => {
                 return false;
@@ -294,6 +310,16 @@ mod tests {
             let parsed = CliRequest::parse(args.iter().map(|arg| (*arg).to_owned()));
             assert_eq!(parsed, expected, "{args:?}");
         }
+    }
+
+    #[test]
+    fn draw_svg_takes_no_arguments() {
+        let parse = |args: &[&str]| CliRequest::parse(args.iter().map(|arg| (*arg).to_owned()));
+        assert_eq!(parse(&["draw-svg"]), CliRequest::DrawSvg);
+        assert_eq!(
+            parse(&["draw-svg", "logo.svg"]),
+            CliRequest::Invalid("unknown argument \"logo.svg\"".to_owned())
+        );
     }
 
     #[test]
