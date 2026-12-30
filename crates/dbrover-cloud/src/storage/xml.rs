@@ -1,6 +1,6 @@
 //! The XML S3 answers a listing with, and refuses one with.
 
-use roxmltree::{Document, Node};
+use dbrover_xml::{Document, Node};
 
 use super::{Level, StorageError, StoredFile};
 
@@ -8,7 +8,7 @@ use super::{Level, StorageError, StoredFile};
 /// continuation token when it is truncated.
 pub(super) fn s3_level(body: &[u8]) -> Result<Level, StorageError> {
     let text = std::str::from_utf8(body).map_err(|error| unreadable(&error))?;
-    let document = Document::parse(text).map_err(|error| unreadable(&error))?;
+    let document = dbrover_xml::parse(text).map_err(|error| unreadable(&error))?;
     let root = document.root_element();
     if root.tag_name().name() != "ListBucketResult" {
         return Err(StorageError::Unreadable(format!(
@@ -50,8 +50,8 @@ pub(super) fn s3_level(body: &[u8]) -> Result<Level, StorageError> {
 pub(super) fn azure_level(body: &[u8]) -> Result<Level, StorageError> {
     let text = std::str::from_utf8(body).map_err(|error| unreadable(&error))?;
     // Azure starts its answers with a byte-order mark, which isn't XML.
-    let document =
-        Document::parse(text.trim_start_matches('\u{feff}')).map_err(|error| unreadable(&error))?;
+    let document = dbrover_xml::parse(text.trim_start_matches('\u{feff}'))
+        .map_err(|error| unreadable(&error))?;
     let root = document.root_element();
     if root.tag_name().name() != "EnumerationResults" {
         return Err(StorageError::Unreadable(format!(
@@ -98,7 +98,7 @@ pub(super) fn azure_level(body: &[u8]) -> Result<Level, StorageError> {
 pub(super) fn s3_refusal(status: u16, body: &[u8]) -> StorageError {
     let document = std::str::from_utf8(body)
         .ok()
-        .and_then(|text| Document::parse(text).ok());
+        .and_then(|text| dbrover_xml::parse(text).ok());
     let error = document.as_ref().map(Document::root_element);
     let field = |name| error.and_then(|error| text_of(error, name));
     StorageError::Refused {
@@ -177,6 +177,18 @@ mod tests {
         );
 
         assert_eq!(s3_level(whole.as_bytes()).unwrap().next, None);
+    }
+
+    #[test]
+    fn refuses_an_answer_that_is_too_deep() {
+        let deep = "<Contents>".repeat(100_000);
+        for level in [s3_level(deep.as_bytes()), azure_level(deep.as_bytes())] {
+            assert!(matches!(level, Err(StorageError::Unreadable(_))));
+        }
+        assert!(matches!(
+            s3_refusal(403, deep.as_bytes()),
+            StorageError::Refused { status: 403, code, .. } if code == "NoCode"
+        ));
     }
 
     #[test]

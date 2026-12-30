@@ -8,7 +8,7 @@
 //! over threads, and the time is the slowest thread's, as SQL Server Management Studio shows
 //! them.
 
-use roxmltree::{Document, Node};
+use dbrover_xml::Node;
 
 use crate::{Actual, Detail, Estimate, Plan, PlanError, Step, Timing};
 
@@ -43,7 +43,7 @@ const PREDICATES: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn parse(text: &str) -> Result<Plan, PlanError> {
-    let document = Document::parse(text)?;
+    let document = dbrover_xml::parse(text)?;
     let statement = document
         .descendants()
         .filter(|node| node.has_tag_name("StmtSimple"))
@@ -331,12 +331,14 @@ mod tests {
 
     #[test]
     fn refuses_xml_without_a_plan() {
+        let too_deep = "<RelOp>".repeat(100_000);
         let cases = [
             (
                 "<ShowPlanXML><BatchSequence/></ShowPlanXML>",
                 "no statement with a plan",
             ),
-            ("SELECT 1", "isn't XML"),
+            ("SELECT 1", "XML can't be read"),
+            (&too_deep, "elements are inside each other"),
         ];
         for (text, expected) in cases {
             let error = PlanFormat::SqlServerXml.parse(text).unwrap_err();
