@@ -21,7 +21,7 @@ use std::ops::Range;
 use dbrover_core::Cell;
 
 use crate::lexer::{Token, TokenKind, tokenize};
-use crate::{Dialect, is_keyword};
+use crate::{Dialect, is_keyword, line_comment};
 
 /// One `:name` in a statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -275,8 +275,7 @@ fn literal(dialect: Dialect, value: &Cell) -> String {
 }
 
 /// A comment naming the values `sql`'s parameters ran with, `-- :since = '2026-01-01'`, for
-/// the history to keep with the statement. `None` if it has no parameters. Line breaks in a
-/// value are written `\n`, so the comment stays one line.
+/// the history to keep with the statement. `None` if it has no parameters.
 pub fn values_comment(sql: &str, dialect: Dialect, values: &ParameterValues) -> Option<String> {
     let names = parameter_names(sql, dialect);
     if names.is_empty() {
@@ -288,11 +287,10 @@ pub fn values_comment(sql: &str, dialect: Dialect, values: &ParameterValues) -> 
             let value = values
                 .get(name)
                 .map_or_else(|| "?".to_owned(), |value| literal(dialect, value));
-            let value = value.replace('\r', "\\r").replace('\n', "\\n");
             format!(":{name} = {value}")
         })
         .collect();
-    Some(format!("-- {}", described.join(", ")))
+    Some(line_comment(&described.join(", ")))
 }
 
 #[cfg(test)]

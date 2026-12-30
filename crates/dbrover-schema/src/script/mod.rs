@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 
 use dbrover_sql::{
     DdlError, DdlOperation, Dialect, ExistingTable, ObjectName, TableAlteration, TableSpec,
-    ViewKind, ViewSpec, quote_name,
+    ViewKind, ViewSpec, line_comment, quote_name,
 };
 
 use crate::{
@@ -129,10 +129,10 @@ impl<'a> Writer<'a> {
 
     fn finish(self, sides: &Sides) -> Script {
         let mut lines = vec![
-            format!(
-                "-- Changes {} (left) to match {} (right).",
+            line_comment(&format!(
+                "Changes {} (left) to match {} (right).",
                 sides.left, sides.right
-            ),
+            )),
             "-- Written by DbRover's schema compare. Read it before running it: nothing has run."
                 .to_owned(),
             "-- Columns are matched by name, so a renamed column is dropped and added again: edit"
@@ -156,12 +156,7 @@ impl<'a> Writer<'a> {
         }
         for group in self.groups {
             lines.push(String::new());
-            lines.extend(
-                group
-                    .comments
-                    .into_iter()
-                    .map(|comment| format!("-- {comment}")),
-            );
+            lines.extend(group.comments.iter().map(|comment| line_comment(comment)));
             lines.extend(
                 group
                     .statements

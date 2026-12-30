@@ -451,7 +451,7 @@ impl Tally {
     /// comment saying what was searched when none did.
     fn statements(&self, request: &SearchRequest, plan: &SearchPlan) -> String {
         if self.statements.is_empty() {
-            return format!("-- {}", self.summary(request, plan));
+            return dbrover_sql::line_comment(&self.summary(request, plan));
         }
         self.statements
             .iter()
