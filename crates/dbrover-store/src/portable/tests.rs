@@ -1,10 +1,12 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use dbrover_core::{
-    BigQueryConfig, ByteCount, ClickHouseConfig, ConnectionConfig, CostGuard, DataSourceId,
-    DuckDbConfig, DuckDbDatabase, GcsBucket, GoogleCloudSignIn, MysqlConfig, ObjectStorage,
-    PasswordCommand, Port, PostgresConfig, ProjectId, S3Bucket, S3SignIn, ServerConfig,
-    SourceColor, SqlServerConfig, SqliteConfig, SshConfig, SshLogin, TlsMode, Variables,
+    BigQueryConfig, ByteCount, ClickHouseConfig, CloudSignIn, ConnectionConfig, CostGuard,
+    DataSourceId, DatabricksConfig, DdlRules, DuckDbConfig, DuckDbDatabase, GcsBucket,
+    GoogleCloudSignIn, McpLogin, MysqlConfig, ObjectStorage, PasswordCommand, Port, PostgresConfig,
+    ProjectId, RedisConfig, S3Bucket, S3SignIn, SafetyLevel, ServerConfig, SnowflakeConfig,
+    SourceColor, SqlServerConfig, SqliteConfig, SshConfig, SshLogin, TimeLimit, TlsMode, Variables,
 };
 
 use super::*;
@@ -497,6 +499,307 @@ fn shows_what_differs_and_updates_or_copies_as_chosen() {
     assert_ne!(copy.id, local.id);
     assert_eq!(copy.name, "shop (copy)");
     assert_eq!(copy.config, changed.config);
+}
+
+fn postgres(change: impl FnOnce(&mut PostgresConfig)) -> ConnectionConfig {
+    let mut config = PostgresConfig {
+        server: server("db.internal", 5432, TlsMode::Prefer),
+        stop_after: None,
+    };
+    change(&mut config);
+    ConnectionConfig::Postgres(config)
+}
+
+fn bigquery(change: impl FnOnce(&mut BigQueryConfig)) -> ConnectionConfig {
+    let mut config = BigQueryConfig {
+        project: "analytics".to_owned(),
+        ..BigQueryConfig::default()
+    };
+    change(&mut config);
+    ConnectionConfig::BigQuery(config)
+}
+
+fn snowflake(change: impl FnOnce(&mut SnowflakeConfig)) -> ConnectionConfig {
+    let mut config = SnowflakeConfig::default();
+    change(&mut config);
+    ConnectionConfig::Snowflake(config)
+}
+
+fn databricks(change: impl FnOnce(&mut DatabricksConfig)) -> ConnectionConfig {
+    let mut config = DatabricksConfig::default();
+    change(&mut config);
+    ConnectionConfig::Databricks(config)
+}
+
+fn redis(separator: &str) -> ConnectionConfig {
+    ConnectionConfig::Redis(RedisConfig {
+        server: server("cache.internal", 6379, TlsMode::Prefer),
+        separator: separator.to_owned(),
+    })
+}
+
+fn clickhouse(read_only: bool) -> ConnectionConfig {
+    ConnectionConfig::ClickHouse(ClickHouseConfig {
+        server: server("ch.internal", 8443, TlsMode::Require),
+        read_only,
+    })
+}
+
+fn lake(sign_in: S3SignIn, region: &str) -> ConnectionConfig {
+    ConnectionConfig::DuckDb(DuckDbConfig {
+        storage: Some(ObjectStorage::S3(S3Bucket {
+            bucket: "lake".to_owned(),
+            region: region.to_owned(),
+            sign_in,
+            ..S3Bucket::default()
+        })),
+        ..DuckDbConfig::new(DuckDbDatabase::InMemory)
+    })
+}
+
+fn command(program: &str) -> Option<PasswordCommand> {
+    Some(PasswordCommand::parse(&[program.to_owned()]).unwrap())
+}
+
+/// Each pair differs in the one setting named, which the preview has to show: an entry that
+/// reads as unchanged is skipped, and one that says too little is accepted unseen.
+#[test]
+fn shows_a_difference_in_any_setting() {
+    let limit = TimeLimit::from_seconds(60);
+    let cases = [
+        (
+            "Cloud sign-in",
+            postgres(|_| {}),
+            postgres(|config| {
+                config.server.cloud_sign_in = Some(CloudSignIn::Aws {
+                    profile: "admin".to_owned(),
+                    region: String::new(),
+                    redshift: None,
+                });
+            }),
+        ),
+        (
+            "Stops a statement after",
+            postgres(|config| config.stop_after = limit),
+            postgres(|_| {}),
+        ),
+        (
+            "Google Cloud project",
+            bigquery(|_| {}),
+            bigquery(|config| config.project = "someone-elses".to_owned()),
+        ),
+        (
+            "Asks before reading a whole table",
+            bigquery(|_| {}),
+            bigquery(|config| config.cost_guard = CostGuard::OFF),
+        ),
+        (
+            "Asks before scanning more than",
+            bigquery(|config| config.cost_guard.ask_above_bytes = Some(ByteCount(1_000))),
+            bigquery(|_| {}),
+        ),
+        (
+            "Stops a statement after",
+            snowflake(|config| config.cost_guard.stop_after = limit),
+            snowflake(|_| {}),
+        ),
+        (
+            "Password",
+            snowflake(|_| {}),
+            snowflake(|config| config.password_command = command("printf")),
+        ),
+        (
+            "Storage integration",
+            snowflake(|_| {}),
+            snowflake(|config| config.storage_integration = "exports".to_owned()),
+        ),
+        (
+            "Password",
+            databricks(|_| {}),
+            databricks(|config| config.password_command = command("printf")),
+        ),
+        ("Groups keys by", redis(":"), redis("/")),
+        ("Read-only", clickhouse(true), clickhouse(false)),
+        (
+            "Signs in as",
+            lake(S3SignIn::Anonymous, ""),
+            lake(S3SignIn::Aws, ""),
+        ),
+        (
+            "Region",
+            lake(S3SignIn::Aws, "eu-west-1"),
+            lake(S3SignIn::Aws, "us-east-1"),
+        ),
+    ];
+    for (setting, here, in_file) in cases {
+        let local = data_source("shop", None, here);
+        let changed = DataSource {
+            config: in_file,
+            ..local.clone()
+        };
+        assert_eq!(differing(local, changed), [setting]);
+    }
+
+    let local = data_source("shop", None, postgres(|_| {}));
+    let rules = DdlRules {
+        leave_out: vec!["*_audit".to_owned()],
+        ..DdlRules::default()
+    };
+    let changed = DataSource {
+        ddl: Box::new(rules),
+        ..local.clone()
+    };
+    assert_eq!(differing(local, changed), ["Columns left out of DDL"]);
+}
+
+/// The settings the preview shows as different for `incoming`, over `local` here.
+fn differing(local: DataSource, incoming_one: DataSource) -> Vec<&'static str> {
+    let machine = Machine {
+        data_sources: vec![local],
+        projects: Projects::default(),
+    };
+    let preview = machine.preview(incoming(vec![], vec![incoming_one]));
+    match &preview.data_sources[0].status {
+        EntryStatus::Differs(differences) => differences
+            .iter()
+            .map(|difference| difference.setting)
+            .collect(),
+        status => panic!("expected differences, got {status:?}"),
+    }
+}
+
+/// Two projects here may have one name, and moving a data source between them changes what an
+/// assistant may do with it, though the two lines would read alike.
+#[test]
+fn a_move_to_a_project_of_the_same_name_is_a_difference() {
+    let (first, second) = (project("Shop", "shop"), project("Shop", "shop-2"));
+    let local = data_source("orders", Some(first.id), postgres(|_| {}));
+    let moved = DataSource {
+        project: Some(second.id),
+        ..local.clone()
+    };
+    let machine = Machine {
+        data_sources: vec![local],
+        projects: Projects {
+            projects: vec![first, second],
+            ..Projects::default()
+        },
+    };
+
+    let preview = machine.preview(incoming(vec![], vec![moved.clone()]));
+
+    let EntryStatus::Differs(differences) = &preview.data_sources[0].status else {
+        panic!("expected a difference");
+    };
+    assert_eq!(differences[0].setting, "Other settings");
+    assert_eq!(
+        preview.plan(&preview.default_choices()).data_sources,
+        [moved]
+    );
+}
+
+#[test]
+fn lists_what_a_new_entry_sets() {
+    let mut served = project("Shop", "shop");
+    served.mcp_enabled = true;
+    served.mcp = McpOverrides {
+        write: Some(true),
+        ..McpOverrides::default()
+    };
+    let orders = DataSource {
+        safety: SafetyLevel::Careful,
+        mcp_login: Some(McpLogin {
+            user: "assistant".to_owned(),
+        }),
+        ..data_source(
+            "orders",
+            Some(served.id),
+            postgres(|config| {
+                config.server.password_command = command("vault");
+                config.server.cloud_sign_in = Some(CloudSignIn::Aws {
+                    profile: "admin".to_owned(),
+                    region: "eu-west-1".to_owned(),
+                    redshift: None,
+                });
+            }),
+        )
+    };
+    let machine = Machine {
+        data_sources: Vec::new(),
+        projects: Projects::default(),
+    };
+
+    let preview = machine.preview(incoming(vec![served], vec![orders]));
+
+    assert_eq!(
+        set(&preview.projects[0].settings),
+        [
+            "Name: Shop",
+            "Served to MCP clients: yes",
+            "MCP writing: yes"
+        ]
+    );
+    assert_eq!(
+        set(&preview.data_sources[0].settings),
+        [
+            "Name: orders",
+            &format!("Safety: {}", SafetyLevel::Careful.display_name()),
+            "Project: Shop",
+            "MCP login: assistant",
+            "Driver: PostgreSQL",
+            "Host: db.internal",
+            "Port: 5432",
+            "Database: app",
+            "User: juan",
+            "TLS: prefer",
+            r#"Password: from ["vault"]"#,
+            "Cloud sign-in: AWS IAM, profile admin, region eu-west-1",
+        ]
+    );
+}
+
+/// The settings the file gives, as `name: value`.
+fn set(settings: &[ImportedSetting]) -> Vec<String> {
+    settings
+        .iter()
+        .filter(|setting| setting.is_set)
+        .map(|setting| format!("{}: {}", setting.name, setting.value))
+        .collect()
+}
+
+/// Settings are compared by name, so of two with one name the second would never be.
+#[test]
+fn no_two_settings_of_an_entry_share_a_name() {
+    let project_id = ProjectId::generate();
+    let mut data_sources = every_kind(Path::new("/h"), Path::new("/b"), project_id);
+    data_sources.extend(
+        [
+            snowflake(|_| {}),
+            databricks(|_| {}),
+            redis(":"),
+            ConnectionConfig::DynamoDb(dbrover_core::DynamoDbConfig::default()),
+        ]
+        .map(|config| data_source("another", None, config)),
+    );
+    for data_source in &data_sources {
+        let settings = settings::of_data_source(data_source, None);
+        let mut seen = HashSet::new();
+        for name in settings.names() {
+            assert!(seen.insert(name), "{}: {name} twice", data_source.name);
+        }
+    }
+}
+
+#[test]
+fn a_value_stays_on_one_line_and_reads_one_way() {
+    for (text, shown) in [
+        ("db.internal", "db.internal"),
+        ("données ✓", "données ✓"),
+        ("shop\nSafety: Read-only", r"shop\u{a}Safety: Read-only"),
+        ("a\u{202e}b\u{2028}c", r"a\u{202e}b\u{2028}c"),
+    ] {
+        assert_eq!(on_one_line(text), shown);
+    }
 }
 
 #[test]

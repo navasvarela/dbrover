@@ -4234,6 +4234,7 @@ mod tests {
     mod generate_ddl;
     mod grid;
     mod history;
+    mod imports;
     mod menus;
     mod modify_table;
     mod outside_changes;

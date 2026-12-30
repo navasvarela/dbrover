@@ -58,7 +58,8 @@ pub use keymap::{KeymapBindings, KeymapError, KeymapFile};
 pub use paths::{APP_NAME, AppPaths};
 pub use portable::{
     DataSourceImport, Difference, EntryStatus, ImportChoice, ImportChoices, ImportPlan,
-    ImportPreview, Incoming, MissingPath, PortableError, ProjectImport, read_export, write_export,
+    ImportPreview, ImportedSetting, Incoming, MissingPath, PortableError, ProjectImport,
+    on_one_line, read_export, write_export,
 };
 pub use previous_install::{
     Adoption, AdoptionError, CopiedInstall, InstallFolders, adopt_previous_install,
